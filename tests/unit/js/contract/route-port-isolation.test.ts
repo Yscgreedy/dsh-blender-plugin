@@ -21,6 +21,7 @@ const THIN = [
   'commands',
   'plan',
   'act',
+  'health',
 ]
 
 describe('thin route ports', () => {

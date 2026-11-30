@@ -43,7 +43,7 @@ Flow: DSH host → `src/` tools → backend HTTP → engine dispatch → Blender
 | Layer | Path |
 |---|---|
 | Host entry | `src/index.ts` — entry-only; re-exports the plugin API and frame cache |
-| Host modules | `src/plugin.ts`, `src/tools/*` (one file per tool), `src/plan/*`, `src/host/*`, `src/ui/*`, `src/contracts/*`, `src/tui/*`, `src/plugin-lifecycle.ts`, `src/plugin-surfaces.ts` |
+| Host modules | `src/plugin.ts` (assembly), `src/tools/*` (one file per tool), `src/plan/*`, `src/host/*`, `src/ui/*`, `src/contracts/*`, `src/tui/*`, `src/plugin-lifecycle.ts` |
 | Backend HTTP | `runtime/http/*` — routes, lease, host views |
 | Backend engine | `runtime/foundation/*` (json/errors/progress/scripts, output, kernel, evidence, layers — no edge back into core), `runtime/core/*` (dispatch, engine, engine-api, sessions, queue, plan), `runtime/execution/*` (headless, jobs, workers), `runtime/contracts/*` (generated routing table, route matcher, local-lane names), `runtime/transport/*` |
 | Backend language | `runtime/**/*.ts` compiled to `lib/runtime/**/*.js`; `lib/` is never committed |

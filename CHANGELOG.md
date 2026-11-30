@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 2026-11-30 公理化审计修复第三批（宿主链 + health 窄 port）
+
+- **宿主链**：删 `src/plugin-surfaces.ts`（两层只做一次注册），内联进 `plugin.ts`；
+  `HOST_API` 从 `constants.ts` 移到 `host-api-baseline.ts`，constants 不再拖 `contracts/dynamic`。
+  宿主最深链 **15 → 12**。
+- **health 窄 port**：`HealthRouteDeps` 只声明四个视图真正用的字段（`Pick<EngineSurface, …>` +
+  结构化 `HealthSessionPort`），不拆文件（四个视图共用 helper）。health 类型闭包 **79 → 42**，
+  全仓路由平均 **20.7 → 18.3**。
+
+**度量**：值级最深 **14**（`runtime/gateway.ts` 链）；barrel **25**；`route-port-isolation` 守门 14 条。
+**验证**：typecheck / lint / format 绿；unit **146 / 1387**、contract **51 / 460**、integration 32 / 309。
+
 ### 2026-11-30 公理化审计修复第二批（并行：barrel / 契约门 / Python API 名 / 薄路由 port）
 
 > 四项互不依赖的收口并行落地；每项都有对应门，避免"改完就回退"。

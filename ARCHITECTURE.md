@@ -483,6 +483,17 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：typecheck 绿；unit **146 / 1386**；lint / format 绿。
 
+### 7.16 审计修复第五批（宿主链 + health 窄 port）
+
+| 刀 | 改动 | 度量 |
+|---|---|---|
+| 宿主链 | 删 `src/plugin-surfaces.ts`（20 行两层只做 6 行注册），内联到 `plugin.ts`；`HOST_API` 从 `constants.ts` 移到 `host-api-baseline.ts`（constants 不再拖 `contracts/dynamic`） | 宿主最深链 **15 → 12** |
+| health | 本地窄 port：`HealthRouteDeps` = `Pick<EngineSurface, 'addon'\|'doctor'\|'metrics'\|'status'\|'worker'>` + 结构化 `HealthSessionPort`（`list` / `findForCaller`）+ `leaseView: () => unknown`；**不拆文件**（四个视图共用 helper，拆分会再造共享模块） | health 类型闭包 **79 → 42**；全仓路由平均 **20.7 → 18.3** |
+
+**全仓**：值级最深 **14**（`runtime/gateway.ts` 链）；宿主 **12**；barrel **25**。
+
+**验证**：typecheck 绿；unit **146 / 1387**；contract **51 / 460**；integration 32 / 309（`gateway-lifecycle` 端口并发 flake，单跑 5/5 绿）；lint / format 绿。
+
 ---
 
 ## 8 路线图

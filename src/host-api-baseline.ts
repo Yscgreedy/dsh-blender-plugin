@@ -321,3 +321,25 @@ export function hostApiBaselineSnapshot(
     generatedAt: (options.now || new Date()).toISOString(),
   }
 }
+
+/**
+ * 插件 import 到的 @deepseek-ai/dsh-tools 是哪一份、哪一版（字符串逐字不变）。
+ *
+ * 放在本文件而不是 constants.ts：HOST_API 是这条链上唯一需要 resolveHostApi() 的常量，
+ * 留在 constants 会让每个 import 常量的模块都拖进本模块与 contracts/dynamic
+ * （宿主侧最深链的末端原本就是 constants → host-api-baseline → contracts/dynamic）。
+ */
+export const HOST_API = hostApiInfo()
+
+function hostApiInfo(): string {
+  const api = resolveHostApi()
+  if (api.reason === 'resolve_unavailable')
+    return 'dsh-tools: import.meta.resolve 不可用（node < 20.6?）'
+  if (!api.ok || !api.path)
+    return (
+      'dsh-tools 解析失败：' +
+      String(api.error || 'unknown') +
+      '（插件会在载入期就失败：检查全局安装位置是否变了）'
+    )
+  return 'dsh-tools@' + String(api.version || '?') + ' @ ' + api.path
+}

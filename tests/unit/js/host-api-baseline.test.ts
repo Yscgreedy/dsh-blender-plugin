@@ -22,7 +22,7 @@ import {
   resolveHostApi,
 } from '../../../src/host-api-baseline.js'
 import type { HostApiResolved } from '../../../src/host-api-baseline.js'
-import { HOST_API } from '../../../src/constants.js'
+import { HOST_API } from '../../../src/host-api-baseline.js'
 import { formatDoctor, formatStatus } from '../../../src/tools/session/presenter.js'
 
 const PKG = '@deepseek-ai/dsh-tools'
