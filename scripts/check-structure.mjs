@@ -145,7 +145,6 @@ const TARGET_FILES = [
   'src/tools/migration.ts',
   'src/plugin.ts',
   'src/plugin-lifecycle.ts',
-  'src/plugin-surfaces.ts',
   'src/tools/errors.ts',
   'src/tools/receipt.ts',
   'src/host/skill.ts',
