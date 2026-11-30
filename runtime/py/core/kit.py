@@ -1036,7 +1036,8 @@ def _boot_kernel_boot():
 
     mod = sys.modules.get("dsh_kernel_boot")
     if mod is None:
-        path = find_runtime_file("kernel_boot.py")
+        # prelude 内联 exec 时没有 __file__、K.runtime_dir 也可能没设：bootstrap 预置了绝对路径
+        path = getattr(_kernel(), "kernel_boot_path", None) or find_runtime_file("kernel_boot.py")
         spec = importlib.util.spec_from_file_location("dsh_kernel_boot", path) if path else None
         if spec is not None and spec.loader is not None:
             mod = importlib.util.module_from_spec(spec)
