@@ -9,7 +9,6 @@ import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../http/config.j
 import { json, streamJson, readBody, hostJson, hostErrText } from '../http/response.js'
 import { LEASE, leaseView, releaseStaleLease, leaseAcquire } from '../http/lease.js'
 import { writeGate } from '../http/write-gate.js'
-import { trimJob, clampIntParam } from '../http/jobs.js'
 import { SessionRegistry } from '../core/sessions/registry.js'
 import { JobQueue } from '../core/queue/manager.js'
 import { SpawnJobExecutor } from '../core/queue/spawn-executor.js'
@@ -171,7 +170,6 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     pushRtt,
     rttView,
     reqCounts,
-    bump,
     LEASE,
     leaseView,
     releaseStaleLease,
@@ -179,8 +177,6 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     // The write gate gets the registry explicitly; routes keep the single-arg
     // LeaseGateFn signature, so no route reads the registry behind the gate's back.
     writeGate: (path, p) => writeGate(path, p, sessionRegistry),
-    trimJob,
-    clampIntParam,
     describeConfig,
     engineProvenance,
     hostJson,

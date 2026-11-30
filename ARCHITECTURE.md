@@ -435,6 +435,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 |---|---|---|
 | 写门单入口 | 新增 `runtime/http/write-gate.ts`（`writeGate(path,payload)` + `isWriteRequest`）；10 条路由改成一次调用；`HttpRouteDeps` 删 `isReadOnly` / `leaseGate` 两个孤儿字段 | 路由平均值级闭包 **17.2 → 6.9**、值级深度 **4.9 → 2.6**（路由不再经 lease → catalog） |
 | ensure 收表 | `PlanCallDeps` 的 35 个 `ensureXxx` → `ensure: Record<EnsureName, () => Promise<unknown>>`；接口 **40 → 6 字段**；6 个调用点改 `E.ensure[route.ensure]` | 新增 family 不再改接口 / 调用点 / stub，只改 `createEnsures` |
+| 路由契约收紧 | `HttpRouteDeps` 删 `[k: string]: unknown` 索引签名；补声明 `HOST` / `gatewayOwner` / `gatewayControl`；删 3 个死字段（`bump` / `trimJob` / `clampIntParam`——后两个由 `http/host/routes.ts` 直连模块） | 未声明字段从「静默合法」变**编译错误**；E 字面量 29 → 26 项 |
 | 删 catalog barrel | 删 `runtime/catalog/index.ts`（`export *` ×4）；13 个消费者直连 `data/tools/commands/logic`；`EXC-SINGLE-LINE-REEXPORT-CATALOG-BARREL` 从债务台账移除（15 → 14） | barrel **32 → 31**；证据链叶子从 `catalog/index` 变 `catalog/data` |
 
 **验证**：`typecheck` / `lint`（eslint + 6 个 check）/ `format:check` 全绿；unit **145 文件 / 1371 通过**（2 skipped）；integration **32 / 309**；contract **50 / 444**；`check-structure` / `check-no-shims`（2 facades）/ `check-build` / `check-import-boundaries` / `check-local-ops` / `check-routes` 全 PASS。**契约计数不变**（6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12）。
