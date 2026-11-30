@@ -142,6 +142,7 @@ if _KIT is None:
 
 _j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
 _api = _KIT.api  # 共享内核
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def shape_plan(object_class="generic", family=None):
     """该类别的**还原协议**：要哪些视图、盯哪些比例、配哪些算子、怎么验收、有哪些坑。"""
     c = str(object_class or "generic").lower()
@@ -164,7 +165,7 @@ def _shell(op, kw, layer):
     这里把 5 处查找 + 5 份"缺少 vehicle"的文案收成 1 处 —— 将来把实现上提到 geometry，或换成
     内核端口（K.dsh_ports.call_port("shell_ops", …)），只改这一个函数，5 个 op 面不动。
     """
-    api = _api("vehicle")
+    api = _api(_api_name("vehicle"))
     if api is None:
         return _j({"ok": False, "error": "需要 vehicle 模块（preload 里加 vehicle）"})
     out = api(op, kw)

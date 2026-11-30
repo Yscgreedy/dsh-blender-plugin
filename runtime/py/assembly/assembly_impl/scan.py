@@ -358,7 +358,7 @@ def _classify_pair(i, j, names, md, contain_ij, contain_ji, aabb_gap_m, is_candi
 # ────────────────────────────── contract 深测复用 ──────────────────────────────
 def _contract_deep(names, include_hidden, depth_eps_mm, max_pairs):
     """复用 K.dsh_contract_api["interference_report"] 的逐对深度/体积（拿不到返回 None + 原因）。"""
-    api = _api("contract")
+    api = _api(_api_name("contract"))
     if api is None:
         return None, "K.dsh_contract_api 不存在（preload 里带 contract）"
     scope = sorted(set(str(n) for n in names))

@@ -30,6 +30,7 @@ _KIT = getattr(_K, "dsh_kit", None)
 if _KIT is None:
     raise RuntimeError("pipeline.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
 _j = _KIT.j
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 
 
 def _reg():
@@ -198,7 +199,7 @@ def pipe_selftest():
         except KeyError:
             ev["resolve_missing_raises"] = True
         # 真跑一条两步链：clearance.help → 用它的输出做一次 check（顺带验证 out= 存工件）
-        cl = _KIT.api("clearance")
+        cl = _KIT.api(_api_name("clearance"))
         if cl is not None:
             r = json.loads(pipe_run(steps=[
                 {"api": "clearance", "op": "help", "args": {}, "out": "helped"},

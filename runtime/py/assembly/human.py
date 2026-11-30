@@ -36,6 +36,7 @@ if _KIT is None:
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
 _api = _KIT.api  # 共享内核
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def _num(v, name, lo, hi, default=None):
     if v is None:
         if default is None:
@@ -339,7 +340,7 @@ def human_measure(objects=None, scope="ACTIVE", name=None):
 
 def human_spec(image, samples=9, invert=False, threshold=None):
     """从参考图轮廓反推像素比（零下载）：总高/头宽/肩宽/腰宽 + 各高度切片宽度。"""
-    img = _api("img")
+    img = _api(_api_name("img"))
     if img is None:
         return _j({"ok": False, "error": "需要 imgtools（preload 里加 imgtools）"})
     args = {"path": image, "invert": bool(invert)}

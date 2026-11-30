@@ -422,7 +422,7 @@ def vehicle_sections(side, front=None, top=None, mm_per_px=None, known_len_mm=No
     wheel_centers_px：轮心像素（相对整图）；不给则用**接地段中心**自动定位轮轴 x（可靠），
                      轮径无法从填充轮廓反推（轮子与车身连成一片）⇒ 需 wheel_r_px 或已知规格。
     """
-    img = _api("img")
+    img = _api(_api_name("img"))
     if img is None:
         return _j({"ok": False, "error": "需要 imgtools（preload 里加 imgtools）"})
     sc, err = _vs_side(img, side, invert_side, threshold)

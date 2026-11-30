@@ -85,9 +85,16 @@ def _kernel():
     return sys.modules.get("dsh_rt_kernel")
 
 
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）：调用点写 _api(_api_name("txn"))
+
+
 def _api(name):
-    K = _kernel()
-    return getattr(K, "dsh_%s_api" % str(name), None) if K is not None else None
+    """取内核里的模块 API；没注入返回 None。
+
+    名字统一由 kit.API_NAMES 给（调用点写 `_api(_api_name("txn"))`），并交给 kit.api() 归一 ——
+    这样逻辑名（"txn"）与 api_name() 的返回值（"dsh_txn_api"）都收，写错名字不再静默 None。
+    """
+    return _KIT.api(name)
 
 
 def _call_api(name, op, args=None):

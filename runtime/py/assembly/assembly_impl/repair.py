@@ -490,7 +490,7 @@ def _apply_repair_action(act, objs, allow_boolean):
         if not allow_boolean:
             return {"ok": False, "method": "subtract", "pair": act.get("pair"),
                     "error": "allow_boolean=false，拒绝布尔（拓扑改动需显式允许）"}
-        geo = _api("geo")
+        geo = _api(_api_name("geo"))
         bfn = None
         try:
             bfn = geo.get("boolean") if geo is not None else None
@@ -729,7 +729,7 @@ def _repair_snapshot(snapshot):
     if not snapshot:
         return ({"ok": True, "skipped": True,
                  "note": "snapshot=false：调用方自担回退（布尔拓扑改动对象级回退不回来）"}, False, None)
-    if _api("txn") is None:
+    if _api(_api_name("txn")) is None:
         snap = {"ok": False, "skipped": True,
                 "note": "K.dsh_txn_api 不可用 ⇒ 没做文件级快照（布尔动作会被拒绝；平移失败无法自动回退）"}
     else:

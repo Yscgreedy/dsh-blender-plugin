@@ -154,9 +154,50 @@ def scene_units(scale_length=1.0):
 
 
 # ────────────────────────────── 跨模块 API ──────────────────────────────
+# **名字表**：`api("geo")` 把模块名藏在字符串实参里 —— AST / grep / 类型检查只看得到一个常量，
+# 拼错时 `api()` 静默回 None，于是"依赖没 preload"和"名字写错"分不开（py-domain-audit §8.2 第 2 条）。
+# 这里把**逻辑名 → 内核属性名**钉成一张显式表：调用点写 `api(api_name("geo"))`，
+# 名字回到静态可见的常量；未知 key 抛 KeyError（fail-closed），不再静默 None。
+# 加新跨域依赖：先在这里加一行（键 = 调用点用的逻辑名，值 = 提供方 register() 落下的属性名）。
+API_NAMES: dict[str, str] = {
+    "audit": "dsh_audit_api",          # core/audit_impl
+    "clearance": "dsh_clearance_api",  # assembly/clearance.py
+    "contract": "dsh_contract_api",    # core/contract_impl
+    "gate": "dsh_gate_api",            # core/gate_impl
+    "geo": "dsh_geo_api",              # geometry/geo.py
+    "img": "dsh_img_api",              # render/imgtools_impl —— 模块名 imgtools，API 名 img
+    "qc": "dsh_qc_api",                # render/qc_impl
+    "qc_render": "dsh_qc_render_api",  # render/qc_render_impl
+    "txn": "dsh_txn_api",              # core/txn.py
+    "vehicle": "dsh_vehicle_api",      # assembly/vehicle_impl
+}
+
+
+def api_attr(name):
+    """把逻辑名或 api_name() 的返回值统一成内核属性名（幂等：`dsh_x_api` 原样返回）。"""
+    s = str(name or "")
+    if s.startswith("dsh_") and s.endswith("_api"):
+        return s
+    return "dsh_%s_api" % s
+
+
+def api_name(key):
+    """逻辑名 → 内核属性名（`dsh_<x>_api`）。未知 key 抛 KeyError（fail-closed）。"""
+    k = str(key)
+    try:
+        return API_NAMES[k]
+    except KeyError:
+        raise KeyError("未知 API 逻辑名 %r（kit.API_NAMES 里没有；已知：%s）"
+                       % (k, ", ".join(sorted(API_NAMES)))) from None
+
+
 def api(name):
-    """取另一个模块的 API（`K.dsh_<name>_api`）；没注入返回 None。"""
-    return getattr(_kernel(), "dsh_%s_api" % name, None)
+    """取另一个模块的 API（`K.dsh_<name>_api`）；没注入返回 None。
+
+    name 给逻辑名（"geo"）或 api_name() 的返回值（"dsh_geo_api"）都行 —— 统一走 api_attr（幂等），
+    所以调用点写 `api(api_name("geo"))` 时不必关心 api() 拿到的是哪一种形态。
+    """
+    return getattr(_kernel(), api_attr(name), None)
 
 
 class Api(dict):
