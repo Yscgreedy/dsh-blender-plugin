@@ -115,3 +115,4 @@ review failure.
 | Architecture and constraints | [docs/architecture.md](docs/architecture.md) |
 | Test layers and fixtures | [tests/README.md](tests/README.md) |
 | Version history and migrations | [CHANGELOG.md](CHANGELOG.md) · [MIGRATIONS.md](MIGRATIONS.md) |
+| Open work items and their benefit ranking (user vs developer) | [docs/待办收益审计-2026-11-30.md](docs/待办收益审计-2026-11-30.md) |
