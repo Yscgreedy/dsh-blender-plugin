@@ -7,7 +7,9 @@
 from .common import *  # noqa: F401,F403
 from .lock import _lock_release
 from .geom import _apply_step, _corners, _db_counts, _focus_box, _md5, _montage_api, _project_px, _safe, _solve_view
-from .rig import _add_rig, _aim_rig, _alpha_stats, _device_info, _device_line, _device_live, _device_slim, _engine_label
+from .rig import (_add_rig, _add_sun, _aim_rig, _alpha_stats, _device_info, _device_line, _device_live,
+                  _device_slim, _engine_label, _world_restore, _world_set_gray)
+from .inspection import INSPECTION_MODE, inspection_plan
 from .parts import _legend_line_count, _parts_override, _parts_restore, _write_parts_legend
 
 
@@ -19,6 +21,12 @@ def _qv_scene(st):
     rs, sc, sensor_def, vt_mode, vt_target = (
         st["rs"], st["sc"], st["sensor_def"], st["vt_mode"], st["vt_target"])
     pc_err = (st.get("pc_err"))
+    # v3.3.1（C5）：inspection 装置（世界灰 + 单盏世界固定太阳）—— plan 来自 _qv_prepare。
+    # 局部名**刻意**不叫 inspection：本函数的 finally 会把 locals 全部写回 st，
+    # 那样会把 st["inspection"]（装置计划 dict）覆盖成 bool，回执组装时就再也拿不到计划。
+    insp_mode = (st.get("mode") == INSPECTION_MODE)
+    insp_plan = st.get("inspection") or (inspection_plan() if insp_mode else {})
+    world_state = None
     try:
         # ---- v0.8.11（A）：逐部件配色 —— 覆盖材质槽（放在三点光之前：万一覆盖就失败，灯还没建）
         if parts_enabled:
@@ -29,8 +37,17 @@ def _qv_scene(st):
                                                         parts_flat)
         if pc_err:
             raise RuntimeError(pc_err)
+        # ---- v3.3.1（C5）：inspection 装置 —— 中性灰世界 + 一盏世界固定的 SUN + 屏蔽场景灯。
+        # 世界用**副本**（原 world 一个字段都不动），灯挂进 rig —— 两者都在 _qv_restore 里逐项还原并核对。
+        if insp_mode:
+            world_state = _world_set_gray(sc, insp_plan["background"])
+            for ob in list(sc.objects):
+                if ob.type == "LIGHT" and not ob.hide_render:
+                    ob.hide_render = True
+                    hidden_lights.append(ob)
+            rig = _add_sun(insp_plan["lights"])
         # 三点光（只在本进程内临时建）
-        if lights_cfg and lights_mode != "off":
+        elif lights_cfg and lights_mode != "off":
             if lights_mode == "only":
                 for ob in list(sc.objects):
                     if ob.type == "LIGHT" and not ob.hide_render:
@@ -50,7 +67,9 @@ def _qv_scene(st):
         # 渲染设置（出图后全部还原）
         rs.image_settings.file_format = "PNG"
         rs.image_settings.color_mode = "RGBA"
-        rs.film_transparent = bool(a.get("film_transparent", True))
+        # inspection 必须留下灰底：film_transparent=true 会被渲成 alpha（灰底消失）。
+        # 显式传 true 已在 _qv_prepare 报 invalid_params，这里只是把默认值落实。
+        rs.film_transparent = (False if insp_mode else bool(a.get("film_transparent", True)))
         rs.resolution_percentage = 100
         rs.use_file_extension = False
         sc.camera = made_cam
@@ -148,7 +167,9 @@ def _qv_capture_a(st):
         radius = max((mx - mn).length * 0.5, 1e-3)
         cam_data.clip_start = max(0.001, radius * 0.01)
         cam_data.clip_end = max(radius * 100.0, cam_data.clip_start * 1000.0)
-        if rig:
+        # v3.3.1（C5）：inspection 的太阳是世界固定的 —— 不跟相机方位角转，
+        # 两机位阴影方向才一致（同一处缝隙在两张图上可对读）
+        if rig and st.get("mode") != INSPECTION_MODE:
             _aim_rig(rig, az)
         rs.resolution_x = w
         rs.resolution_y = h
@@ -235,8 +256,11 @@ def _qv_emit(st):
             entry["view_source"] = str(v.get("_source"))
         if catalog_ortho and v.get("_ortho_src"):
             entry["ortho_source"] = str(v.get("_ortho_src"))
+        # ---- v3.3.1（C5）：每行 jsonl 都带 mode；inspection 额外带这张图的**用途标签**
+        entry["mode"] = str(st.get("mode") or "views")
+        if v.get("purpose"):
+            entry["purpose"] = str(v.get("purpose"))
         if parts_enabled:
-            entry["mode"] = "parts_color"
             entry["legend_path"] = legend_txt
             entry["parts"] = len(parts_rows)
             entry["parts_flat"] = bool(parts_flat)
@@ -374,6 +398,8 @@ def _qv_restore(st):
     samp_before, saved, sc, scope_warnings, vt_before = (
         st["samp_before"], st["saved"], st["sc"], st["scope_warnings"], st["vt_before"])
     vt_mode, vt_target = st["vt_mode"], st["vt_target"]
+    world_state = st.get("world_state")          # v3.3.1（C5）：inspection 的临时灰底世界
+    world_restore = None
     try:
         # ---- v0.8.11（A）：parts_color 现场还原**排在最前** —— 材质槽没还回去就去删灯/相机，
         # 中途一步抛错就再也回不去了（渲染设置还原在下面，顺序同理：先还"改了内容的"，再还"设置"）。
@@ -384,6 +410,14 @@ def _qv_restore(st):
                 pc_restore = {"ok": False, "mismatches": ["parts_color 还原抛错 %s: %s"
                                                           % (type(e).__name__, str(e)[:200])],
                               "temp_materials_left": [], "objects": len(pc_state)}
+        # ---- v3.3.1（C5）：inspection 的世界还原（灰底是副本；原 world 一个字段都没动）。
+        # 与 parts_color 同款顺序：先还"改了内容的"，再去删灯/相机/设置。
+        if world_state:
+            try:
+                world_restore = _world_restore(world_state)
+            except Exception as e:
+                world_restore = {"ok": False, "mode": world_state.get("mode"), "errors": [],
+                                 "mismatches": ["world 还原抛错 %s: %s" % (type(e).__name__, str(e)[:200])]}
         # ---- 还原现场（临时对象删掉、设置回滚）
         try:
             for ob in rig:
@@ -481,6 +515,7 @@ def _qv_finish_checks(st):
     lock_res, parts_enabled, parts_info, pc_restore, scope_warnings = (
         st["lock_res"], st["parts_enabled"], st["parts_info"], st["pc_restore"], st["scope_warnings"])
     stopped_early, t0, vt_restore = st["stopped_early"], st["t0"], st["vt_restore"]
+    world_restore = st.get("world_restore")      # v3.3.1（C5）
     try:
         # ---- v0.8.10（D1）：临时资源泄漏自检
         db_delta = {}
@@ -508,6 +543,17 @@ def _qv_finish_checks(st):
             if err is None:
                 err = {"error": "view_transform 还原核对失败（场景色彩变换与渲染前不同，先检查再继续出图）",
                        "view_transform_restore": vt_restore}
+        # ---- v3.3.1（C5）：inspection 的临时 world 没清干净 = 场景被污染 → 同样不静默成功
+        if world_restore is not None and not world_restore.get("ok"):
+            scope_warnings.append("inspection 世界还原**没通过核对**：%s"
+                                  % (_j(world_restore.get("mismatches"))[:400]))
+            if err is None:
+                err = {"error": "inspection 世界还原核对失败（灰底副本没删掉或 scene.world 没还回去，先检查再继续出图）",
+                       "world_restore": world_restore}
+        elif world_restore is not None and world_restore.get("fallback"):
+            scope_warnings.append("inspection 灰底退化成 flat world（Light Path 节点图建不起来）："
+                                  "背景仍是 18% 灰，但环境光会把暗面抬亮、硬阴影被洗软；"
+                                  "errors=%s" % _j(world_restore.get("errors"))[:300])
         total_ms = int(round((time.perf_counter() - t0) * 1000.0))
         within = (not stopped_early) if budget_ms else True
         # v0.9.1（E1）：返回体里的 lock 带上"放锁结果"（jsonl 行是取锁当时写的，不含 released/held_ms）
@@ -529,6 +575,8 @@ def _qv_finish_out(st):
     ladder_idx, lights_cfg, lights_mode, lock_line, lock_path = (
         st["ladder_idx"], st["lights_cfg"], st["lights_mode"], st["lock_line"], st["lock_path"])
     margin, mn, mode, mx, no_guess_views = st["margin"], st["mn"], st["mode"], st["mx"], st["no_guess_views"]
+    inspection = st.get("inspection")            # v3.3.1（C5）：mode="inspection" 的装置回执
+    world_restore = st.get("world_restore")
     nobj, opened, outdir, parts_info, per_view_budget_ms = (
         st["nobj"], st["opened"], st["outdir"], st["parts_info"], st["per_view_budget_ms"])
     requested_count, samples, scope_warnings, sheet_metrics, sheet_path = (
@@ -546,6 +594,8 @@ def _qv_finish_out(st):
                "version": QC_RENDER_VERSION,
                "file": bpy.data.filepath, "opened_file": opened,
                "mode": mode,
+               # ---- v3.3.1（C5）：inspection 装置（背景/灯/双机位/purpose 都在这里；其余 mode = null）
+               "inspection": inspection, "inspection_world_restore": world_restore,
                "outdir": outdir, "jsonl": jsonl, "jsonl_lines": len(entries),
                "views": entries, "count": len(entries),
                "total_ms": total_ms, "render_ms": spent_ms,
@@ -559,7 +609,8 @@ def _qv_finish_out(st):
                "device_check": device_check,
                # ---- v0.8.11（C）：视角目录/别名/未知名
                "view_order": view_order, "catalog_ortho": catalog_ortho,
-               "views_requested": ([str(x) for x in views] if views_from == "request" else None),
+               "views_requested": ([str(x) for x in views]
+                                   if views_from in ("request", "inspection") else None),
                "views_from": views_from, "render_order": [str(v.get("name")) for v in vlist],
                "unknown_views": unknown_views, "view_aliases_applied": alias_applied,
                "deduped_views": deduped_views, "default_views_fallback": (list(DEFAULT_VIEWS_FALLBACK) if fallback_used else None),
@@ -582,8 +633,14 @@ def _qv_finish_out(st):
                                                           "max": [round(float(x), 4) for x in mx],
                                                           "size": [round(float(x), 4) for x in size],
                                                           "center": [round(float(x), 4) for x in center]},
-               "skipped_objects": skipped, "lights": {"mode": lights_mode, "config": lights_cfg,
-                                                      "angles_deg": LIGHT_ANGLES, "relative_to": "camera azimuth"},
+               "skipped_objects": skipped,
+               # v3.3.1（C5）：inspection 的灯是**世界固定**的一盏 SUN（不跟相机方位角转）
+               "lights": ({"mode": "inspection", "config": None,
+                          "sun": dict((inspection or {}).get("lights") or {}), "angles_deg": None,
+                          "relative_to": "world（inspection 的太阳不跟相机转）"}
+                        if inspection else
+                        {"mode": lights_mode, "config": lights_cfg,
+                         "angles_deg": LIGHT_ANGLES, "relative_to": "camera azimuth"}),
                "margin": margin,
                "warmup": warmup_info, "per_view_budget_ms": per_view_budget_ms,
                "ladder": ladder, "ladder_final_step": (ladder_idx if ladder else None),
