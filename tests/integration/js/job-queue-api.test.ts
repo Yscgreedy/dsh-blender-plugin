@@ -131,6 +131,57 @@ describe('Gateway queue route (6.11/6.13)', () => {
     expect(readable.json.job.id).toBe(id)
   })
 
+  // 调用者收敛：全仓只有一个 caller 解析器（runtime/http/caller.ts，fail-closed）。缺身份头的请求
+  // 不再被补成 unknown-host/unknown-session/unknown-agent 去占/读别人的作业。
+  it('refuses a headerless /job request instead of inventing an unknown-* owner', async () => {
+    const missing = path.join(os.tmpdir(), 'dsh-missing-blender-' + process.pid + '.exe')
+    const backend = await startBackend({ env: { DSH_BLENDER_EXE: missing } })
+    closers.push(() => backend.stop())
+    const submitted = await backend.post(
+      '/job',
+      { surface: 'queue', op: 'submit', kind: 'headless', script: 'print(1)' },
+      main,
+    )
+    const id = submitted.json.job.id
+    // owner 就是真实调用方，不是 unknown-*。
+    expect(submitted.json.job.owner).toEqual({
+      hostId: 'host-it',
+      dshSessionId: 'dsh-queue',
+      agentId: 'agent-main',
+    })
+
+    const refused = await backend.post('/job', { surface: 'queue', op: 'status', id })
+    expect(refused.status).toBe(400)
+    expect(refused.json.ok).toBe(false)
+    expect(refused.json.code).toBe('caller_identity_required')
+    expect(refused.json.stage).toBe('session')
+    expect(refused.json.root_cause).toContain('caller identity')
+    expect(refused.json.fix).toContain('X-DSH-Host-Id')
+    expect(refused.json.fallback.kind).toBe('unavailable')
+    expect(refused.json.evidence).toMatchObject({ route: '/job', op: 'status', caller: null })
+
+    // status/collect/cancel/list/wait/submit 全部在触队列之前就拒绝（status 也不回作业体）。
+    for (const op of ['status', 'collect', 'cancel', 'wait', 'list', 'submit']) {
+      const body = await backend.post('/job', {
+        surface: 'queue',
+        op,
+        id,
+        kind: 'headless',
+        script: 'print(1)',
+        timeout_ms: 1000,
+      })
+      expect(body.status).toBe(400)
+      expect(body.json.code).toBe('caller_identity_required')
+      expect(body.json.job).toBeUndefined()
+    }
+
+    // 队列没被这些拒绝改动：owner 仍能读，且没有多出别人的作业。
+    const still = await backend.post('/job', { surface: 'queue', op: 'status', id }, main)
+    expect(still.json.job.id).toBe(id)
+    const list = await backend.post('/job', { surface: 'queue', op: 'list' }, main)
+    expect(list.json.jobs).toHaveLength(1)
+  })
+
   it('recovers a persisted queue on restart: running fails, queued is not replayed as done', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-queue-restart-'))
     const file = path.join(dir, 'queue.json')

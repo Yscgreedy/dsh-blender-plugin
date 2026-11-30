@@ -1,13 +1,69 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { availabilityFailure } from '../../core/availability.js'
 import type { JobQueue } from '../../core/queue/manager.js'
 import type { ReadBodyFn, RouteKitPort, StreamJsonFn } from './ports.js'
-import { JobSurface, callerFromHeaders } from '../../core/queue/handler.js'
+import { JobSurface } from '../../core/queue/handler.js'
+import { currentCaller } from '../caller.js'
 
 /** 这条路由能看见的引擎面：队列（写+读）与队列自己的台账回退。 */
 interface JobRouteDeps extends RouteKitPort {
   jobQueue: JobQueue
   readBody: ReadBodyFn
   streamJson: StreamJsonFn
+}
+
+/**
+ * 无调用者身份的队列请求：fail-closed。
+ *
+ * 以前队列面自己从 headers 造调用方，缺头时补 unknown-host/unknown-session/unknown-agent ——
+ * 同一个请求于是在 router（callerFromRequest → null）和队列面是两套语义：缺头的进程能在队列里
+ * 占一个假 owner 的作业，也能读到别人作业的 status。现在全仓只有 caller.ts 一个解析器，
+ * 缺头就是没有调用方，队列面整体拒绝（不 list、不 status、不 collect、不 cancel、不 submit）。
+ */
+function missingCallerFailure(op: string): Record<string, unknown> {
+  const failure = availabilityFailure({
+    code: 'caller_identity_required',
+    stage: 'session',
+    rootCause:
+      'this /job queue request carries no caller identity, so job ownership cannot be decided (op=' +
+      op +
+      ')',
+    fix:
+      'send the DSH caller headers X-DSH-Host-Id / X-DSH-Session-Id / X-DSH-Agent-Id — blender_run ' +
+      'and the local headless lane add them automatically; a raw /job call must add them itself ' +
+      '(see src/host/exec-context.ts callerHeaders)',
+    fallback: {
+      kind: 'unavailable',
+      summary:
+        'the request was refused before the queue was touched; no job was submitted, read, collected, or canceled',
+    },
+    evidence: { route: '/job', surface: 'queue', op, caller: null },
+  })
+  return {
+    ...(failure as unknown as Record<string, unknown>),
+    error: failure.code,
+    hint: failure.fix,
+  }
+}
+
+async function handleQueueSurface(
+  E: JobRouteDeps,
+  res: ServerResponse,
+  payload: Record<string, unknown>,
+  op: string,
+): Promise<boolean> {
+  if (payload.surface !== 'queue') return false
+  E.stats.job = (E.stats.job || 0) + 1
+  // 唯一解析点在 router（caller.ts）：这里只取，不再从 headers 造第二套身份。
+  const caller = currentCaller()
+  if (!caller) {
+    E.json(res, 400, missingCallerFailure(op))
+    return true
+  }
+  const surface = new JobSurface(E.jobQueue)
+  if (op === 'wait') await E.streamJson(res, () => surface.handle(caller, payload))
+  else E.json(res, 200, await surface.handle(caller, payload))
+  return true
 }
 
 /**
@@ -20,22 +76,6 @@ interface JobRouteDeps extends RouteKitPort {
  *
  * /host/jobs 仍是后端自省视图（读 execution/jobs），但它是给面板看的，不参与作业语义。
  */
-async function handleQueueSurface(
-  E: JobRouteDeps,
-  req: IncomingMessage,
-  res: ServerResponse,
-  payload: Record<string, unknown>,
-  op: string,
-): Promise<boolean> {
-  if (payload.surface !== 'queue') return false
-  const surface = new JobSurface(E.jobQueue)
-  const caller = callerFromHeaders(req.headers)
-  E.stats.job = (E.stats.job || 0) + 1
-  if (op === 'wait') await E.streamJson(res, () => surface.handle(caller, payload))
-  else E.json(res, 200, await surface.handle(caller, payload))
-  return true
-}
-
 export function createJobRoutes(E: JobRouteDeps) {
   const { json, readBody, stats } = E
   return {
@@ -48,7 +88,7 @@ export function createJobRoutes(E: JobRouteDeps) {
         payload = {}
       }
       const op = String(payload.op || 'list')
-      if (await handleQueueSurface(E, req, res, payload, op)) return
+      if (await handleQueueSurface(E, res, payload, op)) return
       stats.job = (stats.job || 0) + 1
       json(res, 410, {
         ok: false,
