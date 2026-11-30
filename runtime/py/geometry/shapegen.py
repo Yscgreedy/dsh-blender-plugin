@@ -16,6 +16,9 @@ ops：
     shape_regions / shape_panels —— 多体量 / 按缝分件
     shape_selftest / shape_help
 
+5 个壳层 op（sections/loft/fit/regions/panels）**只认内核端口 shell_ops**：实现由 assembly 的
+vehicle_* 提供并在其模块尾部 register_port("shell_ops", …)；本域不认识提供方的模块与私有 API 名。
+
 ⚠ 适用边界（写进 shape_help）：凡"有明确外轮廓、能用正交视图描述"的物体都适用；
 不适用：没有外轮廓的（布料/毛发/流体/烟）、靠内部结构定义的（多孔晶格/拓扑优化件）。
 """
@@ -141,8 +144,18 @@ if _KIT is None:
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
-_api = _KIT.api  # 共享内核
-_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
+
+
+# ── 跨域：shell_ops 端口 ────────────────────────────────────────────────────────
+# 5 个壳层 op 的实现是 assembly 的 vehicle_*（逐列/逐行量轮廓、按站表放样、折线族拟合、按区间
+# 分块、按缝分件 —— 与"车"无关，只是先在那落地）。geometry 只认**端口名** shell_ops，
+# payload = {"op": "sections|loft|fit|regions|panels", "args": {…}}；提供方在
+# runtime/py/assembly/vehicle_impl/api.py 尾部 register_port("shell_ops", _port_shell, VEHICLE_VERSION)。
+# 这条边以前是按内核属性名直接取 vehicle 的私有 API —— 名字藏在字符串里，import 图看不见，
+# 于是 geometry → assembly 成了一条隐藏的产品级依赖（B8）。改端口后消费侧不认识提供方的模块与子 op。
+SHELL_PORT = "shell_ops"
+
+
 def shape_plan(object_class="generic", family=None):
     """该类别的**还原协议**：要哪些视图、盯哪些比例、配哪些算子、怎么验收、有哪些坑。"""
     c = str(object_class or "generic").lower()
@@ -158,17 +171,28 @@ def shape_plan(object_class="generic", family=None):
 
 
 def _shell(op, kw, layer):
-    """通用壳层几何的**唯一**委托入口（归属待定，见 P1-1b）。
+    """通用壳层几何的**唯一**委托入口：只调 shell_ops 端口（payload {op, args}）。
 
-    shape_sections/loft/fit/regions/panels 的实现现在由 assembly 的 vehicle_* 提供：它们与"车"
-    无关（逐列/逐行量轮廓、按站表放样、折线族拟合、按区间分块、按缝分件），只是先在那边落地。
-    这里把 5 处查找 + 5 份"缺少 vehicle"的文案收成 1 处 —— 将来把实现上提到 geometry，或换成
-    内核端口（K.dsh_ports.call_port("shell_ops", …)），只改这一个函数，5 个 op 面不动。
+    三段 fail-closed，绝不静默 pass：
+      ① 端口未登记 = 提供方（vehicle）没被 preload ⇒ 回执点名端口 + 补救方式；
+      ② 端口抛错 ⇒ 折叠成 ok:false（保留异常类型与首段信息）；
+      ③ 回执不是对象 ⇒ 同样 ok:false（不猜形状、不假装成功）。
+    通过后把端口回执原样透出并补 layer（shape/measure …），与旧 API 路径逐字段一致。
     """
-    api = _api(_api_name("vehicle"))
-    if api is None:
-        return _j({"ok": False, "error": "需要 vehicle 模块（preload 里加 vehicle）"})
-    out = api(op, kw)
+    if not _KIT.port_available(SHELL_PORT):
+        return _j({"ok": False, "port": SHELL_PORT, "op": op,
+                   "error": "%s 端口不存在：需要 vehicle 模块（preload 里加 vehicle，它在模块尾部登记该端口）"
+                            % SHELL_PORT,
+                   "hint": "提供方 = assembly/vehicle_impl/api.py；端口提供 sections/loft/fit/regions/panels"})
+    try:
+        out = _KIT.call_port(SHELL_PORT, {"op": op, "args": dict(kw or {})})
+    except Exception as e:                       # 端口自己抛的错不吞，但要按本 op 的回执形状兜
+        return _j({"ok": False, "port": SHELL_PORT, "op": op,
+                   "error": "%s 调用失败：%s: %s" % (SHELL_PORT, type(e).__name__, str(e)[:200])})
+    if not isinstance(out, dict):
+        return _j({"ok": False, "port": SHELL_PORT, "op": op,
+                   "error": "%s 回执不是对象（拿到 %s）" % (SHELL_PORT, type(out).__name__)})
+    out = dict(out)
     out["layer"] = layer
     return _j(out)
 
@@ -619,7 +643,9 @@ def shape_help():
         "ops": ["shape_draft", "shape_draft_check", "shape_plan", "shape_sections", "shape_loft",
                 "shape_fit", "shape_regions", "shape_panels", "shape_revolve", "shape_selftest", "shape_help"],
         "steps": STEPS, "classes": sorted(CLASSES),
-        "section_decision": DECISION, "section_path": SECTION_PATH,
+        "section_decision": DECISION, "section_path": SECTION_PATH, "shell_port": SHELL_PORT,
+        "shell_port_note": "5 个壳层 op（sections/loft/fit/regions/panels）只认内核端口 shell_ops；"
+                           "提供方 = assembly/vehicle（模块尾部登记）。没 preload vehicle ⇒ 回执 ok:false 并点名端口",
         "why": "几何机制与类别无关：量轮廓 → 放样 → 特征线 → 验收；换类别只换协议（视图/比例/验收）",
         "draft_stage": "第一步永远是 S0 草稿评估（shape_draft）：先出制作表格，**不量精确尺寸、不数 mesh、不写死数字**；"
                        "尺寸只给 A–F 量级档，每件必带 evidence 与 to_confirm —— 图来了再逐行补数字",

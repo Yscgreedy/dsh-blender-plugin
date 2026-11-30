@@ -117,3 +117,50 @@ if _K is not None:
     _K.dsh_vehicle_api = _DshApi({"version": VEHICLE_VERSION, "dispatch": vehicle_dispatch, "spec": vehicle_spec,
                                   "package": vehicle_package, "base": vehicle_base, "selftest": vehicle_selftest,
                                   "help": vehicle_help})
+
+
+# ---- 端口 shell_ops：geometry 的 5 个 shape_* 壳层只认这个端口，不认 vehicle 的私有 API 名 ----
+# 背景（shell_ops 端口）：shapegen 的 shape_sections/loft/fit/regions/panels 实现其实在这里，但它是"逐列/逐行
+# 量轮廓、按站表放样、折线族拟合、按区间分块、按缝分件"，与"车"无关；消费方按 **API 名**取实现
+# ⇒ geometry → assembly 成了隐藏在字符串里的跨域依赖。倒置后：本文件登记端口，geometry 只 call_port。
+# payload = {"op": "sections|loft|fit|regions|panels", "args": {…该 op 的参数…}}；
+# 实现走 vehicle_dispatch（与旧 API 同一条路：参数白名单 + @工件 解析），回执是 JSON 文本，
+# 由 call_port 解析成对象。注册时机与 K.dsh_vehicle_api 相同：加载 vehicle 就提供。
+SHELL_PORT_OPS = ("sections", "loft", "fit", "regions", "panels")
+
+
+def _port_payload(payload):
+    """端口 payload 归一：dict / JSON 文本 → dict；其他形状返回 None（由调用方 fail-closed）。"""
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except Exception:
+            return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _port_shell(payload):
+    """端口 shell_ops：只接受 5 个壳层子 op，其余一律拒（端口面不扩散到 vehicle 的全部 op）。"""
+    body = _port_payload(payload)
+    if body is None:
+        return _j({"ok": False, "port": "shell_ops",
+                   "error": "shell_ops 的 payload 必须是对象或 JSON 文本 {op, args}"})
+    op = str(body.get("op") or "")
+    if op not in SHELL_PORT_OPS:
+        return _j({"ok": False, "port": "shell_ops", "op": op, "ops": list(SHELL_PORT_OPS),
+                   "error": "shell_ops 只提供 %s" % ", ".join(SHELL_PORT_OPS)})
+    args = body.get("args")
+    if args is None:
+        args = {}
+    args = _port_payload(args)      # dict 原样；JSON 文本解析；其他形状 = None
+    if args is None:
+        return _j({"ok": False, "port": "shell_ops", "op": op,
+                   "error": "shell_ops 的 args 必须是对象或 JSON 文本（拿到 %s）"
+                            % type(body.get("args")).__name__})
+    # 归一成 JSON 文本再交给 dispatch：dispatch 只从字符串取参数，直接塞 dict 会被**静默当成空参数**。
+    # 用 kit 的 _j（ensure_ascii=False + default=str）而不是 json.dumps：与旧 API 路径 Api.__call__
+    # 的序列化口径一致（中文不转义、非 JSON 类型退化为 str），端口不是一条"更严格"的新路。
+    return vehicle_dispatch(op, _j(args))
+
+
+_KIT.register_port("shell_ops", _port_shell, VEHICLE_VERSION)
