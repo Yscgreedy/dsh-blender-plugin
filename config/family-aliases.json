@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "note": "family 的例外面：api/table 非恒等、host-side 家族、subset 别名、pythonExtras。其余 family 由 scripts/gen-contracts.mjs 按 dsh_<f>_api / table=f 生成；改 family 集合只改 runtime/catalog/data.ts。",
+  "families": {
+    "ext": {
+      "host": "runtime/core/plan-dispatch.ts",
+      "hostReason": "Host-side family: extCheckOp handles gltf_validate / ext_mesh_check before the dispatcher; there is no python dispatch table."
+    },
+    "render_guard": {
+      "host": "runtime/core/plan-dispatch.ts",
+      "hostReason": "Host-side family: renderGuardOp handles render_state / render_wait / render_reset / render_guard_install / render_guard_selftest before the dispatcher; there is no python dispatch table."
+    },
+    "ref": {
+      "api": "dsh_img_api",
+      "table": "img",
+      "mode": "subset",
+      "aliases": {
+        "measure": "ref_measure",
+        "crop_atlas": "ref_crop_atlas",
+        "readability": "ref_readability",
+        "help": "ref_help",
+        "selftest": "ref_selftest"
+      }
+    },
+    "render": {
+      "api": "dsh_qc_render_api",
+      "table": "qc_render",
+      "mode": "subset",
+      "aliases": {
+        "lock": "render_lock",
+        "status": "render_status",
+        "help": "render_help"
+      }
+    },
+    "gui": {
+      "api": "dsh_view_api",
+      "table": "gui"
+    },
+    "eval": {
+      "api": "dsh_evalharness_api",
+      "table": "eval"
+    },
+    "qc": {
+      "pythonExtras": [
+        "iou",
+        "align_search",
+        "rotate_mask",
+        "gif_to_png",
+        "resize_mask",
+        "write_png",
+        "render_views",
+        "qc_render_views",
+        "render_help"
+      ]
+    },
+    "qc_render": {
+      "pythonExtras": [
+        "render_views",
+        "qc_render_views",
+        "render_help",
+        "selftest",
+        "render_selftest",
+        "views_catalog",
+        "render_catalog",
+        "render_views_catalog",
+        "view_menu",
+        "render_view_menu",
+        "device_info",
+        "render_device_info",
+        "render_lock",
+        "lock",
+        "qc_render_lock",
+        "status",
+        "render_status"
+      ]
+    },
+    "img": {
+      "pythonExtras": [
+        "ref_measure",
+        "ref_crop_atlas",
+        "ref_readability",
+        "ref_help",
+        "ref_selftest"
+      ]
+    },
+    "assembly": {
+      "pythonExtras": [
+        "audit_clash_all",
+        "merge_gate",
+        "fix_clash",
+        "fix_interference",
+        "asm_export"
+      ]
+    },
+    "anim": {
+      "pythonExtras": [
+        "help"
+      ]
+    },
+    "toon": {
+      "pythonExtras": [
+        "help"
+      ]
+    },
+    "shape": {
+      "hostOps": {
+        "search": "Host-side op: runtime/core/plan-dispatch.ts shapeSearchOp handles shape_search before the dispatcher, so it is intentionally absent from shapegen dispatch."
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "link layer: catalog family -> python dispatch table. Consumed by scripts/catalog_dispatch_keys.py and tests/unit/js/contract/catalog-dispatch-parity.test.ts. Catalog ops must map to a literal python dispatch key; aliases and both-side extras are declared here, never silently skipped.",
+  "note": "GENERATED families 段（scripts/gen-contracts.mjs）：源 runtime/catalog/data.ts 的 PLAN_CATALOG + config/family-aliases.json。pythonTables 仍手写（Python 侧入口定位表）。不要手改 families —— 跑 npm run gen:contracts。",
   "pythonTables": {
     "sculpt": {
       "kind": "local-dict",
@@ -193,7 +193,11 @@
       "kind": "api-dict",
       "file": "runtime/py/render/montage.py",
       "api": "dsh_montage_api",
-      "ignore": ["version", "dispatch", "selftest"]
+      "ignore": [
+        "version",
+        "dispatch",
+        "selftest"
+      ]
     }
   },
   "families": {
@@ -216,6 +220,10 @@
     "sweep": {
       "api": "dsh_sweep_api",
       "table": "sweep"
+    },
+    "geo": {
+      "api": "dsh_geo_api",
+      "table": "geo"
     },
     "audit": {
       "api": "dsh_audit_api",
@@ -328,16 +336,6 @@
       "api": "dsh_blockout_api",
       "table": "blockout"
     },
-    "anim": {
-      "api": "dsh_anim_api",
-      "table": "anim",
-      "pythonExtras": ["help"]
-    },
-    "toon": {
-      "api": "dsh_toon_api",
-      "table": "toon",
-      "pythonExtras": ["help"]
-    },
     "eval": {
       "api": "dsh_evalharness_api",
       "table": "eval"
@@ -400,10 +398,6 @@
       "api": "dsh_plan_api",
       "table": "plan"
     },
-    "geo": {
-      "api": "dsh_geo_api",
-      "table": "geo"
-    },
     "contract": {
       "api": "dsh_contract_api",
       "table": "contract"
@@ -415,6 +409,20 @@
     "montage": {
       "api": "dsh_montage_api",
       "table": "montage"
+    },
+    "anim": {
+      "api": "dsh_anim_api",
+      "table": "anim",
+      "pythonExtras": [
+        "help"
+      ]
+    },
+    "toon": {
+      "api": "dsh_toon_api",
+      "table": "toon",
+      "pythonExtras": [
+        "help"
+      ]
     }
   }
 }

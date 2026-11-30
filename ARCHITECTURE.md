@@ -494,6 +494,18 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：typecheck 绿；unit **146 / 1387**；contract **51 / 460**；integration 32 / 309（`gateway-lifecycle` 端口并发 flake，单跑 5/5 绿）；lint / format 绿。
 
+### 7.17 审计修复第六批（能力税第一刀：contracts.json 的 families 改为生成）
+
+| 刀 | 改动 | 效果 |
+|---|---|---|
+| family 身份单源 | `config/contracts.json` 的 `families` 段改为**生成物**：源 = `runtime/catalog/data.ts` 的 `PLAN_CATALOG`（family 集合与顺序）+ `config/family-aliases.json`（api/table 非恒等、host-side 家族、subset 别名、pythonExtras、hostOps） | 新增 family **不再手改 contracts.json** |
+| 门 | `scripts/gen-contracts.mjs`（`--check` 进 `npm run lint` 链尾）；生成结果与搬迁前的 families 段**语义逐条相同**（0 处差异，仅顺序改为 catalog 顺序） | families 与 catalog 的漂移从"靠人记得"变成**编译期外的一道门** |
+| 保留手写 | `pythonTables`（35 条 Python 侧入口定位表：`kind`/`file`/`function`/`var`）—— 它是"模块入口文件名不统一"的映射（`api.py` / `dispatch.py` / `verify.py` / `api/index.py`），纯推导会失真 | 诚实标注：这一刀只降 1 个手改点 |
+
+**能力税实测**：新增 1 个 family 的手改生产文件 **13 → 11**（`contracts.json` 与 `capability.lock.json` 均改由生成器产出）。
+
+**验证**：`gen-contracts --check` OK（39 families / 35 pythonTables）；unit **146 / 1387**；contract **51 / 460**；pytest 全绿；lint / format 绿。
+
 ---
 
 ## 8 路线图

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### 2026-11-30 公理化审计修复第四批（能力税第一刀：contracts.json 生成化）
+
+- `config/contracts.json` 的 `families` 段改为生成物：源是 `runtime/catalog/data.ts` 的
+  `PLAN_CATALOG` + 新文件 `config/family-aliases.json`（12 条例外：host-side 家族、api/table 别名、
+  subset 别名、pythonExtras、hostOps）。生成结果与搬迁前**逐条语义相同**。
+- 新增 `scripts/gen-contracts.mjs`（`--check` 进 `npm run lint` 链尾）：families 与 catalog 的漂移
+  从"靠人记得"变成一道门。
+- `pythonTables`（35 条 Python 入口定位表）保持手写并注明理由：入口文件名不统一
+  （`api.py` / `dispatch.py` / `verify.py` / `api/index.py`），纯推导会失真。
+
+**能力税**：新增 1 个 family 的手改生产文件 **13 → 11**。
+**验证**：`check:contracts` OK；unit **146 / 1387**、contract **51 / 460**、pytest 全绿、lint / format 绿。
+
 ### 2026-11-30 公理化审计修复第三批（宿主链 + health 窄 port）
 
 - **宿主链**：删 `src/plugin-surfaces.ts`（两层只做一次注册），内联进 `plugin.ts`；
