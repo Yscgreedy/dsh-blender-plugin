@@ -131,7 +131,7 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 | 你要做的事 | 加载 | 覆盖的章节 | 自带参考 |
 |---|---|---|---|
 | 不确定走哪条通道、状态机怎么走、plan 族与 op 怎么查、报错 / 掉线 / 卡住 | `blender-workflow` | §1.1、§1.4–§1.6、§2、§4、§5.1、§5.9–§5.11、§6 | — |
-| 形体不像、法线翻、穿模、接缝、收尖、修改器顺序、bpy 代码写错 | `blender-mesh-craft` | §3、§0.7.1、§A.4–§A.5.1 | `references/踩坑对照表.md` |
+| 形体不像、法线翻、穿模、接缝、收尖、修改器顺序、布尔/开孔、bpy 代码写错 | `blender-mesh-craft` | §3、§0.7.1、§A.4–§A.5.1 | `references/踩坑对照表.md`、`blender-mesh-craft/references/boolean-topology-workflows.md` |
 | 有参考图 / 三视图要量尺寸、轮廓反推、白模、同机位对比 | `blender-refimage` | §0.6、Recipe 5.2 / 5.4 / 5.5 | `references/multiview-calibration.md`、`references/参考图通用还原SOP.md` |
 | 多零件装配、干涉 / 浮空、数值门、接口对不上 | `blender-assembly` | Recipe 5.3、§A.6、§A.6.1 | `references/验收清单.md` |
 | 导出交付物、强制门、缺陷注入评估、交付前逐条打勾 | `blender-delivery` | §0.8、Recipe 5.6 / 5.7 / 5.12、§7 | — |

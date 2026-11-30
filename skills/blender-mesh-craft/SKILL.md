@@ -9,6 +9,12 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 > 本页由主技能 [`blender-modeling`](../blender-modeling/SKILL.md) 拆出（v3.3.1 · 技能分片）。**章节号保留原编号**（§0.6 / §A.6 / Recipe 5.3 等），跨页引用照旧可读；文中 `references/xxx.md` 一律相对 `skills/blender-modeling/references/` 解析。全局语义（工具面、GUI/无头、单位、证据链、铁律、回执读法）见主技能。
 
+## 本页参考文件
+
+| 文件 | 解析路径 | 什么时候读 |
+|---|---|---|
+| `references/boolean-topology-workflows.md` | `skills/blender-mesh-craft/references/`（本页专属） | 布尔/开孔/开槽、join 后要清内部面、布尔结果变空 / bbox 胀大 / 破面时；含 5.3 实测的 solver 枚举（`FLOAT/EXACT/MANIFOLD`）、自交主体的空网格失败、自并集正解 |
+
 ### 0.7.1 曲面算法（surface_*）—— 有曲率、要可复现的形体
 
 适合：截面放样（瓶身/罩壳/机身段）、沿路径扫掠（管/梁/裙边）、四边补片（过渡面）。

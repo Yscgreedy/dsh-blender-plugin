@@ -9,11 +9,14 @@
  *   2) 配置文件     $DSH_BLENDER_CONFIG → <包根>/dsh-blender.config.json → ~/.dsh/dsh-blender.config.json
  *   3) 自动探测     工作目录（Windows 用户临时区）/ Blender 安装路径 / PATH
  *   4) 内置默认     Gateway 127.0.0.1:39877 · 租约 TTL 600000 ms
+ *
+ * 3.3.x 拆刀（docs/待办收益审计-2026-11-30.md 的 config 拆分项）：平台判据搬到
+ * runtime/config/platform.ts，环境变量表搬到 runtime/config/env.ts；本文件只剩
+ * 「三段式解析 + 组装 + 溯源」。对外 API 一行未变 —— 老调用点继续 `from './config.js'`。
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isRecord, readString } from './foundation/json.js'
 import { errorMessage } from './foundation/json.js'
@@ -21,6 +24,24 @@ import { detectBlenderExe } from './blender-detect.js'
 import { GATEWAY_DEFAULT_PORT } from './transport/gateway-schema.generated.js'
 import { VIRTUAL_GUI_DEFAULT_MAX } from './display/limits.js'
 import { readQueueSettings } from './config-queue.js'
+import {
+  DISTRO,
+  IS_MAC,
+  IS_WIN,
+  blenderUsesWindowsPaths,
+  linuxDistroName,
+  winLocalAppData,
+} from './config/platform.js'
+import { envSnapshot, envValue, readEnv } from './config/env.js'
+
+/** 平台事实层转出：公开 API 仍是 runtime/config.ts 这一条路（调用点全仓 50+ 处）。 */
+export {
+  DISTRO,
+  IS_MAC,
+  IS_WIN,
+  blenderUsesWindowsPaths,
+  linuxDistroName,
+} from './config/platform.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 /**
@@ -34,10 +55,6 @@ export const PKG_ROOT = (() => {
   if (fs.existsSync(path.join(parent, 'package.json'))) return parent
   return path.resolve(HERE, '..', '..')
 })()
-export const IS_WIN = process.platform === 'win32'
-/** macOS：宿主与 Blender 同机同 OS，没有 Windows/WSL 的跨 OS 路径问题 */
-export const IS_MAC = process.platform === 'darwin'
-
 /**
  * 是否真的跑在 WSL 里（而不是原生 Linux）—— issue #11。
  *
@@ -73,23 +90,8 @@ export const IS_WSL = detectWsl(
   })(),
 )
 
-/** WSL 发行版名（拼 UNC 用）；非 WSL 平台只用于诊断显示，见 linuxDistroName() */
-export const DISTRO = process.env.WSL_DISTRO_NAME || 'Ubuntu'
-
-/** 原生 Linux 的发行版名（只喂 /doctor 的显示字段；WSL 用 DISTRO） */
-export function linuxDistroName() {
-  try {
-    const t = fs.readFileSync('/etc/os-release', 'utf8')
-    const m = t.match(/^PRETTY_NAME="?([^"\n]+)"?/m) || t.match(/^NAME="?([^"\n]+)"?/m)
-    if (m) return m[1].trim()
-  } catch (e) {
-    /* 读不到就退回平台名，不编 */
-  }
-  return 'linux'
-}
-
 export const CONFIG_FILES: string[] = [
-  process.env.DSH_BLENDER_CONFIG,
+  envValue('DSH_BLENDER_CONFIG'),
   path.join(PKG_ROOT, 'dsh-blender.config.json'),
   path.join(os.homedir(), '.dsh', 'dsh-blender.config.json'),
 ].filter((p): p is string => Boolean(p))
@@ -234,33 +236,6 @@ export function wslPathShared(p: unknown): PathShare {
   }
 }
 
-/** 在 WSL 里问 Windows 要 %LOCALAPPDATA%（没有互操作时返回 null） */
-let _lad: string | null | undefined
-function winLocalAppData(): string | null {
-  if (_lad !== undefined) return _lad
-  _lad = null
-  if (IS_WIN) {
-    _lad = process.env.LOCALAPPDATA || null
-    return _lad
-  }
-  if (IS_MAC) return null // macOS 无 %LOCALAPPDATA%；也不需要调 cmd.exe
-  try {
-    // cwd 要给 Windows 侧目录：在 UNC 路径下 cmd.exe 会警告 "UNC 路径不支持" 并回退到 C:Windows
-    const cwd = fs.existsSync('/mnt/c') ? '/mnt/c' : fs.existsSync('/mnt/d') ? '/mnt/d' : undefined
-    // windowsHide: WSL 侧 spawn Windows 可执行体（cmd.exe，console-subsystem）时避免新配控制台（issue #43）
-    const out = execFileSync('cmd.exe', ['/c', 'echo', '%LOCALAPPDATA%'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      cwd: cwd,
-      windowsHide: true,
-    }).trim()
-    if (/^[A-Za-z]:\\/.test(out)) _lad = out
-  } catch (e) {
-    /* 无 interop（纯 Linux）→ 走 os.tmpdir() */
-  }
-  return _lad
-}
-
 /** 工作目录：帧 PNG / 无头脚本 / 临时产物。要求"两端都能读写"。 */
 type ProbeResult = { ok: true } | { ok: false; why: string }
 function probeWritable(dir: string): ProbeResult {
@@ -308,7 +283,7 @@ interface WorkDirInfo {
   fallback: WorkDirFallback | null
 }
 function resolveWorkDirRaw(): RawWorkDir {
-  const given = readString(process.env.DSH_BLENDER_WORKDIR) || readString(FILE.cfg.workDir)
+  const given = envValue('DSH_BLENDER_WORKDIR') || readString(FILE.cfg.workDir)
   if (given) {
     const host = hostPathOf(given)
     return { win: blenderPath(host, BLENDER.exe), wsl: host, from: 'config' }
@@ -378,8 +353,8 @@ function resolveWorkDir(): WorkDirInfo {
 }
 
 const FEATURE_VIRTUAL_GUI = (() => {
-  const env = readString(process.env.DSH_BLENDER_VIRTUAL_GUI)
-  if (env) return { value: env, source: 'env:DSH_BLENDER_VIRTUAL_GUI' }
+  const env = readEnv('DSH_BLENDER_VIRTUAL_GUI')
+  if (env) return env
   const features = isRecord(FILE.cfg.features) ? FILE.cfg.features : null
   const file = features ? readString(features.virtualGui) : ''
   if (file) return { value: file, source: 'file:' + String(FILE.from || 'config') }
@@ -387,8 +362,8 @@ const FEATURE_VIRTUAL_GUI = (() => {
 })()
 
 const FEATURE_VIRTUAL_GUI_MAX = (() => {
-  const env = readString(process.env.DSH_BLENDER_VIRTUAL_GUI_MAX)
-  if (env) return { value: env, source: 'env:DSH_BLENDER_VIRTUAL_GUI_MAX' }
+  const env = readEnv('DSH_BLENDER_VIRTUAL_GUI_MAX')
+  if (env) return env
   const features = isRecord(FILE.cfg.features) ? FILE.cfg.features : null
   const file = features ? String(features.virtualGuiMax ?? '') : ''
   if (file) return { value: file, source: 'file:' + String(FILE.from || 'config') }
@@ -418,16 +393,15 @@ function num(v: unknown, d: number): number {
 /** 最终配置（一次性算好，模块级常量） */
 export const CFG = {
   // 通道
-  addonHost:
-    readString(process.env.DSH_BLENDER_ADDON_HOST) || readString(FILE.cfg.addonHost) || '127.0.0.1',
-  addonPort: num(process.env.DSH_BLENDER_ADDON_PORT || readString(FILE.cfg.addonPort), 9876),
+  addonHost: envValue('DSH_BLENDER_ADDON_HOST') || readString(FILE.cfg.addonHost) || '127.0.0.1',
+  addonPort: num(envValue('DSH_BLENDER_ADDON_PORT') || readString(FILE.cfg.addonPort), 9876),
   httpPort: num(
-    process.env.DSH_BLENDER_HTTP_PORT || readString(FILE.cfg.httpPort),
+    envValue('DSH_BLENDER_HTTP_PORT') || readString(FILE.cfg.httpPort),
     GATEWAY_DEFAULT_PORT,
   ),
   /** 3.1 Gateway 单端点端口；DSH_BLENDER_HTTP_PORT 仅作为显式兼容名保留。 */
   gatewayPort: num(
-    process.env.DSH_BLENDER_GATEWAY_PORT || readString(FILE.cfg.gatewayPort),
+    envValue('DSH_BLENDER_GATEWAY_PORT') || readString(FILE.cfg.gatewayPort),
     GATEWAY_DEFAULT_PORT,
   ),
   /**
@@ -437,15 +411,15 @@ export const CFG = {
    * 代理不在线时自动回退到旧的互操作 spawn；设为 "off" 可强制回退。
    */
   launchAgentUrl: String(
-    process.env.DSH_BLENDER_LAUNCH_AGENT_URL ||
+    envValue('DSH_BLENDER_LAUNCH_AGENT_URL') ||
       readString(FILE.cfg.launchAgentUrl) ||
       'http://127.0.0.1:9878',
   ).replace(/\/+$/, ''),
   holder:
-    readString(process.env.DSH_BLENDER_HOLDER) ||
+    envValue('DSH_BLENDER_HOLDER') ||
     readString(FILE.cfg.holder) ||
     'plugin-pid-' + String(process.pid),
-  leaseTtlMs: num(process.env.DSH_BLENDER_LEASE_TTL_MS || readString(FILE.cfg.leaseTtlMs), 600000),
+  leaseTtlMs: num(envValue('DSH_BLENDER_LEASE_TTL_MS') || readString(FILE.cfg.leaseTtlMs), 600000),
   // 目录（成对：Windows 侧给 Blender 写，宿主侧给 Node 读）
   workDirWin: WORK.win,
   workDirWsl: WORK.wsl,
@@ -456,19 +430,19 @@ export const CFG = {
   blenderExe: BLENDER.exe,
   /** 用户 Blender 配置目录（GPU 偏好所在）：无头进程默认读不到 → 要继承就设它（配合 factory_startup=false） */
   blenderUserConfig:
-    readString(process.env.DSH_BLENDER_USER_CONFIG) ||
-    readString(process.env.BLENDER_USER_CONFIG) ||
+    envValue('DSH_BLENDER_USER_CONFIG') ||
+    envValue('BLENDER_USER_CONFIG') ||
     readString(FILE.cfg.blenderUserConfig) ||
     null,
   blenderUserScripts:
-    readString(process.env.DSH_BLENDER_USER_SCRIPTS) ||
-    readString(process.env.BLENDER_USER_SCRIPTS) ||
+    envValue('DSH_BLENDER_USER_SCRIPTS') ||
+    envValue('BLENDER_USER_SCRIPTS') ||
     readString(FILE.cfg.blenderUserScripts) ||
     null,
   /** 热无头 worker 的本地端口（与 Gateway 39877 区分开） */
   workerPort: num(
-    process.env.DSH_WORKER_PORT ||
-      process.env.DSH_BLENDER_WORKER_PORT ||
+    envValue('DSH_WORKER_PORT') ||
+      envValue('DSH_BLENDER_WORKER_PORT') ||
       readString(FILE.cfg.workerPort),
     9879,
   ),
@@ -490,28 +464,6 @@ export const CFG = {
   },
   // 溯源（doctor/日志/教程排查用）
   source: { configFile: FILE.from, workDir: WORK.from, blenderExe: BLENDER.from },
-}
-
-/**
- * Blender 进程是否使用 Windows 路径（而不是与宿主相同的 POSIX 路径）。
- *
- * 3.0 的规则是「Windows 宿主 / macOS 宿主 / 其余一律当 WSL+Windows Blender」。3.1 起
- * Linux（含 WSL 里的 Linux Blender）也能被 virtual-gui provider 拉起，因此 WSL 不再
- * 自动意味着 Blender 在 Windows 侧：只有配置的 Blender 可执行文件本身是 Windows 程序
- * 时才做 /mnt 与 UNC 映射，否则必须把宿主路径原样交给同机的 Linux Blender。
- *
- * 判据是纯函数，便于在任意平台对拍（tests/unit/js/platform-paths.test.ts）。
- */
-export function blenderUsesWindowsPaths(
-  platform: string,
-  isWsl: boolean,
-  blenderExe: unknown,
-): boolean {
-  if (platform === 'win32') return true
-  if (platform === 'darwin') return false
-  if (!isWsl) return false
-  const exe = String(blenderExe || '')
-  return /.exe$/i.test(exe) || /^[A-Za-z]:[\\/]/.test(exe)
 }
 
 /**
@@ -572,12 +524,14 @@ export function describeConfig(over: { httpPort?: number | string } = {}) {
     configFile: CFG.source.configFile,
     holder: CFG.holder,
     leaseTtlMs: CFG.leaseTtlMs,
-    env: {
-      DSH_BLENDER_WORKDIR: process.env.DSH_BLENDER_WORKDIR || null,
-      DSH_BLENDER_EXE: process.env.DSH_BLENDER_EXE || null,
-      DSH_BLENDER_HTTP_PORT: process.env.DSH_BLENDER_HTTP_PORT || null,
-      DSH_BLENDER_ADDON_PROTOCOL: process.env.DSH_BLENDER_ADDON_PROTOCOL || null,
-      DSH_BLENDER_CONFIG: process.env.DSH_BLENDER_CONFIG || null,
-    },
+    // 只列这 5 个排错入口（快照形状是 doctor 契约的一部分）：名字与取值都走
+    // runtime/config/env.ts 的表，未设置就是 null。
+    env: envSnapshot([
+      'DSH_BLENDER_WORKDIR',
+      'DSH_BLENDER_EXE',
+      'DSH_BLENDER_HTTP_PORT',
+      'DSH_BLENDER_ADDON_PROTOCOL',
+      'DSH_BLENDER_CONFIG',
+    ]),
   }
 }
