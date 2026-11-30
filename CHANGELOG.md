@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-11-30 文档清理（归档 P0 计划，清掉临时审计产物）
+
+- **归档**：`P0-REFACTOR-PLAN.md`（2026-11-28 的 P0–P2 解耦计划）移入 [docs/archive](docs/archive/)，
+  条目已全部落地或由 [AXIOMATIC-AUDIT.md](AXIOMATIC-AUDIT.md) 取代；archive/README 登记替代者。
+- **门**：`config/plan-ids.json` 撤掉它的 `skipFiles` 条目（归档目录已整体豁免）。
+- **清理**：`.review-tmp/`（14 MB：旧 import-graph / planids / venvtest）、`.agents/baseline-*.log`
+  （2026-11-20 基线日志）、`.audit/ad-audit` 的 24 个一次性脚本（保留 `metrics*.mjs` 与
+  `depth-src.mjs` 作为审计复现工具，报告 §9 引用它们）。
+
+**验证**：`check-plan-ids` / `check-doc-paths` PASS（residual 0、7 missing refs 与 baseline 同步）。
+
 ### 2026-11-30 公理化审计修复第五批（/job 读面退役，作业查询单源）
 
 - `JobQueue` 新增 `ledgerStatus` 注入（Gateway 装配时接 `engine.job.status`），队列 miss 时回退磁盘台账；

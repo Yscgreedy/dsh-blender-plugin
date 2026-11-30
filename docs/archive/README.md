@@ -12,6 +12,7 @@
 | [headless优先-路线决定.md](headless优先-路线决定.md) | v0.9.3 历史路线建议（headless 优先），已被 **GUI 优先**取代 | [docs/操作教程.md](../操作教程.md) §7、[README.md](../../README.md) |
 | [v2.6.0-更新说明.md](v2.6.0-更新说明.md) | v2.6.0 发布说明（2026-10-21），已被后续版本取代 | [CHANGELOG.md](../../CHANGELOG.md)、GitHub Releases |
 | [2026-11-20-角色动画与卡通渲染需求.md](2026-11-20-角色动画与卡通渲染需求.md) | 角色动画/卡通渲染缺陷台账 P1–P12 的收口快照（2026-11-20，全部有实现与测试） | [CHANGELOG.md](../../CHANGELOG.md)、`blender_op(op="catalog")` |
+| [2026-11-28-P0-REFACTOR-PLAN.md](2026-11-28-P0-REFACTOR-PLAN.md) | P0–P2 解耦重构计划（2026-11-28），条目已全部落地或由后续审计取代 | [ARCHITECTURE.md](../../ARCHITECTURE.md) §7、[AXIOMATIC-AUDIT.md](../../AXIOMATIC-AUDIT.md) |
 
 ## 归档策略
 
