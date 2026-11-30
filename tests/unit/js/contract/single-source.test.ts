@@ -27,8 +27,8 @@ describe('single source of truth', () => {
   })
 
   it('server consumes the derived constant instead of a hand copy', () => {
-    const lease = fs.readFileSync(pkgPath('runtime', 'http', 'lease.ts'), 'utf8')
-    expect(lease).toContain("'/plan': PLAN_READ_ONLY_OPS")
+    const writeSkip = fs.readFileSync(pkgPath('runtime', 'http', 'write-skip.ts'), 'utf8')
+    expect(writeSkip).toContain("'/plan': PLAN_READ_ONLY_OPS")
   })
 
   it('keeps the op tool description counts equal to the catalog', () => {

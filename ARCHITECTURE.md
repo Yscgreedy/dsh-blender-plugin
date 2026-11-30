@@ -96,14 +96,14 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | `runtime/contracts/` | `routes.generated.ts`、`route-match.ts`、`local-lane.ts`（生成） | 纯数据/纯函数；dispatcher 与 execution 共同消费 |
 | `runtime/core/` | dispatcher、catalog、engine、engine-api、sessions、queue、plan | 编排；允许依赖 foundation/execution |
 | `runtime/execution/` | headless、jobs、workers、ledger、local-op、txn、preset | 执行；**0** 反向 import core |
-| `runtime/http/`、`runtime/gateway/`、`runtime/transport/` | 29 路由、租约、写门跳过判据（`write-skip.ts`）、addon WS | HTTP 只消费 engine |
+| `runtime/http/`、`runtime/gateway/`、`runtime/transport/` | 29 路由、租约、写门判据（只读表 + 跳过规则，`write-skip.ts`）、addon WS | HTTP 只消费 engine |
 | `runtime/config.ts`、`paths.ts`、`launch/`、`display/` | 配置/路径/启动/显示 | 基础常量，fan-in 最高 |
 
 ### 2.4 会话、写鉴权与同意
 
 - `runtime/core/sessions/registry.ts` 管归属/租约/presence/selection/py 窗口（**535 行**）：五刀拆分完成——写授权、同意面、只读视图、实例簿、生命周期各成一个协作者，registry 只做装配与转发。
 - **写鉴权单一入口**：`runtime/http/session-gate.ts` 的 `sessionWriteGate(payload, registry)`；`leaseGate(payload, registry)` 在 `gateway/app.ts` 绑定 registry。**带 caller 头但 registry 缺失 → fail-closed（`session_unavailable`）**；无 caller 头的旧客户端仍走 LEASE 兼容路径。
-- **跳过判据单入口（P2）**：`runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` 是唯一解释器；例外只有两条例外规则（`/act` 的 `py+caller`、`/worker` 的 `isolated`），路由只问“要不要过门”，不再自己拼三元式。默认是过门：未知路径/未知 op 一律落到写门。
+- **写门判据单入口（P2）**：`runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` 是唯一解释器；**只读 op 表 `READ_ONLY_OPS` 与 `isReadOnly` 也在同一文件**（B16 从 `lease.ts` 原样迁入，不再有第二份），例外只有两条例外规则（`/act` 的 `py+caller`、`/worker` 的 `isolated`），路由只问“要不要过门”，不再自己拼三元式。默认是过门：未知路径/未知 op 一律落到写门。`lease.ts` 只管租约、不反向 import 写门，依赖单向 `write-gate → write-skip`。
 - virtual-gui 同意：`consent.ts`（一次性令牌）、`consent-requests.ts`（持久化、人类批准）、`consent-policy.ts`（env → policy 文件 → 配置 → 默认 manual，≤250 ms 生效）。
 
 ### 2.5 证据与验收
@@ -356,7 +356,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | 队列传输单源 | `/job` 请求体与不可达回执只在 `src/tools/shared/queue-job.ts`；`op:'submit'` 写一次 | `job-transport-single-source.test.ts`（5 条，含源码扫描） |
 | 取帧去重键 | `py-see` 与 `see` 三条通道都经 `frameKey(channel, …parts)`，键含调用方 | `frame-key.test.ts`（5 条） |
 | 死模块删除 | `src/headless/receipts/**` 3 文件 648 行 + `__internals` 四项；测试接缝迁到 `receipt.ts` / `toolError` | `lossless.test.ts`（4 条）、`tool-error-contract.test.ts`（脱敏断言 3→11） |
-| 写门跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite` + 2 条例外数据；8 个写路由不再自己拼 `isReadOnly(...)` | `write-skip.test.ts`（6 条，含路由源码扫描） |
+| 写门跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite` + 2 条例外数据；8 个写路由不再自己拼 `isReadOnly(...)`（只读表本身当时还在 `lease.ts`，B16 已迁入 `write-skip.ts`） | `write-skip.test.ts`（6 条，含路由源码扫描） |
 | 债务台账 | 路径例外 17 → 16（删 `EXC-SINGLE-LINE-REEXPORT-HEADLESS-RECEIPTS`） | `check:exceptions` |
 | 文档真值 | `DSH_HEADLESS_WAIT_MS` / `DSH_HEADLESS_AUTO_JOB_MS` 已无代码读者 → `docs/配置参考.md` §3/§11.1 改为"窗口由 `timeout_ms` 给"；`AGENTS.md` 回到 118 行 | `check:doc-paths`、`agents-doc` |
 | P1-1b 第一刀 | `shapegen` 的 5 处 `_api("vehicle")` + 5 份缺失文案 → `_shell()` 1 处 | `npm run test:python` |
@@ -367,7 +367,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 | 收口 | 结果 | 证据 |
 |---|---|---|
-| 跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` + 2 条例外数据（`/act` 的 `py+caller`、`/worker` 的 `isolated`）；**默认过门** | `write-skip.test.ts`（6 条） |
+| 跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` + 只读 op 表（B16 起同处一份）+ 2 条例外数据（`/act` 的 `py+caller`、`/worker` 的 `isolated`）；**默认过门** | `write-skip.test.ts`（6 条） |
 | 路由 | 8 个写路由的 `isReadOnly(...) ? null : leaseGate(...)` 三元式删除；`/plan` 的歧义判定与门共用同一个 `writeRequest` | 源码扫描：`runtime/http/routes/*` 不再出现 `isReadOnly(` |
 | 契约测试 | `security.test.ts` 的写门断言跟到新形状（解释器 + 例外数据 + 默认过门） | 16 条相关断言全绿 |
 

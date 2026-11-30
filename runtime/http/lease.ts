@@ -1,7 +1,7 @@
 // 写权限租约：多 agent / 多会话同时驱动一个 Blender 时，靠它避免互相踩。
 // 语义与拆分前逐字一致：不持租约不拦；显式持租约后别人的写操作 409；TTL 过期自动失效。
+// 只读 op 表与 isReadOnly 已迁到 write-skip.ts（写门判据的唯一出处）；本模块只管租约，不反向依赖写门。
 import { CFG } from '../config.js'
-import { PLAN_READ_ONLY_OPS } from '../catalog/data.js'
 import { stats } from './config.js'
 import { errorCode } from '../foundation/json.js'
 import { gateResponse, sessionWriteGate } from './session-gate.js'
@@ -155,23 +155,6 @@ function leaseAcquire(
   LEASE.expiresAt = now + LEASE.ttlMs
   return { granted: true, lease: leaseView() }
 }
-/** 只读 op：即便别人持有租约也放行（否则连"看看现状"都会被挡） */
-const READ_ONLY_OPS: Record<string, string[]> = {
-  '/perf': ['status', 'help'],
-  '/loop': ['status', 'board', 'help'],
-  '/opt': ['opt_analyze', 'analyze', 'help'],
-  '/plan': PLAN_READ_ONLY_OPS,
-  '/worker': ['status', 'list', 'see', 'ping'],
-  '/txn': ['list', 'marks', 'help', 'edit_status'],
-  '/preset': ['list', 'get', 'help'],
-  // v0.9.3：wait 只是"阻塞读"，kill 只作用于作业自己的子进程（不碰 live 场景）——
-  // 它们不该被别的会话的写租约挡住（否则"我的作业我收不回来"）。
-  '/job': ['status', 'collect', 'list', 'wait', 'kill'],
-}
-function isReadOnly(path: string, op: unknown): boolean {
-  const list = READ_ONLY_OPS[path]
-  return !!(list && list.indexOf(String(op)) >= 0)
-}
 
 /**
  * 请求带上 holder/force 时的门禁；返回 null = 放行。
@@ -221,14 +204,4 @@ function leaseGate(
     }
   return null
 }
-export {
-  LEASE,
-  normalizeScope,
-  holderAlive,
-  leaseView,
-  releaseStaleLease,
-  leaseAcquire,
-  READ_ONLY_OPS,
-  isReadOnly,
-  leaseGate,
-}
+export { LEASE, normalizeScope, holderAlive, leaseView, releaseStaleLease, leaseAcquire, leaseGate }

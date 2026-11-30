@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { READ_ONLY_OPS } from '../../../runtime/http/lease.js'
 import { runWithCaller } from '../../../runtime/http/caller.js'
 import type { CallerIdentity } from '../../../runtime/core/sessions/types.js'
-import { SKIP_RULE_PATHS, shouldGateWrite } from '../../../runtime/http/write-skip.js'
+import {
+  READ_ONLY_OPS,
+  SKIP_RULE_PATHS,
+  shouldGateWrite,
+} from '../../../runtime/http/write-skip.js'
 import { pkgPath } from '../../helpers/pkg'
 
 // 写门跳过判据的唯一出处（R2）。

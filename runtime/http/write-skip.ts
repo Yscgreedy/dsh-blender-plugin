@@ -8,11 +8,36 @@
 //
 // Default is "gate it": an unknown path, an unknown op, or a missing rule all fall through to the
 // lease/session gate. Skipping is the exception and must be stated here.
+//
+// The read-only op table lives here too, moved verbatim out of lease.ts: the table answers "which
+// ops never touch the live scene", SKIP_RULES answers "which requests skip for a different
+// reason", and shouldGateWrite is the only place that combines them. lease.ts needs neither, so
+// the dependency runs one way only: write-gate → write-skip.
 
+import { PLAN_READ_ONLY_OPS } from '../catalog/data.js'
 import { currentCaller } from './caller.js'
-import { isReadOnly } from './lease.js'
 
 type Payload = Record<string, unknown> | null | undefined
+
+/** 只读 op：即便别人持有租约也放行（否则连"看看现状"都会被挡） */
+export const READ_ONLY_OPS: Record<string, string[]> = {
+  '/perf': ['status', 'help'],
+  '/loop': ['status', 'board', 'help'],
+  '/opt': ['opt_analyze', 'analyze', 'help'],
+  '/plan': PLAN_READ_ONLY_OPS,
+  '/worker': ['status', 'list', 'see', 'ping'],
+  '/txn': ['list', 'marks', 'help', 'edit_status'],
+  '/preset': ['list', 'get', 'help'],
+  // v0.9.3：wait 只是"阻塞读"，kill 只作用于作业自己的子进程（不碰 live 场景）——
+  // 它们不该被别的会话的写租约挡住（否则"我的作业我收不回来"）。
+  '/job': ['status', 'collect', 'list', 'wait', 'kill'],
+}
+
+/** Does this `path` + `op` never touch the live scene (so the lease has nothing to protect)? */
+export function isReadOnly(path: string, op: unknown): boolean {
+  const list = READ_ONLY_OPS[path]
+  return !!(list && list.indexOf(String(op)) >= 0)
+}
 
 /**
  * path → "this request does not touch the live scene" predicate.
