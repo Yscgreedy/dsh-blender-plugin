@@ -5,8 +5,15 @@ WebSocket (endpoint, protocol and handshake fields come from the generated
 gateway schema) and owns no inbound listener. Requests arrive as JSON text
 frames from the Gateway; they run through
 the same main-thread command queue and execute_command path as the old socket
-server, so pause gating, agent-record marking and the response envelopes are
+server, so pause gating, agent-record marking and the success envelope are
 unchanged.
+
+Failure receipts carry the shared availability envelope (availability.py,
+generated from config/availability.json): every failure answers stage /
+root_cause / fix / fallback / evidence while keeping the fields 2.x clients
+already read (status / message / error / code / fix). Each failure site picks
+the nearest stage instead of folding every exception into one. The Gateway
+already reads stage and code off an error receipt (runtime/transport/addon-ws.ts).
 """
 
 import bpy
@@ -19,6 +26,15 @@ import traceback
 import uuid
 
 from . import transport
+from .receipts import (
+    command_label,
+    dispatch_failure,
+    failure_receipt,
+    handler_failure,
+    invalid_params_failure,
+    queue_dispatch_failure,
+    raised_at_call_boundary,
+)
 from .command_registry import (
     COMMAND_NAMES,
     WIRE_SPECS,
@@ -50,6 +66,8 @@ RETRY_MIN_SECONDS = 1.0
 RETRY_MAX_SECONDS = 10.0
 HANDSHAKE_MESSAGE_TYPES = frozenset({"handshake_ok", "handshake_error"})
 
+
+# -- failure receipts ---------------------------------------------------------
 def _instance_id():
     """Stable for the whole Blender process.
 
@@ -396,7 +414,7 @@ class DSHBlenderBridgeServer(*command_mixins()):
             except Exception as exc:
                 print("Error executing command: %s" % str(exc))
                 traceback.print_exc()
-                response = {"status": "error", "message": str(exc)}
+                response = queue_dispatch_failure(request_id, exc)
 
             if request_id is not None:
                 response["requestId"] = request_id
@@ -412,8 +430,18 @@ class DSHBlenderBridgeServer(*command_mixins()):
         """Execute a command in the main Blender thread"""
         # 暂停检查放在 try/finally 之前：被拒的请求不应标记成「AI 正在操作」
         if ai_paused() and not is_pause_safe_command(command.get("type")):
-            return {"status": "error", "error": "AI_PAUSED",
-                    "message": "AI 操作已暂停：请在 Blender N 面板「活动状态」里点「继续 AI 操作」"}
+            message = "AI 操作已暂停：请在 Blender N 面板「活动状态」里点「继续 AI 操作」"
+            return failure_receipt(
+                "session",
+                root_cause=message,
+                fix="在 Blender N 面板「活动状态」里点「继续 AI 操作」（暂停由人持有，"
+                    "agent 不能自行解除）；暂停期间只读命令仍然可用",
+                fallback={"kind": "unavailable", "summary": "命令未执行；场景未被改动"},
+                evidence={"command": command_label(command.get("type")), "paused": True},
+                code="AI_PAUSED",
+                message=message,
+                error="AI_PAUSED",
+            )
         try:
             with begin_agent_command():
                 return self._execute_command_internal(command)
@@ -421,7 +449,7 @@ class DSHBlenderBridgeServer(*command_mixins()):
         except Exception as exc:
             print("Error executing command: %s" % str(exc))
             traceback.print_exc()
-            return {"status": "error", "message": str(exc)}
+            return dispatch_failure(command, exc)
         finally:
             # v1.8：标记 agent 刚操作过；并把选区指纹作废，避免把 agent 的改动误算成人的操作
             try:
@@ -454,9 +482,38 @@ class DSHBlenderBridgeServer(*command_mixins()):
 
         handler = self._resolve_handler(cmd_type)
         if not handler:
-            return {"status": "error", "message": "Unknown command type: %s" % cmd_type}
+            message = "Unknown command type: %s" % cmd_type
+            spec = WIRE_SPECS.get(cmd_type)
+            return failure_receipt(
+                "addon",
+                root_cause=message,
+                fix="Ask for the registered command names first (blender_inspect action=help);"
+                    " a gated command only exists while its N-panel scene toggle is on.",
+                fallback={"kind": "unavailable",
+                          "summary": "the command did not run; the add-on connection and the scene"
+                                     " are untouched"},
+                evidence={
+                    "command": command_label(cmd_type),
+                    "registered": len(COMMAND_NAMES),
+                    "wire": len(WIRE_SPECS),
+                    "gate": gate_property(spec) if spec else None,
+                },
+                code="unknown_command",
+                message=message,
+            )
         if command_requires_network(cmd_type) and not online_access_enabled():
-            return online_access_error()
+            policy = online_access_error()
+            return failure_receipt(
+                "config",
+                root_cause=policy["message"],
+                fix=policy["fix"],
+                fallback={"kind": "unavailable",
+                          "summary": "only network commands are refused; local scene and bridge"
+                                     " commands keep working while online access is off"},
+                evidence={"command": command_label(cmd_type), "online_access": False},
+                code=policy["code"],
+                message=policy["message"],
+            )
 
         try:
             print("Executing handler for %s" % cmd_type)
@@ -466,4 +523,6 @@ class DSHBlenderBridgeServer(*command_mixins()):
         except Exception as exc:
             print("Error in handler: %s" % str(exc))
             traceback.print_exc()
-            return {"status": "error", "message": str(exc)}
+            if isinstance(exc, TypeError) and raised_at_call_boundary(exc):
+                return invalid_params_failure(cmd_type, params, exc)
+            return handler_failure(cmd_type, exc)

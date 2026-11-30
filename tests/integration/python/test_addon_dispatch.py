@@ -14,6 +14,7 @@ import bpy_stub
 bpy = bpy_stub.install()
 
 server_module = importlib.import_module("extension.dsh_blender_bridge.server")
+availability = importlib.import_module("extension.dsh_blender_bridge.availability")
 protocol = importlib.import_module("extension.dsh_blender_bridge.protocol")
 command_registry = importlib.import_module("extension.dsh_blender_bridge.command_registry")
 
@@ -79,10 +80,16 @@ def test_unknown_command_and_handler_exception_shapes(monkeypatch):
     server = _server(monkeypatch)
     _patch_dispatch_targets(server)
     unknown = server.execute_command({"type": "definitely_not_a_command", "params": {}})
-    assert unknown == {
-        "status": "error",
-        "message": "Unknown command type: definitely_not_a_command",
+    assert unknown["status"] == "error"
+    assert unknown["message"] == "Unknown command type: definitely_not_a_command"
+    assert unknown["ok"] is False
+    assert unknown["stage"] == "addon"
+    assert unknown["code"] == "unknown_command"
+    assert set(unknown) == {
+        "status", "message", "ok", "code", "stage",
+        "root_cause", "fix", "fallback", "evidence",
     }
+    assert availability.validate_availability_envelope(unknown) == []
 
     def boom(**kwargs):
         raise RuntimeError("handler boom")
@@ -91,6 +98,9 @@ def test_unknown_command_and_handler_exception_shapes(monkeypatch):
     failed = server.execute_command({"type": "execute_code", "params": {}})
     assert failed["status"] == "error"
     assert failed["message"] == "handler boom"
+    assert failed["stage"] == "bpy"
+    assert failed["code"] == "bpy_error"
+    assert availability.validate_availability_envelope(failed) == []
 
 
 def test_pause_gate_blocks_writes_but_allows_reads_and_ping(monkeypatch):
@@ -160,7 +170,11 @@ def test_gated_commands_are_unknown_while_their_toggle_is_off(monkeypatch):
 
     for name in GATED_COMMANDS:
         response = server.execute_command({"type": name, "params": {}})
-        assert response == {"status": "error", "message": f"Unknown command type: {name}"}, name
+        assert response["status"] == "error", name
+        assert response["message"] == f"Unknown command type: {name}", name
+        assert response["stage"] == "addon", name
+        assert response["code"] == "unknown_command", name
+        assert availability.validate_availability_envelope(response) == [], name
 
 def test_params_are_forwarded_as_handler_keyword_arguments(monkeypatch):
     server = _server(monkeypatch)
@@ -186,9 +200,14 @@ def test_missing_and_non_mapping_params_are_tolerated(monkeypatch):
     assert server.execute_command({"type": "get_scene_info", "params": {}})["status"] == "success"
     non_mapping = server.execute_command({"type": "get_scene_info", "params": None})
     assert non_mapping["status"] == "error"
-    assert server.execute_command({}) == {
-        "status": "error", "message": "Unknown command type: None",
-    }
+    assert non_mapping["stage"] == "addon"
+    assert non_mapping["code"] == "invalid_params"
+    assert availability.validate_availability_envelope(non_mapping) == []
+    empty = server.execute_command({})
+    assert empty["status"] == "error"
+    assert empty["message"] == "Unknown command type: None"
+    assert empty["stage"] == "addon"
+    assert availability.validate_availability_envelope(empty) == []
 
 
 def test_success_and_error_envelopes_are_json_serialisable(monkeypatch):
@@ -197,7 +216,11 @@ def test_success_and_error_envelopes_are_json_serialisable(monkeypatch):
     success = server.execute_command({"type": "get_addon_info"})
     error = server.execute_command({"type": "nope"})
     assert set(success) == {"status", "result"}
-    assert set(error) == {"status", "message"}
+    assert set(error) == {
+        "status", "message", "ok", "code", "stage",
+        "root_cause", "fix", "fallback", "evidence",
+    }
+    assert availability.validate_availability_envelope(error) == []
     assert json.loads(json.dumps(success)) == success
     assert json.loads(json.dumps(error)) == error
 

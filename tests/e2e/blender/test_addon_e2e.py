@@ -22,6 +22,12 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+# The availability contract is generated from config/availability.json, so the
+# E2E check validates against that single source instead of a copied field list.
+AVAILABILITY_CONTRACT = json.loads(
+    (Path(__file__).resolve().parents[3] / "config" / "availability.json").read_text(encoding="utf-8")
+)
+
 import harness  # noqa: E402
 
 pytestmark = pytest.mark.blender
@@ -136,10 +142,20 @@ def test_pause_gate_and_unknown_command(blender_run):
     assert paused["allowed"]["result"]["name"] == "Scene"
 
     unknown = harness.check(blender_run, "unknown_command")["detail"]
-    assert unknown == {
-        "status": "error",
-        "message": "Unknown command type: definitely_not_a_command",
+    assert unknown["status"] == "error"
+    assert unknown["message"] == "Unknown command type: definitely_not_a_command"
+    assert unknown["ok"] is False
+    assert unknown["stage"] == "addon"
+    assert unknown["code"] == "unknown_command"
+    assert set(unknown) == {
+        "status", "message", "ok", "code", "stage",
+        "root_cause", "fix", "fallback", "evidence",
     }
+    assert set(AVAILABILITY_CONTRACT["requiredFields"]) <= set(unknown)
+    assert unknown["stage"] in AVAILABILITY_CONTRACT["stages"]
+    assert unknown["fallback"]["kind"] in AVAILABILITY_CONTRACT["fallbackKinds"]
+    assert unknown["root_cause"].strip() and unknown["fix"].strip()
+    assert unknown["evidence"]["command"] == "definitely_not_a_command"
 
 
 def test_uninstall_leaves_no_scene_props_timers_or_files(blender_run):
