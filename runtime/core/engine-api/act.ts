@@ -1,8 +1,8 @@
 // engine API：Python 执行/命令透传
 import { ACT_WRAPPER } from '../../paths.js'
-import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/index.js'
+import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { enrichError } from '../../foundation/errors.js'
-import { planOpCrossChannelHint } from '../../catalog/index.js'
+import { planOpCrossChannelHint } from '../../catalog/logic.js'
 import type { EngineApiDeps } from './index.js'
 
 /** The wrapper prints exactly one DSH_ACT_OK / DSH_ACT_ERR marker line. */

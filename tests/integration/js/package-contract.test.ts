@@ -70,7 +70,7 @@ describe('npm package install contract', () => {
     const files = meta.files.map((f: any) => f.path)
     expect(files).toContain('lib/index.js')
     expect(files).toContain('lib/runtime/gateway.js')
-    expect(files).toContain('lib/runtime/catalog/index.js')
+    expect(files).toContain('lib/runtime/catalog/data.js')
     expect(files).toContain('extension/dsh_blender_bridge.zip')
     expect(files.filter((f: string) => f.endsWith('.zip'))).toEqual([
       'extension/dsh_blender_bridge.zip',

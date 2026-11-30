@@ -48,6 +48,24 @@ zip 内只有一个包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`、
 `__pycache__` / `.pyc`，并使用固定时间戳保证可复现。构建脚本同时校验 manifest、`gateway_schema.py`
 与 `config/gateway.json` 的版本一致，并用 Blender 4.2 的 `--command extension validate` 验证产物。
 
+## 版本策略
+
+`blender_manifest.toml` 的 `version` 与宿主插件 `package.json` 的 `version` 是**两条独立的版本轴**：
+
+| 版本轴 | 当前值 | 何时 bump |
+|---|---|---|
+| extension manifest 版本（`blender_manifest.toml`） | **2.0.0** | 只有 add-on 自身变了（行为或命令面）才 bump |
+| 宿主插件版本（`package.json`、`PLUGIN_VERSION`） | **3.3.1** | 宿主侧任何东西发版（工具、后端、文档） |
+
+插件从 3.1.0 走到 3.3.1，add-on 一直是 2.0.0 / protocol 12 —— manifest 版本不由插件版本推导，也不随插件发版自动变。
+只在改 add-on 时 bump，并且要把所有硬编码它的地方一起改：
+
+- `blender_manifest.toml` 的 `version`；
+- `config/gateway.json` 的 `addon.version`，再用 `node scripts/gen-gateway-schema.mjs` 重生成 `gateway_schema.py` —— 三处不一致时 `npm run check:extension` 直接失败；
+- `tests/unit/js/contract/extension-publish.test.ts` 里 4 处版本断言（`readManifestVersion`、dry-run 回执、mock server 回复、发布回执），以及 `tests/unit/js/contract/addon-pack.test.ts`、`tests/integration/js/package-contract.test.ts` 里的同类 fixture。
+
+分发：本扩展**尚未上架 extensions.blender.org**。唯一受支持的渠道是本仓 GitHub Release 上的 `dsh_blender_bridge.zip` 资产（发布工作流每次构建并校验该 zip；商店上传是 opt-in，首版仍需人工提交）。
+
 ## 装法
 
 1. Blender → `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` → 选本目录的 `dsh_blender_bridge.zip`（Blender 扩展包，不是目录、不是单个 `.py`）。

@@ -16,8 +16,8 @@
  *   - model tools: every vTool registration under src (the schema-diagnostic duplicate
  *     is not a model-facing tool and is skipped)
  *   - addon commands: extension/dsh_blender_bridge/command_registry.py (25 registered + ping
- *     = 26 wire) and lib/runtime/catalog/index.js COMMAND_CATALOG (25 model-facing entries)
- *   - plan ops: lib/runtime/catalog/index.js PLAN_CATALOG (one row per op entry)
+ *     = 26 wire) and lib/runtime/catalog/commands.js COMMAND_CATALOG (25 model-facing entries)
+ *   - plan ops: lib/runtime/catalog/data.js PLAN_CATALOG (one row per op entry)
  *   - HTTP routes: CONTRACT_ROUTES from lib/runtime/http/routes/index.js
  *
  * Runtime sources are TypeScript, so this script imports the built lib/runtime JS
@@ -191,9 +191,15 @@ function loadMatrix(matrixPath = MATRIX) {
 }
 
 async function loadCatalogs() {
-  const catalog = await import(
-    pathToFileURL(path.join(ROOT, 'lib', 'runtime', 'catalog', 'index.js')).href
+  // runtime/catalog has no index.ts since the 3.x split: PLAN_CATALOG lives in data.js and
+  // COMMAND_CATALOG in commands.js, so import both (a stale lib/ used to hide this).
+  const dataModule = await import(
+    pathToFileURL(path.join(ROOT, 'lib', 'runtime', 'catalog', 'data.js')).href
   )
+  const commandsModule = await import(
+    pathToFileURL(path.join(ROOT, 'lib', 'runtime', 'catalog', 'commands.js')).href
+  )
+  const catalog = { ...dataModule, ...commandsModule }
   const toolNames = []
   const walkTools = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

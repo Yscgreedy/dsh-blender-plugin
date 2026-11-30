@@ -338,3 +338,113 @@ def _device_live(base):
                     info["source"] = "拿不到：批次中途切到 GPU，但设备表里没有启用的非 CPU 设备 → 会静默回落 CPU"
         return info
     return info
+
+
+# ---------------------------------------------------------------- v3.3.1（C5）：inspection 装置
+# mode="inspection" 的三件现场装置（中性灰世界 / 单盏世界固定太阳 / 场景灯临时屏蔽）。
+# 参数与"为什么是这个数"全在 inspection.py（纯函数、可无 bpy 单测）；这里只负责落进 bpy。
+
+def _add_sun(spec):
+    """按 inspection 的灯规划建**一盏** SUN（世界坐标固定：不随相机方位角转）。
+
+    与 _add_rig 的区别：_add_rig 是三点光、角度相对**相机方位角**（每张图重新 _aim_rig）；
+    这里必须世界固定 —— 两机位共用同一盏灯，阴影方向一致，两张图才能横向对读同一处缝隙。
+    """
+    az = float(spec.get("world_az_deg", -135.0))
+    el = float(spec.get("el_deg", 45.0))
+    ld = bpy.data.lights.new("DSH_QC_INSPECT_SUN", type="SUN")
+    ld.energy = float(spec.get("energy_w_m2", 4.0))
+    try:
+        ld.angle = math.radians(float(spec.get("angle_deg", 0.5)))   # 0.5° 太阳张角 = 硬阴影
+    except Exception:
+        pass
+    ob = bpy.data.objects.new("DSH_QC_INSPECT_SUN", ld)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = Vector((0.0, 0.0, 0.0))
+    ob.rotation_mode = "QUATERNION"
+    a = math.radians(az)
+    e = math.radians(el)
+    from_dir = Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)))
+    ob.rotation_quaternion = (-from_dir).to_track_quat("-Z", "Y")
+    return [ob]
+
+
+def _world_set_gray(sc, bg):
+    """世界改成"相机看灰底、照明只留弱环境"的双层灰；返回还原快照（原 world 一个字段都不动）。
+
+    为什么复制而不是改原 world：原 world 可能有节点树/贴图/驱动器，就地改再还原等于把
+    "还原得对"押在每一个字段上（本项目见过 parts_color 还原漏项的代价）。复制一份、
+    收工删掉 —— 原 datablock 完全没被碰过，还原只需把指针放回去 + 删副本。
+
+    节点图：Light Path.Is Camera Ray → Mix Shader 在"可见灰 0.18"与"环境光 0.05"之间选。
+    建节点图失败就退成 flat world（world.color = 0.18，背景对、暗面会被环境光抬亮），
+    并在回执里记 mode=flat_world_fallback + errors，绝不假装装置生效了。
+    """
+    state = {"scene": sc, "world_before": getattr(sc, "world", None), "world_copy": None,
+             "mode": None, "errors": [], "linear": float(bg.get("linear", 0.18)),
+             "ambient_linear": float(bg.get("ambient_linear", 0.05))}
+    lin = state["linear"]
+    amb = state["ambient_linear"]
+    try:
+        w = sc.world.copy() if sc.world is not None else bpy.data.worlds.new("DSH_QC_INSPECT_WORLD")
+        w.name = "DSH_QC_INSPECT_WORLD"
+        state["world_copy"] = w
+        w.use_nodes = True
+        nt = w.node_tree
+        for node in list(nt.nodes):
+            nt.nodes.remove(node)
+        out = nt.nodes.new("ShaderNodeOutputWorld")
+        bg_cam = nt.nodes.new("ShaderNodeBackground")
+        bg_amb = nt.nodes.new("ShaderNodeBackground")
+        lp = nt.nodes.new("ShaderNodeLightPath")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        bg_cam.inputs["Color"].default_value = (lin, lin, lin, 1.0)
+        bg_cam.inputs["Strength"].default_value = 1.0
+        bg_amb.inputs["Color"].default_value = (amb, amb, amb, 1.0)
+        bg_amb.inputs["Strength"].default_value = 1.0
+        nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs[0])
+        nt.links.new(bg_amb.outputs["Background"], mix.inputs[1])     # 非相机射线：弱环境光
+        nt.links.new(bg_cam.outputs["Background"], mix.inputs[2])     # 相机射线：可见灰底
+        nt.links.new(mix.outputs["Shader"], out.inputs[0])
+        sc.world = w
+        state["mode"] = "camera_only_nodes"
+    except Exception as e:
+        state["errors"].append("%s: %s" % (type(e).__name__, str(e)[:200]))
+        try:
+            w = state["world_copy"] or bpy.data.worlds.new("DSH_QC_INSPECT_WORLD")
+            w.name = "DSH_QC_INSPECT_WORLD"
+            w.use_nodes = False
+            w.color = (lin, lin, lin)
+            sc.world = w
+            state["world_copy"] = w
+            state["mode"] = "flat_world_fallback"
+        except Exception as e2:
+            state["mode"] = "failed"
+            state["errors"].append("flat fallback 也失败：%s: %s" % (type(e2).__name__, str(e2)[:200]))
+    return state
+
+
+def _world_restore(state):
+    """把 world 指针放回原处并删掉副本；逐项核对（没还干净 → ok:false，与 parts_color 同款纪律）。"""
+    out = {"ok": True, "mode": state.get("mode"), "mismatches": [],
+           "errors": list(state.get("errors") or []), "fallback": state.get("mode") == "flat_world_fallback"}
+    sc = state.get("scene")
+    before = state.get("world_before")
+    try:
+        if sc is not None:
+            sc.world = before
+            if getattr(sc, "world", None) is not before:
+                out["ok"] = False
+                out["mismatches"].append("scene.world 没还回去（现在是 %r，期望 %r）"
+                                         % (getattr(sc, "world", None), before))
+    except Exception as e:
+        out["ok"] = False
+        out["mismatches"].append("world 还原抛错：%s: %s" % (type(e).__name__, str(e)[:160]))
+    copy = state.get("world_copy")
+    if copy is not None:
+        try:
+            bpy.data.worlds.remove(copy, do_unlink=True)
+        except Exception as e:
+            out["ok"] = False
+            out["mismatches"].append("临时 world 没删掉：%s: %s" % (type(e).__name__, str(e)[:160]))
+    return out

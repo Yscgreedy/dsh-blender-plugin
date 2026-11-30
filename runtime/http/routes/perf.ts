@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { PerfRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
-import { shouldGateWrite } from '../write-skip.js'
 // HTTP 路由 /perf：性能诊断
-export function createPerfRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, readBody, stats } = E
+export function createPerfRoutes(E: PerfRouteDeps) {
+  const { engine, json, writeGate, readBody, stats } = E
   return {
     async perf(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       const raw = await readBody(req)
@@ -15,7 +14,7 @@ export function createPerfRoutes(E: HttpRouteDeps) {
         payload = {}
       }
       const op = String(payload.op || 'status')
-      const gate = shouldGateWrite('/perf', payload) ? leaseGate(payload) : null
+      const gate = writeGate('/perf', payload)
       if (gate) {
         json(res, 409, gate)
         return

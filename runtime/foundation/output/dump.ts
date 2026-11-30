@@ -1,11 +1,11 @@
-// 输出/目录入口（拆分）：catalog 页 / 标记解析 / 结果落盘
+// 结果落盘：把任意回执写成 results/<runId>.json，返回 Windows 路径与字节数。
+//
+// 从 output/index.ts 拆出（那个 index 是聚合 barrel，已删除）；消费者直连本文件，
+// 于是 engine 装配链少一跳。
 import fs from 'node:fs'
 import path from 'node:path'
 import { wslToWin } from '../../config.js'
 import { errorMessage } from '../json.js'
-
-export { extractTag, extractLoop, jsonFromStdout, clipMiddle, slipFixPath } from './parse.js'
-export { catalogPayload } from './render.js'
 
 export interface DumpResult {
   path: string | null

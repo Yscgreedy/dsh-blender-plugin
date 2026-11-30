@@ -40,17 +40,24 @@ DSH × Blender 把 DeepSeek Harness 接到 Blender，让 AI 能在真实 Blender
 - addon 兼容性：随包 addon 是唯一需要、也是唯一支持的 agent 桥。其他 addon 与之不冲突；旧的 `MCP for Blender` / `blender_mcp` 不受支持（仍可能占用 127.0.0.1:9876），停用即可，不必卸载。
 - 可选：如果你想重新构建插件，需要 DSH 源码 checkout。
 
+### 来源（Provenance）
+
+本仓是 **`sixtysevenlf/dsh-blender-plugin` 的 fork**：原项目的设计、代码与版权归上游所有。上游 Release 停在
+**v3.0.6**（legacy addon zip，Blender 的 *Extensions ▸ Install from Disk* 装不上）；3.1+ 的 Gateway、六个模型工具面
+与 `extension/` 安装包只在本 fork 的 [Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases) 发布。
+addon 与插件都请从本仓 Releases 下载，不要用上游的包。
+
 ### 方案 A：从 checkout 或 release tarball 安装
 
 支持的安装来源是**本仓库与它的 GitHub Release**。npm 发布已关闭：公共 registry 上的 `dsh-blender-plugin` 名字属于第三方（3.0.6）。**不要从 registry 安装同名包**——既不要全局 `npm i -g`，也不要用 registry 名字跑 `dsh plugin add`：那装到的是**别人的包**。
 
-1. **先安装随包 addon。** 从 [最新 GitHub Release](https://github.com/sixtysevenlf/dsh-blender-plugin/releases/latest) 下载 `dsh_blender_bridge.zip`；在 Blender 中打开 `Edit > Preferences > Extensions > Install from Disk...`，选择 zip，启用 **DSH Blender Bridge**，在 3D 视图按 `N` 打开面板，点 **Connect**。
+1. **先安装随包 addon。** 从 [最新 GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest) 下载 `dsh_blender_bridge.zip`；在 Blender 中打开 `Edit > Preferences > Extensions > Install from Disk...`，选择 zip，启用 **DSH Blender Bridge**，在 3D 视图按 `N` 打开面板，点 **Connect**。
 
 2. **从 checkout（推荐）或 GitHub Release tarball 安装 DSH 插件。**
 
    - **从 checkout 装。** 仓库文档与测试走的就是这条路：
 
-         git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+         git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
          cd dsh-blender-plugin
          npm ci --legacy-peer-deps && npm run build
          npm run dsh:install          # 按发布清单覆盖进 DSH profile，并触发 reload
@@ -79,7 +86,7 @@ addon 仍然是唯一支持的 Blender 侧 agent 桥。其他 Blender 侧 agent 
     如果已有桥接类 addon（MCP for Blender / blender_mcp，或任何 Blender 侧桥接服务
     提供服务的 addon），先停用它；不要卸载用户的其他 addon，也不要要求用户这么做。
     然后从仓库 checkout 安装 DSH × Blender 插件到我的 DSH profile：
-    git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+    git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
     cd dsh-blender-plugin && npm ci --legacy-peer-deps && npm run build && npm run dsh:install
     （不要从 npm registry 安装这个插件：那个名字是第三方包）
     先读 docs/AI-安装提示词.md 并严格照做；
@@ -89,11 +96,11 @@ addon 仍然是唯一支持的 Blender 侧 agent 桥。其他 Blender 侧 agent 
 
 把完整安装提示词拉到本地：
 
-    curl -fsSL https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/AI-安装提示词.md -o AI-安装提示词.md
+    curl -fsSL https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/AI-安装提示词.md -o AI-安装提示词.md
 
 安装独立的建模 skill（只给不加载本插件的宿主用；DSH 会随插件自动注册，不需要这一步）：
 
-    curl -fsSL https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
 
 ### 方案 C：从源码构建（开发者）
 
@@ -105,7 +112,7 @@ addon 仍然是唯一支持的 Blender 侧 agent 桥。其他 Blender 侧 agent 
 
 2. **开发者路径：** 克隆仓库并构建。lib/ 是构建产物，不再入库，所以新 clone 必须先构建一次。`npm run setup:dev` 会装好 npm 与 Python 开发依赖（并创建 `.venv`）；除非你在开发这个插件，否则请使用上面的 checkout 或 release tarball 路径。
 
-        git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+        git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
         cd dsh-blender-plugin
         npm run setup:dev
         npm run build
@@ -189,7 +196,7 @@ Windows 与 Linux 上 Gateway 可以为 agent 拉起一个隔离的 Blender GUI�
 - 架构说明：[docs/architecture.md](../architecture.md)
 - 当前架构与公理化设计审计：[ARCHITECTURE.md](../../ARCHITECTURE.md)
 - 建模 skill：[skills/blender-modeling/](../../skills/blender-modeling/)（总入口 · router）+ 7 个任务页 [skills/](../../skills/)
-- 版本说明：[GitHub Releases](https://github.com/sixtysevenlf/dsh-blender-plugin/releases) 与 [CHANGELOG.md](../../CHANGELOG.md)
+- 版本说明：[GitHub Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases) 与 [CHANGELOG.md](../../CHANGELOG.md)
 
 ## 常见问题
 

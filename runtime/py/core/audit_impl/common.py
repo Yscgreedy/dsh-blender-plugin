@@ -42,6 +42,11 @@ if _KIT is None:
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
+
+# 批量射线内核 helper（全仓唯一的 ray_cast 循环；本域内是普通 import）
+from ..raycast_batch import ON_SURFACE_COUNT, ds_ray_parity  # noqa: E402
+
+
 def _kernel():
     import sys
     return sys.modules.get("dsh_rt_kernel")
@@ -149,20 +154,16 @@ def _shell_bvh(shell, cache, key):
 
 
 def _ray_parity_inside(bvh, point):
-    """射线奇偶判点是否在壳内：三个轴向各投一条，多数票。返回 True/False（票数平分算 False）。"""
-    votes = 0
-    for d in (Vector((1.0, 0.0, 0.0)), Vector((0.0, 1.0, 0.0)), Vector((0.0, 0.0, 1.0))):
-        o = point.copy()
-        hits = 0
-        for _ in range(512):
-            loc = bvh.ray_cast(o, d)[0]
-            if loc is None:
-                break
-            hits += 1
-            o = loc + d * 1e-6
-        if hits % 2 == 1:
-            votes += 1
-    return votes >= 2
+    """射线奇偶判点是否在壳内：三个轴向各投一条，多数票。返回 True/False（票数平分算 False）。
+
+    循环已收敛到 core/raycast_batch.ds_ray_parity（eps 前进 / 迭代上限 / unknown 口径都写在那
+    一处的模块注释里）；这里只保留"壳包含性确认"的调用姿态：三轴、固定 1e-6 推进、512 次上限、
+    多数票（votes×2 > 3 即 ≥2 票）。历史口径把贴面命中算普通命中，故 on_surface="count"。
+    """
+    mask, _unknown, _stats = ds_ray_parity(
+        bvh, [point], ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+        max_steps=512, eps=1e-6, on_surface=ON_SURFACE_COUNT, capped_is_unknown=False)
+    return bool(mask[0])
 
 
 def _shell_contains(outer, inner, cache, key, max_points=6):

@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { jobSnapshot } from '../snapshot.js'
 import { errorMessage } from '../../../foundation/json.js'
-import { buildJobScript } from '../script/index.js'
+import { buildJobScript } from '../script/build.js'
 import type { JobRecord } from '../types.js'
 import type { JobsDeps } from '../types.js'
 import { buildJobRecord, collectJobOutputs, persistJobResult } from './args.js'

@@ -1,6 +1,6 @@
 // 路由公共依赖类型（迁移）：类型声明集中于此，运行时行为零变化。
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { EngineSurface } from '../../core/engine/index.js'
+import type { EngineSurface } from '../../core/engine/types.js'
 import type { HttpStats } from '../config.js'
 import type { LeaseRec, LeaseView } from '../lease.js'
 import type { SelectionStoreView } from '../host/index.js'
@@ -15,10 +15,10 @@ export type StreamJsonFn = (
   hbMs?: number,
 ) => Promise<unknown>
 export type ReadBodyFn = (req: IncomingMessage, limit?: number) => Promise<string>
-export type LeaseGateFn = (
+export type WriteGateFn = (
+  path: string,
   payload?: Record<string, unknown> | null,
 ) => Record<string, unknown> | null
-export type IsReadOnlyFn = (path: string, op: unknown) => boolean
 export type LeaseAcquireFn = (
   holder: unknown,
   ttlMs: unknown,
@@ -28,8 +28,21 @@ export type LeaseAcquireFn = (
   { denied: true; holder: string | null; expiresInMs: number } | { granted: true; lease: LeaseView }
 
 /** 路由工厂共同依赖（gateway/app.ts 组装的 E 对象）。 */
+/**
+ * The control-plane exit a session route may use (structurally the session route's
+ * GatewayControl). Declared here instead of imported so routes/ does not add a type cycle.
+ */
+export interface GatewayControlPort {
+  selfExit: boolean
+  close: () => void
+  pid: number
+}
+
+/**
+ * The exact surface a route may read. No index signature: an undeclared field is a
+ * compile error, so a dead or hand-added key cannot ride along unnoticed.
+ */
 export interface HttpRouteDeps {
-  [k: string]: unknown
   engine: EngineSurface
   /** Gateway 的 addon client（与 engine.status() 同一个对象）：addon 视图必须与 status 同源。 */
   addon?: unknown
@@ -41,8 +54,7 @@ export interface HttpRouteDeps {
   hostErrText: (e: unknown) => string
   streamJson: StreamJsonFn
   readBody: ReadBodyFn
-  leaseGate: LeaseGateFn
-  isReadOnly: IsReadOnlyFn
+  writeGate: WriteGateFn
   leaseView: () => LeaseView
   leaseAcquire: LeaseAcquireFn
   releaseStaleLease: (why: unknown) => string | null
@@ -54,9 +66,11 @@ export interface HttpRouteDeps {
   engineProvenance: (opts?: unknown) => unknown
   reqCounts: Map<string, number>
   rttView: () => Record<string, unknown>
+  HOST: string
+  /** Gateway owner id for the control plane (null when no owner file is written). */
+  gatewayOwner: () => { hostId: string; pid: number; startedAt: number } | null
+  /** Exit/close hooks for action=reload|shutdown; the process entry opens selfExit. */
+  gatewayControl: GatewayControlPort
 }
 
-/** JSON 对象的边界解析：非对象一律当空对象（与旧 JS 的 `payload.x` 读取等价）。 */
-export function objArg(v: unknown): Record<string, unknown> {
-  return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {}
-}
+export { objArg } from './ports.js'

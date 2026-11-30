@@ -37,7 +37,7 @@ plan catalog 应能列出 **39 family / 275 op**。
 **npm 发布已关闭**：公共 registry 的同名包是第三方 3.0.6，不要从 registry 安装同名包（`npm i -g` / `dsh plugin add` 用 registry 名字都不行）。主路径是 checkout：
 
 ~~~bash
-git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
 cd dsh-blender-plugin && npm ci --legacy-peer-deps && npm run build
 npm run dsh:install                     # 覆盖进 profile 并自证 /health + /status + catalog
 dsh --profile <profile> --dump-config | grep -A3 dsh-blender-plugin

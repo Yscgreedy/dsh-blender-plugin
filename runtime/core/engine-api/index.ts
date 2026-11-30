@@ -1,6 +1,6 @@
 // engine API 入口（server-compat 更名并拆分）
 import type { AddonClient } from '../../transport/probes.js'
-import type { JobRecord } from '../../execution/jobs/index.js'
+import type { JobRecord } from '../../execution/jobs/types.js'
 import { createMetricsApi } from './metrics.js'
 import { createDoctorApi } from './doctor.js'
 import { createActApi } from './act.js'

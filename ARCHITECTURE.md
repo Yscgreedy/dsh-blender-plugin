@@ -54,9 +54,9 @@
 | Python import / 跨域 import | **940 / 0** | 守卫：`tests/unit/python/test_runtime_layout.py` |
 | Python 源码层 SCC | **5 个单点**（import + API 字面） | §7.2 |
 | 模块 fan-in 前 5 | config **57**、foundation/json **53**、contracts/dynamic **50**、paths **32**、src/constants **27** | 直接 import |
-| `DSH_*` 环境变量 | **46**（config.ts 独占 24 处读取） | 排除 vendored |
-| 契约规模 | 6 / 38 / 270 / 45 / 44 / 25 / 29 / 12 | 见 §2.8 |
-| 债务台账 | 函数预算 **110**、路径例外 **15**（file-budget 4 / py-private-import 8 / reexport 3） | `config/*.json` |
+| `DSH_*` 环境变量 | 唯一 **88** / 出现 **312 次**（config.ts 内 30 处） | `grep -rhoE "DSH_[A-Z0-9_]+"` |
+| 契约规模 | 6 / 39 / 275 / 46 / 45 / 25 / 29 / 12 | 见 §2.8 |
+| 债务台账 | 函数预算 **110**、路径例外 **14**（file-budget 4 / py-private-import 8 / reexport 2） | `config/*.json` |
 | 测试面 | **312** 文件（ts/mjs/py） | `tests/**` |
 
 ### 1.3 未做与 `[待核实]`
@@ -96,14 +96,14 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | `runtime/contracts/` | `routes.generated.ts`、`route-match.ts`、`local-lane.ts`（生成） | 纯数据/纯函数；dispatcher 与 execution 共同消费 |
 | `runtime/core/` | dispatcher、catalog、engine、engine-api、sessions、queue、plan | 编排；允许依赖 foundation/execution |
 | `runtime/execution/` | headless、jobs、workers、ledger、local-op、txn、preset | 执行；**0** 反向 import core |
-| `runtime/http/`、`runtime/gateway/`、`runtime/transport/` | 29 路由、租约、写门跳过判据（`write-skip.ts`）、addon WS | HTTP 只消费 engine |
+| `runtime/http/`、`runtime/gateway/`、`runtime/transport/` | 29 路由、租约、写门判据（只读表 + 跳过规则，`write-skip.ts`）、addon WS | HTTP 只消费 engine |
 | `runtime/config.ts`、`paths.ts`、`launch/`、`display/` | 配置/路径/启动/显示 | 基础常量，fan-in 最高 |
 
 ### 2.4 会话、写鉴权与同意
 
 - `runtime/core/sessions/registry.ts` 管归属/租约/presence/selection/py 窗口（**535 行**）：五刀拆分完成——写授权、同意面、只读视图、实例簿、生命周期各成一个协作者，registry 只做装配与转发。
 - **写鉴权单一入口**：`runtime/http/session-gate.ts` 的 `sessionWriteGate(payload, registry)`；`leaseGate(payload, registry)` 在 `gateway/app.ts` 绑定 registry。**带 caller 头但 registry 缺失 → fail-closed（`session_unavailable`）**；无 caller 头的旧客户端仍走 LEASE 兼容路径。
-- **跳过判据单入口（P2）**：`runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` 是唯一解释器；例外只有两条例外规则（`/act` 的 `py+caller`、`/worker` 的 `isolated`），路由只问“要不要过门”，不再自己拼三元式。默认是过门：未知路径/未知 op 一律落到写门。
+- **写门判据单入口（P2）**：`runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` 是唯一解释器；**只读 op 表 `READ_ONLY_OPS` 与 `isReadOnly` 也在同一文件**（B16 从 `lease.ts` 原样迁入，不再有第二份），例外只有两条例外规则（`/act` 的 `py+caller`、`/worker` 的 `isolated`），路由只问“要不要过门”，不再自己拼三元式。默认是过门：未知路径/未知 op 一律落到写门。`lease.ts` 只管租约、不反向 import 写门，依赖单向 `write-gate → write-skip`。
 - virtual-gui 同意：`consent.ts`（一次性令牌）、`consent-requests.ts`（持久化、人类批准）、`consent-policy.ts`（env → policy 文件 → 配置 → 默认 manual，≤250 ms 生效）。
 
 ### 2.5 证据与验收
@@ -356,7 +356,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | 队列传输单源 | `/job` 请求体与不可达回执只在 `src/tools/shared/queue-job.ts`；`op:'submit'` 写一次 | `job-transport-single-source.test.ts`（5 条，含源码扫描） |
 | 取帧去重键 | `py-see` 与 `see` 三条通道都经 `frameKey(channel, …parts)`，键含调用方 | `frame-key.test.ts`（5 条） |
 | 死模块删除 | `src/headless/receipts/**` 3 文件 648 行 + `__internals` 四项；测试接缝迁到 `receipt.ts` / `toolError` | `lossless.test.ts`（4 条）、`tool-error-contract.test.ts`（脱敏断言 3→11） |
-| 写门跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite` + 2 条例外数据；8 个写路由不再自己拼 `isReadOnly(...)` | `write-skip.test.ts`（6 条，含路由源码扫描） |
+| 写门跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite` + 2 条例外数据；8 个写路由不再自己拼 `isReadOnly(...)`（只读表本身当时还在 `lease.ts`，B16 已迁入 `write-skip.ts`） | `write-skip.test.ts`（6 条，含路由源码扫描） |
 | 债务台账 | 路径例外 17 → 16（删 `EXC-SINGLE-LINE-REEXPORT-HEADLESS-RECEIPTS`） | `check:exceptions` |
 | 文档真值 | `DSH_HEADLESS_WAIT_MS` / `DSH_HEADLESS_AUTO_JOB_MS` 已无代码读者 → `docs/配置参考.md` §3/§11.1 改为"窗口由 `timeout_ms` 给"；`AGENTS.md` 回到 118 行 | `check:doc-paths`、`agents-doc` |
 | P1-1b 第一刀 | `shapegen` 的 5 处 `_api("vehicle")` + 5 份缺失文案 → `_shell()` 1 处 | `npm run test:python` |
@@ -367,7 +367,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 | 收口 | 结果 | 证据 |
 |---|---|---|
-| 跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` + 2 条例外数据（`/act` 的 `py+caller`、`/worker` 的 `isolated`）；**默认过门** | `write-skip.test.ts`（6 条） |
+| 跳过判据 | `runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` + 只读 op 表（B16 起同处一份）+ 2 条例外数据（`/act` 的 `py+caller`、`/worker` 的 `isolated`）；**默认过门** | `write-skip.test.ts`（6 条） |
 | 路由 | 8 个写路由的 `isReadOnly(...) ? null : leaseGate(...)` 三元式删除；`/plan` 的歧义判定与门共用同一个 `writeRequest` | 源码扫描：`runtime/http/routes/*` 不再出现 `isReadOnly(` |
 | 契约测试 | `security.test.ts` 的写门断言跟到新形状（解释器 + 例外数据 + 默认过门） | 16 条相关断言全绿 |
 
@@ -428,6 +428,94 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | 债务 | `config/exceptions.json` 删除 `EXC-FILE-BUDGET-SESSION-REGISTRY`，路径例外 16 → **15**（file-budget 5 → 4）；registry 首次进入 600 行预算 |
 
 **验证**：8 个会话相关单测文件 101 条绿；unit 138 / 1214（2 skipped，含新客户端门 4 条）、integration 串行 32 / 309、contract 50 / 436；`check-structure` 行预算 368/368 ≤600、`typecheck` / `lint` 全绿。**行为差异**：无。
+
+### 7.12 审计修复第一批（2026-11-30，见 `AXIOMATIC-AUDIT.md`）
+
+| 刀 | 改动 | 度量变化 |
+|---|---|---|
+| 写门单入口 | 新增 `runtime/http/write-gate.ts`（`writeGate(path,payload)` + `isWriteRequest`）；10 条路由改成一次调用；`HttpRouteDeps` 删 `isReadOnly` / `leaseGate` 两个孤儿字段 | 路由平均值级闭包 **17.2 → 6.9**、值级深度 **4.9 → 2.6**（路由不再经 lease → catalog） |
+| ensure 收表 | `PlanCallDeps` 的 35 个 `ensureXxx` → `ensure: Record<EnsureName, () => Promise<unknown>>`；接口 **40 → 6 字段**；6 个调用点改 `E.ensure[route.ensure]` | 新增 family 不再改接口 / 调用点 / stub，只改 `createEnsures` |
+| 路由契约收紧 | `HttpRouteDeps` 删 `[k: string]: unknown` 索引签名；补声明 `HOST` / `gatewayOwner` / `gatewayControl`；删 3 个死字段（`bump` / `trimJob` / `clampIntParam`——后两个由 `http/host/routes.ts` 直连模块） | 未声明字段从「静默合法」变**编译错误**；E 字面量 29 → 26 项 |
+| 删 catalog barrel | 删 `runtime/catalog/index.ts`（`export *` ×4）；13 个消费者直连 `data/tools/commands/logic`；`EXC-SINGLE-LINE-REEXPORT-CATALOG-BARREL` 从债务台账移除（15 → 14） | barrel **32 → 31**；证据链叶子从 `catalog/index` 变 `catalog/data` |
+
+**验证**：`typecheck` / `lint`（eslint + 6 个 check）/ `format:check` 全绿；unit **145 文件 / 1371 通过**（2 skipped）；integration **32 / 309**；contract **50 / 444**；`check-structure` / `check-no-shims`（2 facades）/ `check-build` / `check-import-boundaries` / `check-local-ops` / `check-routes` 全 PASS。**契约计数不变**（6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12）。
+
+| `/job` 写面收口 | legacy 的**写 op**（`start` / `kill`）返回 **410** `use_surface_queue`：那套 `engine.job.start/kill` 是 0 处归属校验的第二引擎；**只读 op**（`status` / `collect` / `list` / `wait`）暂留 `execution/jobs`（它持有 ledger 恢复） | 危险面（无归属启停）归零；读面双源记为下一刀（需把 ledger 恢复接进 `JobQueue`） |
+
+**验证（第二批追加）**：`/job` 的 3 个矩阵 aspect 与 lease 语义改为断言 410；`job-queue-api`（归属拒绝）与 `backend-routes`（29 路由）全绿。
+
+**未做（下一批）**：P0-B 路由能力化（`HttpRouteDeps` 拆 4 个窄接口）、`/job` 读面双源（把 `execution/jobs` 的 ledger 恢复接进 `JobQueue.status` 后可让 legacy 读 op 一并 410）、P0-A 剩余 barrel（`foundation/output/index.ts` fan-in 17、`foundation/kernel/index.ts` fan-in 15、`execution/jobs/index.ts`）。
+
+### 7.13 审计修复第二批（系统性并行：barrel / 契约门 / Python API 名 / 薄路由 port）
+
+| 线 | 改动 | 度量 |
+|---|---|---|
+| execution barrel | 删 `runtime/execution/jobs/{index,script/index,start/index}.ts`；消费者直连具体模块；`core/engine/index.ts` 的 `JobView` / `WorkerView` 改为显式本地签名，不再用 `ReturnType<typeof createJobsApi>` | barrel **32 → 28**；import `EngineSurface` 的路由不再拖入 execution/jobs + workers 子树 |
+| 契约门 | `capability.lock` 从手写副本改为生成物：`scripts/gen-capability-lock.mjs`（`--check` 进 `npm run lint` 链尾） | 一个事实两个可写真源的缺口关闭；lock 可复现 |
+| Python API 名 | `kit.API_NAMES`（10 个逻辑名）+ `api_name()`（未知键 KeyError）；8 个模块的 `api("…")` 收成 `_api(_api_name("…"))`；新增 `test_api_names.py` 门 | 跨域字符串调用从"只存在于实参里"变成**可查表 + 有门** |
+| 薄路由 port | 新增 `runtime/http/routes/ports.ts`（不依赖 core / execution / gateway）；`frame/view/headless/loop/perf/opt/preset/txn/job` 改用最小 port；`objArg` 移入 ports 单点定义 | 路由平均**类型闭包 167.6 → 63.8**（-62%），类型深度 **22 → 10.5** |
+
+**验证**：`typecheck` / `lint` / `format:check` 全绿；unit **146 / 1381**、contract **51 / 454**、integration **32 / 309**；pytest 全绿（含新增 `test_api_names.py` 4 条）。
+
+**未做**：`act / commands / health / plan / worker` 五条路由仍吃 `HttpRouteDeps`（它们需要 `SessionRegistry` / `EngineSurface` 的子类型化，下一刀）。
+
+### 7.14 审计修复第三批（删 engine / kernel / output 三个 barrel）
+
+| 刀 | 改动 | 度量 |
+|---|---|---|
+| engine barrel | `core/engine/index.ts` 拆成 `types.ts`（纯形状）+ `createEngine` 移入 `assemble.ts`；`gateway/app.ts`、`http/host/index.ts`、`routes/deps.ts` 的 `EngineSurface` 改指 `types.ts`；facade `runtime/engine.ts` 直接 re-export `assemble.js` | 值级最深 **18 → 15**；路由平均类型闭包 **63.8 → 29.0** |
+| kernel barrel | 删 `foundation/kernel/index.ts`；14 个消费者的 `KERNEL_BOOTSTRAP` 直连 `bootstrap.ts`，`createKernel` → `createKernelInternals`（`api.ts`） | -1 跳 |
+| output barrel | 删 `foundation/output/index.ts`；`createDumpResult` 拆到 `dump.ts`；15 个消费者直连 `parse/render/dump` | -1 跳；barrel **28 → 25** |
+
+**验证**：typecheck 绿；unit **146 / 1381**；contract **51 / 454**；integration 32 / 309（gateway-lifecycle 并发 flake 单跑 5/5 绿）；lint / format 随后复跑。
+
+### 7.15 审计修复第四批（剩余路由 port 化：worker / commands / plan / act）
+
+| 路由 | 可见面 | 类型闭包 |
+|---|---|---|
+| `worker` | `engine.worker`（`WorkerView` 13 方法）+ kit | **168 → 12** |
+| `commands` | `Pick<EngineSurface, 'cmd' \| 'commands' \| 'worker'>` + kit | **169 → 14** |
+| `plan` | `engine.plan` + 结构化 `PlanSessionPort`（`readyInstanceIds` / `sessionInfo`）+ kit | **171 → 51** |
+| `act` | `engine.act` + `Pick<SessionRegistry, 'beginPy' \| 'getSession' \| 'endPy'>` + kit | **168 → 45** |
+| `health` | 未动（多视图：doctor/status/who/launch 共用一个 E） | **171 → 79**（随 engine types 脱钩自动下降） |
+
+**全仓**：路由平均类型闭包 **29.0 → 20.7**，类型深度 **8.5 → 6.7**；`route-port-isolation.test.ts` 的守门清单从 8 条扩到 13 条。
+
+**验证**：typecheck 绿；unit **146 / 1386**；lint / format 绿。
+
+### 7.16 审计修复第五批（宿主链 + health 窄 port）
+
+| 刀 | 改动 | 度量 |
+|---|---|---|
+| 宿主链 | 删 `src/plugin-surfaces.ts`（20 行两层只做 6 行注册），内联到 `plugin.ts`；`HOST_API` 从 `constants.ts` 移到 `host-api-baseline.ts`（constants 不再拖 `contracts/dynamic`） | 宿主最深链 **15 → 12** |
+| health | 本地窄 port：`HealthRouteDeps` = `Pick<EngineSurface, 'addon'\|'doctor'\|'metrics'\|'status'\|'worker'>` + 结构化 `HealthSessionPort`（`list` / `findForCaller`）+ `leaseView: () => unknown`；**不拆文件**（四个视图共用 helper，拆分会再造共享模块） | health 类型闭包 **79 → 42**；全仓路由平均 **20.7 → 18.3** |
+
+**全仓**：值级最深 **14**（`runtime/gateway.ts` 链）；宿主 **12**；barrel **25**。
+
+**验证**：typecheck 绿；unit **146 / 1387**；contract **51 / 460**；integration 32 / 309（`gateway-lifecycle` 端口并发 flake，单跑 5/5 绿）；lint / format 绿。
+
+### 7.17 审计修复第六批（能力税第一刀：contracts.json 的 families 改为生成）
+
+| 刀 | 改动 | 效果 |
+|---|---|---|
+| family 身份单源 | `config/contracts.json` 的 `families` 段改为**生成物**：源 = `runtime/catalog/data.ts` 的 `PLAN_CATALOG`（family 集合与顺序）+ `config/family-aliases.json`（api/table 非恒等、host-side 家族、subset 别名、pythonExtras、hostOps） | 新增 family **不再手改 contracts.json** |
+| 门 | `scripts/gen-contracts.mjs`（`--check` 进 `npm run lint` 链尾）；生成结果与搬迁前的 families 段**语义逐条相同**（0 处差异，仅顺序改为 catalog 顺序） | families 与 catalog 的漂移从"靠人记得"变成**编译期外的一道门** |
+| 保留手写 | `pythonTables`（35 条 Python 侧入口定位表：`kind`/`file`/`function`/`var`）—— 它是"模块入口文件名不统一"的映射（`api.py` / `dispatch.py` / `verify.py` / `api/index.py`），纯推导会失真 | 诚实标注：这一刀只降 1 个手改点 |
+
+**能力税实测**：新增 1 个 family 的手改生产文件 **13 → 11**（`contracts.json` 与 `capability.lock.json` 均改由生成器产出）。
+
+**验证**：`gen-contracts --check` OK（39 families / 35 pythonTables）；unit **146 / 1387**；contract **51 / 460**；pytest 全绿；lint / format 绿。
+
+### 7.18 审计修复第七批（/job 读面退役，作业查询单源）
+
+| 刀 | 改动 | 效果 |
+|---|---|---|
+| 队列台账回退 | `JobQueue` 新增 `ledgerStatus` 注入（`app.ts` 接 `engine.job.status`，queue 不 import execution/jobs）；`JobSurface` 的 `status` miss → 磁盘台账，回执标 `source:'ledger'` | "重启后按 id 查状态"只有一条路径 |
+| 读面退役 | `/job` 非 `{surface:"queue"}` 一律 **410** `legacy_job_surface_retired`（写面已在 7.12 退役） | 同一 FR 从 2 个 DP 收成 1 个 |
+| 契约变化 | 未知 id：`ok:true + job.status=unknown` → `ok:false + queue_unknown_job`（与队列 miss 语义一致） | 两种"不存在"收成一种 |
+| 防回退 | `route-port-isolation.test.ts` 新增源码断言：`job.ts` 不含 `engine.job` / `LEGACY_READ_OPS` | — |
+
+**验证**：unit **146 / 1388**；contract **51 / 461**；integration **32 / 309**；`ledger-recover-e2e` 5 条仍验证 `summary.json` / `stdout.log` 恢复（改走队列面）；lint / format 绿。
 
 ---
 

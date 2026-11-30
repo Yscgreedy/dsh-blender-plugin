@@ -9,6 +9,8 @@ from .lock import _lock_acquire, _lock_holder_default, _lock_line, _lock_path
 from .geom import _aabb, _collect_objs, _corners, _db_counts, _safe
 from .rig import _apply_samples, _device_info, _restore_engine_samples, _set_engine
 from .parts import PARTS_PALETTE, _parts_assign, _parts_groups, _parts_legend_rows
+from .inspection import (INSPECTION_MODE, QC_RENDER_MODES, inspection_conflicts, inspection_plan,
+                         inspection_view_specs, parse_render_mode)
 
 
 def _qv_prepare(st):
@@ -43,6 +45,27 @@ def _qv_prepare(st):
                                               % (_i, _k, a.get(_k)))
                     elif _k not in VIEW_KEYS:
                         scope_warnings.append("views[%d] 未知键 %s（已忽略）" % (_i, _k))
+
+        # ---- v3.3.1（C5）：mode 三态解析 + inspection 的参数作用域硬校验
+        # 旧行为两条静默失败（正是坑六能活下来的原因）：不认识的 mode 静默当 views 渲
+        # （回执照抄错字符串）；inspection 下无效的既有参数静默忽略（参数传了、图出了、装置没生效）。
+        mode_info = parse_render_mode(a)
+        if not mode_info.get("ok"):
+            return _j({"ok": False, "version": QC_RENDER_VERSION, "code": mode_info["code"],
+                       "error": mode_info["error"], "mode_requested": mode_info["mode_requested"],
+                       "valid_modes": mode_info["valid_modes"], "hint": mode_info["hint"]})
+        mode = mode_info["mode"]
+        inspection = None
+        if mode == INSPECTION_MODE:
+            conflicts = inspection_conflicts(a)
+            if conflicts:
+                return _j({"ok": False, "version": QC_RENDER_VERSION, "code": "invalid_params",
+                           "error": "invalid_params: mode=\"inspection\" 下这些参数无效（不静默忽略）：%s"
+                                    % ", ".join(c["key"] for c in conflicts),
+                           "conflicts": conflicts, "valid_modes": list(QC_RENDER_MODES),
+                           "hint": "inspection 的机位/灯/背景是装置而不是参数：去掉这些参数，或改用 "
+                                   "mode=\"views\" / mode=\"parts_color\"（逐项理由见 conflicts[].why）"})
+            inspection = inspection_plan()
 
         # ---- 输出目录与 jsonl
         outdir = _win(a.get("outdir") or _out_dir())
@@ -116,6 +139,21 @@ def _qv_aim(st):
 def _qv_views(st):
     a = st["a"]
     try:
+        base_res = a.get("res") or DEFAULT_RES
+        if isinstance(base_res, (int, float)):
+            base_res = [int(base_res), int(base_res)]
+        base_res = [int(base_res[0]), int(base_res[1])]
+        # ---- v3.3.1（C5）：inspection 的机位是装置（正面 3/4 + 侧面），不走视角目录/别名/未知名纪律。
+        # views / catalog_ortho / view_order / strict_views 在这一模式下已在 _qv_prepare 报 invalid_params。
+        if st.get("mode") == INSPECTION_MODE:
+            specs = inspection_view_specs()
+            explicit_specs, spec_err = specs, None
+            named_req, canon_order, unknown_views, alias_applied, deduped_views, no_guess_views = (
+                [], [], [], [], [], [])
+            requested_count, view_order, strict_views, catalog_ortho = len(specs), "catalog", False, False
+            views, views_from = [str(s["name"]) for s in specs], "inspection"
+            return
+
         # ---- 视角归一化（v0.8.11：走目录 + 别名；未知名原样回传，绝不静默替换）
         # v0.9.1（A1）：**认不出来就失败** —— 非空 views 且一个都没解析成功 → ok:false 且一张不渲；
         # 只有"省略/空"才走默认（默认 = 兜底 4 视角；v0.8.11 及以前是 3 视角，见 DEFAULT_VIEWS_LEGACY）。
@@ -129,10 +167,6 @@ def _qv_views(st):
             views = [v.strip() for v in views.split(",") if v.strip()]
         requested_count = len([v for v in views
                                if (isinstance(v, str) and v.strip()) or isinstance(v, dict)])
-        base_res = a.get("res") or DEFAULT_RES
-        if isinstance(base_res, (int, float)):
-            base_res = [int(base_res), int(base_res)]
-        base_res = [int(base_res[0]), int(base_res[1])]
         view_order = str(a.get("view_order") or "catalog").lower()
         strict_views = bool(a.get("strict_views"))
         catalog_ortho = bool(a.get("catalog_ortho"))
@@ -265,9 +299,9 @@ def _qv_parts(st):
     pc_objs, pc_skipped = (st.get("pc_objs"), st.get("pc_skipped"))
     try:
         # ---- v0.8.11（A）：逐部件配色（parts_color）—— 覆盖材质槽之前先把"要覆盖谁、覆盖成什么"定下来
-        mode = str(a.get("mode") or ("parts_color" if a.get("parts_color") else "views")).lower()
-        if mode in ("parts", "parts_color", "parts_color_views", "parts-color"):
-            mode = "parts_color"
+        # v3.3.1（C5）：mode 已在 _qv_prepare 归一（三值；非法值报 invalid_params），这里只读，
+        # 不再自带一套"未知字符串当 views"的静默解析。
+        mode = st.get("mode") or "views"
         parts_enabled = (mode == "parts_color")
         parts_group_by = str(a.get("parts_group_by") or "object").lower()
         if parts_group_by not in ("object", "collection"):
@@ -315,13 +349,45 @@ def _qv_parts(st):
                           "touched": "只改对象材质槽（+ 链接副本临时复制 mesh）；可见性/世界/灯光/相机不动"}
         else:
             parts_info = {"enabled": False, "mode": mode,
-                          "hint": "要逐部件配色渲图：传 mode=\"parts_color\"（或 parts_color=true）"}
+                          "hint": ("inspection 不做逐部件配色（灰底 + 单灯 + 正/侧双机位）；要配色用 "
+                                   "mode=\"parts_color\"" if mode == INSPECTION_MODE else
+                                   "要逐部件配色渲图：传 mode=\"parts_color\"（或 parts_color=true）")}
         if a.get("parts_legend"):
             legend_txt = _win(a["parts_legend"])
         else:
             legend_txt = _win(os.path.join(outdir, "parts_color_meta.txt"))
     finally:
         st.update((k, v) for k, v in locals().items() if k != "st")
+
+def _qv_chunk_and_budget(a, vlist, scope_warnings):
+    """chunk=[i,n] 分片与 budget_s → budget_ms；只碰这两个入参，不读场景。"""
+    _chunk = a.get("chunk")
+    if isinstance(_chunk, (list, tuple)) and len(_chunk) == 2:
+        try:
+            _ci, _cn = int(_chunk[0]), max(1, int(_chunk[1]))
+            _sel = [v for _idx, v in enumerate(vlist) if (_idx % _cn) == (_ci - 1)]
+            if _sel:
+                vlist = _sel
+                scope_warnings.append("分片模式：chunk=[%d,%d] → 本次只渲 %d/%d 张" % (_ci, _cn, len(vlist), _cn))
+        except Exception as e:
+            scope_warnings.append("chunk 参数不认（应为 [i,n]）：%s" % str(e)[:80])
+    budget_s = a.get("budget_s", a.get("thr"))
+    try:
+        budget_ms = int(round(float(budget_s) * 1000.0)) if budget_s not in (None, "", 0, "0") else 0
+        # v0.8.11：正数但 < 0.5ms 的预算会被 round 成 0，而 0 在下游等于「不设预算」—— 静默忽略预算
+        # 与"超预算立刻停"的约定正好相反；这里抬到 1ms 并说清楚（None/""/0/"0" 仍照旧 = 不设预算）。
+        if budget_ms == 0 and budget_s not in (None, "", 0, "0"):
+            try:
+                if float(budget_s) > 0:
+                    budget_ms = 1
+                    scope_warnings.append("budget_s=%r 太小（取整后 <1ms），按 1ms 处理（不退化成「不设预算」）"
+                                          % (budget_s,))
+            except Exception:
+                pass
+    except Exception:
+        budget_ms = 0
+    return vlist, budget_ms
+
 
 def _qv_setup(st):
     a, eng_mode, parts_enabled, parts_flat, parts_info = (
@@ -334,33 +400,8 @@ def _qv_setup(st):
         # （踩过：engine="cycles" 的批次里 device 报的是 EEVEE 的 GPU 语义，等于把判据挂错了对象）
         dev_batch = _device_info()
 
-        # ---- v0.8.10（C7 分片）：chunk=[i,n] → 只渲第 i 份（1-based），大活可切多份并行/续跑
-        _chunk = a.get("chunk")
-        if isinstance(_chunk, (list, tuple)) and len(_chunk) == 2:
-            try:
-                _ci, _cn = int(_chunk[0]), max(1, int(_chunk[1]))
-                _sel = [v for _idx, v in enumerate(vlist) if (_idx % _cn) == (_ci - 1)]
-                if _sel:
-                    vlist = _sel
-                    scope_warnings.append("分片模式：chunk=[%d,%d] → 本次只渲 %d/%d 张" % (_ci, _cn, len(vlist), _cn))
-            except Exception as e:
-                scope_warnings.append("chunk 参数不认（应为 [i,n]）：%s" % str(e)[:80])
-
-        budget_s = a.get("budget_s", a.get("thr"))
-        try:
-            budget_ms = int(round(float(budget_s) * 1000.0)) if budget_s not in (None, "", 0, "0") else 0
-            # v0.8.11：正数但 < 0.5ms 的预算会被 round 成 0，而 0 在下游等于「不设预算」—— 静默忽略预算
-            # 与"超预算立刻停"的约定正好相反；这里抬到 1ms 并说清楚（None/""/0/"0" 仍照旧 = 不设预算）。
-            if budget_ms == 0 and budget_s not in (None, "", 0, "0"):
-                try:
-                    if float(budget_s) > 0:
-                        budget_ms = 1
-                        scope_warnings.append("budget_s=%r 太小（取整后 <1ms），按 1ms 处理（不退化成「不设预算」）"
-                                              % (budget_s,))
-                except Exception:
-                    pass
-        except Exception:
-            budget_ms = 0
+        # ---- v0.8.10（C7 分片）/ v0.8.11 预算：解析规则单独一份，见 _qv_chunk_and_budget
+        vlist, budget_ms = _qv_chunk_and_budget(a, vlist, scope_warnings)
 
         lights_cfg = a.get("lights", DEFAULT_LIGHTS)
         if lights_cfg is False or lights_cfg is None:
@@ -372,6 +413,10 @@ def _qv_setup(st):
         else:
             lights_cfg = dict(DEFAULT_LIGHTS)
         lights_mode = str(a.get("lights_mode") or "add").lower()
+        # v3.3.1（C5）：inspection 不建三点光（_qv_scene 改成一盏世界固定的 SUN）；
+        # lights/lights_mode 显式传了已在 _qv_prepare 报 invalid_params，这里只把默认值落实。
+        if st.get("mode") == INSPECTION_MODE:
+            lights_cfg, lights_mode = {}, "only"
         margin = float(a.get("margin", 1.12))
         lens_def = float(a.get("lens", 50.0))
         sensor_def = float(a.get("sensor_width", 36.0))

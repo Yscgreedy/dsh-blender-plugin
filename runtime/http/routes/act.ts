@@ -1,18 +1,27 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
-import { shouldGateWrite } from '../write-skip.js'
+import { objArg } from './ports.js'
+import type { WriteRouteDeps } from './ports.js'
+import type { SessionRegistry } from '../../core/sessions/registry.js'
+
+/**
+ * /act 的可见面：Python 授权只用注册表的三个方法（Pick 而非全量）——
+ * 全量 SessionRegistry 会把闲话/同意/实例簿整棵子树拖进这条路由的类型闭包。
+ */
+type ActRouteDeps = WriteRouteDeps<{
+  act: (code: unknown, timeoutMs?: number, file?: unknown, scope?: unknown) => Promise<unknown>
+}> & {
+  sessionRegistry?: Pick<SessionRegistry, 'beginPy' | 'getSession' | 'endPy'> | null
+}
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { currentCaller } from '../caller.js'
 import { gateResponse } from '../session-gate.js'
 import { scopeCoversObject } from '../../core/sessions/scopes.js'
 import type { AvailabilityFailure } from '../../core/availability.js'
-import type { SessionRegistry } from '../../core/sessions/registry.js'
 import type { CallerIdentity } from '../../core/sessions/types.js'
 // HTTP 路由 /act：Python 执行
 /** Changed objects that fall outside the grant that authorized this Python call. */
 function pyScopeViolations(
-  E: HttpRouteDeps,
+  E: ActRouteDeps,
   grant: { sessionId: string; grantId: string } | null,
   out: Record<string, unknown>,
 ): string[] {
@@ -107,7 +116,7 @@ type PyGrant = { sessionId: string; grantId: string; scopes: unknown }
 
 /** Begin the Python lock and capture the covering grant's scopes. */
 async function acquirePyGrant(
-  registry: SessionRegistry,
+  registry: NonNullable<ActRouteDeps['sessionRegistry']>,
   caller: CallerIdentity,
   payload: Record<string, unknown>,
 ): Promise<{ held: boolean; grant: PyGrant | null; failure: AvailabilityFailure | null }> {
@@ -130,8 +139,8 @@ async function acquirePyGrant(
     failure: null,
   }
 }
-export function createActRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, pushRtt, readBody, stats } = E
+export function createActRoutes(E: ActRouteDeps) {
+  const { engine, json, writeGate, pushRtt, readBody, stats } = E
   return {
     async act(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       const raw = await readBody(req)
@@ -142,12 +151,12 @@ export function createActRoutes(E: HttpRouteDeps) {
         payload = { code: raw }
       }
       // C-4: py 的授权与排队必须**一次**在 beginPy 里完成（它带 waitForPyLock）。
-      // 若先过 leaseGate，evaluateWriteGate 会在等待之前就回 py_busy（或被
+      // 若先过 writeGate，evaluateWriteGate 会在等待之前就回 py_busy（或被
       // scope 检查抢先回 scope_required），wait_ms 永远失效（实测 6–12 ms 返回）。
-      // 没有调用方身份的老客户端仍走 leaseGate 的 legacy 路径。
+      // 没有调用方身份的老客户端仍走写门的 legacy 路径。
       const isPy = payload.py === true
       const caller = isPy ? currentCaller() : null
-      const gate = shouldGateWrite('/act', payload) ? leaseGate(payload) : null
+      const gate = writeGate('/act', payload)
       if (gate) {
         json(res, 409, gate)
         return

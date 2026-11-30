@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { PLAN_CATALOG } from '../../../../runtime/catalog/index.js'
+import { PLAN_CATALOG } from '../../../../runtime/catalog/data.js'
 import { CONTRACT_ROUTES, createRoutes } from '../../../../runtime/http/routes/index.js'
 import { pkgPath } from '../../../helpers/pkg'
 

@@ -40,17 +40,25 @@ DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspe
 - Addon compatibility: the bundled addon is the only required addon and the only supported agent bridge. Other addons do not conflict; an old `MCP for Blender` / `blender_mcp` is unsupported (it still listens on 127.0.0.1:9876) — disable it, no need to uninstall.
 - Optional: a DSH source checkout when rebuilding the host side; otherwise the build links against this repository's installed dependencies.
 
+### Provenance
+
+This repository is a **fork of `sixtysevenlf/dsh-blender-plugin`**: the original project, its design, and its
+copyright belong upstream. Upstream Releases stop at **v3.0.6** (a legacy add-on zip that Blender's
+*Extensions ▸ Install from Disk* rejects); the 3.1+ Gateway, the six-tool surface, and the `extension/` install
+package ship only in **this fork's** [Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases).
+Download the add-on and the plugin from those Releases, not from an upstream package.
+
 ### Option A: install from a checkout or the release tarball
 
 The supported installation source is **this repository and its GitHub Releases**. registry publishing is closed: the `dsh-blender-plugin` name on the public npm registry belongs to a third party (3.0.6). **Do not install the same-name package from the registry** — neither a global `npm i -g` nor `dsh plugin add` with the registry name: that installs **someone else's package**.
 
-1. **Install the bundled addon first.** Download `dsh_blender_bridge.zip` from the [latest GitHub Release](https://github.com/sixtysevenlf/dsh-blender-plugin/releases/latest), then in Blender open `Edit > Preferences > Extensions > Install from Disk...`, select the zip, enable **DSH Blender Bridge**, open the `N` panel in the 3D view, and click **Connect**.
+1. **Install the bundled addon first.** Download `dsh_blender_bridge.zip` from the [latest GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest), then in Blender open `Edit > Preferences > Extensions > Install from Disk...`, select the zip, enable **DSH Blender Bridge**, open the `N` panel in the 3D view, and click **Connect**.
 
 2. **Install the DSH plugin from a checkout (recommended) or from the release tarball.**
 
    - **From a checkout.** This is the path the repository documents and tests:
 
-         git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+         git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
          cd dsh-blender-plugin
          npm ci --legacy-peer-deps && npm run build
          npm run dsh:install          # overlay the packed layout into your DSH profile, then reload it
@@ -81,7 +89,7 @@ Copy this prompt into an agent that can run commands:
     ), disable it; do not uninstall the user's other addons and
     do not ask them to.
     Then install the DSH × Blender plugin from a repository checkout:
-    git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+    git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
     cd dsh-blender-plugin && npm ci --legacy-peer-deps && npm run build && npm run dsh:install
     (never install the plugin from the npm registry: that name is a third-party package)
     Read docs/AI-安装提示词.md first, follow it exactly,
@@ -91,11 +99,11 @@ Copy this prompt into an agent that can run commands:
 
 Fetch the full install prompt locally:
 
-    curl -fsSL https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/AI-安装提示词.md -o AI-安装提示词.md
+    curl -fsSL https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/AI-安装提示词.md -o AI-安装提示词.md
 
 Install the standalone modeling skill (only needed for hosts that do not load the plugin; DSH gets it bundled):
 
-    curl -fsSL https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
 
 ### Option C: build from source (developers)
 
@@ -107,7 +115,7 @@ Install the standalone modeling skill (only needed for hosts that do not load th
 
 2. **Developer path:** clone the repository and build it. `lib/` is a build artifact and is not committed, so a fresh clone must build once before use. `npm run setup:dev` installs the npm and Python development dependencies (creating `.venv`); unless you are developing the plugin, use the checkout or release-tarball path above.
 
-        git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+        git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
         cd dsh-blender-plugin
         npm run setup:dev
         npm run build
@@ -194,7 +202,7 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
 - Closed backlog (animation/toon round): [CHANGELOG.md](CHANGELOG.md) · archive snapshot [docs/archive/2026-11-20-角色动画与卡通渲染需求.md](docs/archive/2026-11-20-角色动画与卡通渲染需求.md)
 - OCCT backend plan (deferred): [docs/OCCT后端-接入计划.md](docs/OCCT后端-接入计划.md)
 - Modeling skill: [skills/blender-modeling/](skills/blender-modeling/)（router）+ task pages [skills/](skills/)
-- Release notes: [GitHub Releases](https://github.com/sixtysevenlf/dsh-blender-plugin/releases) and [CHANGELOG.md](CHANGELOG.md)
+- Release notes: [GitHub Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases) and [CHANGELOG.md](CHANGELOG.md)
 
 ## Troubleshooting
 

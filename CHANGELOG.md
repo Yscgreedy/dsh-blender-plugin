@@ -2,6 +2,90 @@
 
 ## Unreleased
 
+### 2026-11-30 文档清理（归档 P0 计划，清掉临时审计产物）
+
+- **归档**：`P0-REFACTOR-PLAN.md`（2026-11-28 的 P0–P2 解耦计划）移入 [docs/archive](docs/archive/)，
+  条目已全部落地或由 [AXIOMATIC-AUDIT.md](AXIOMATIC-AUDIT.md) 取代；archive/README 登记替代者。
+- **门**：`config/plan-ids.json` 撤掉它的 `skipFiles` 条目（归档目录已整体豁免）。
+- **清理**：`.review-tmp/`（14 MB：旧 import-graph / planids / venvtest）、`.agents/baseline-*.log`
+  （2026-11-20 基线日志）、`.audit/ad-audit` 的 24 个一次性脚本（保留 `metrics*.mjs` 与
+  `depth-src.mjs` 作为审计复现工具，报告 §9 引用它们）。
+
+**验证**：`check-plan-ids` / `check-doc-paths` PASS（residual 0、7 missing refs 与 baseline 同步）。
+
+### 2026-11-30 公理化审计修复第五批（/job 读面退役，作业查询单源）
+
+- `JobQueue` 新增 `ledgerStatus` 注入（Gateway 装配时接 `engine.job.status`），队列 miss 时回退磁盘台账；
+  `JobSurface` 的 status 回执标 `source:'ledger'`。
+- `/job` 只接受 `{surface:"queue"}`：legacy 的 `status/collect/list/wait` 与 `start/kill` 全部 410
+  `legacy_job_surface_retired`。读面双源消除。
+- **契约变化**：未知 id 从 `ok:true + job.status=unknown` 收成 `ok:false + queue_unknown_job`。
+- 测试：`ledger-recover-e2e` 改走队列面（仍验证 `summary.json` / `stdout.log` 恢复）；
+  route-matrix 的 /job 三个 aspect 断言 410；新增源码门禁止 `job.ts` 再出现第二套引擎。
+
+**验证**：unit **146 / 1388**、contract **51 / 461**、integration **32 / 309**、lint / format 绿。
+
+### 2026-11-30 公理化审计修复第四批（能力税第一刀：contracts.json 生成化）
+
+- `config/contracts.json` 的 `families` 段改为生成物：源是 `runtime/catalog/data.ts` 的
+  `PLAN_CATALOG` + 新文件 `config/family-aliases.json`（12 条例外：host-side 家族、api/table 别名、
+  subset 别名、pythonExtras、hostOps）。生成结果与搬迁前**逐条语义相同**。
+- 新增 `scripts/gen-contracts.mjs`（`--check` 进 `npm run lint` 链尾）：families 与 catalog 的漂移
+  从"靠人记得"变成一道门。
+- `pythonTables`（35 条 Python 入口定位表）保持手写并注明理由：入口文件名不统一
+  （`api.py` / `dispatch.py` / `verify.py` / `api/index.py`），纯推导会失真。
+
+**能力税**：新增 1 个 family 的手改生产文件 **13 → 11**。
+**验证**：`check:contracts` OK；unit **146 / 1387**、contract **51 / 460**、pytest 全绿、lint / format 绿。
+
+### 2026-11-30 公理化审计修复第三批（宿主链 + health 窄 port）
+
+- **宿主链**：删 `src/plugin-surfaces.ts`（两层只做一次注册），内联进 `plugin.ts`；
+  `HOST_API` 从 `constants.ts` 移到 `host-api-baseline.ts`，constants 不再拖 `contracts/dynamic`。
+  宿主最深链 **15 → 12**。
+- **health 窄 port**：`HealthRouteDeps` 只声明四个视图真正用的字段（`Pick<EngineSurface, …>` +
+  结构化 `HealthSessionPort`），不拆文件（四个视图共用 helper）。health 类型闭包 **79 → 42**，
+  全仓路由平均 **20.7 → 18.3**。
+
+**度量**：值级最深 **14**（`runtime/gateway.ts` 链）；barrel **25**；`route-port-isolation` 守门 14 条。
+**验证**：typecheck / lint / format 绿；unit **146 / 1387**、contract **51 / 460**、integration 32 / 309。
+
+### 2026-11-30 公理化审计修复第二批（并行：barrel / 契约门 / Python API 名 / 薄路由 port）
+
+> 四项互不依赖的收口并行落地；每项都有对应门，避免"改完就回退"。
+
+- **execution barrel 收敛**：删 `jobs/{index,script/index,start/index}.ts`，消费者直连具体模块；
+  `core/engine/index.ts` 的 `JobView`/`WorkerView` 改显式本地签名，不再 `ReturnType<typeof createJobsApi>`。
+  barrel **32 → 28**，`EngineSurface` 不再拖入 execution/jobs+workers 子树。
+- **capability.lock 生成化**：新增 `scripts/gen-capability-lock.mjs`（`--check` 进 `npm run lint` 链尾），
+  lock 从"手写冻结副本"变派生值，两个可写真源的缺口关闭。
+- **Python API 名收口**：`kit.API_NAMES`（10 个逻辑名）+ `api_name()`（未知键 KeyError）；
+  8 个模块的 `api("…")` 改为 `_api(_api_name("…"))`；新增 `tests/unit/python/test_api_names.py` 门。
+- **薄路由 port 化**：新增 `runtime/http/routes/ports.ts`（不含 core/execution/gateway 依赖），
+  `frame/view/headless/loop/perf/opt/preset/txn/job` 九条路由改用最小 port；
+  路由平均**类型闭包 167.6 → 63.8**、类型深度 **22 → 10.5**；新增 `route-port-isolation.test.ts` 防回退。
+
+**验证**：typecheck / lint / format 全绿；unit **146 / 1381**、contract **51 / 454**、integration **32 / 309**、pytest 全绿。
+
+### 2026-11-30 公理化审计修复第一批（写门 / ensure 表 / barrel / 路由契约 / 双引擎）
+
+> 依据 [AXIOMATIC-AUDIT.md](AXIOMATIC-AUDIT.md)：包级解耦成立，但"解耦"已退化为"加一层"（入口 18 跳、单路由类型闭包 55%、能力税 29 文件）。本批只做报告里"必需 vs 反噬"判定为反噬、且风险可控的五项。
+
+- **写门单入口**：新增 `runtime/http/write-gate.ts`（`writeGate(path,payload)` / `isWriteRequest`）。10 条路由从
+  `shouldGateWrite(...) ? leaseGate(...) : null` 改为一次调用；`HttpRouteDeps` 删 `isReadOnly` / `leaseGate` 两个孤儿字段。
+- **路由契约收紧**：`HttpRouteDeps` 删 `[k: string]: unknown` 索引签名，补声明 `HOST` / `gatewayOwner` / `gatewayControl`，
+  删 3 个死字段（`bump` / `trimJob` / `clampIntParam`）。未声明字段从"静默合法"变编译错误。
+- **ensure 收表**：`PlanCallDeps` 的 35 个 `ensureXxx` → `ensure: Record<EnsureName, () => Promise<unknown>>`（40 → 6 字段）。
+- **删 catalog barrel**：`runtime/catalog/index.ts`（`export *` ×4）删除，13 个消费者直连 `data/tools/commands/logic`；
+  债务台账 15 → 14 条。
+- **`/job` 写面收口**：legacy 的 `start` / `kill` 返回 **410** `use_surface_queue`（那套 `engine.job.start/kill`
+  是 0 处归属校验的第二引擎）；只读的 `status` / `collect` / `list` / `wait` 暂留（`execution/jobs` 持有 ledger
+  恢复，接进 `JobQueue` 后再一并退役）。宿主与本地无头车道本就带 surface，`/host/jobs` 自省视图不变。
+
+**度量**：路由平均值级闭包 **17.2 → 6.9**、值级深度 **4.9 → 2.6**、barrel **32 → 31**、`HttpRouteDeps` **29 → 23**、
+`PlanCallDeps` **40 → 6**。**契约计数不变**：6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12。
+**验证**：typecheck / lint / format:check 全绿；unit 145·1373、integration 32·309、contract 50·444。
+
 ### 2026-11-30 下线三份内部工作文档（引用与门禁同步收口）
 
 > 三份文档记的是当时的过程态（外部项目差距分析 / 已知问题台账 / 外部回执问题清单），继续维护只会与

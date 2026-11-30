@@ -1,11 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { EngineSurface } from '../../core/engine/types.js'
+import type { ReadBodyFn, RouteKitPort, WriteGateFn } from './ports.js'
+
+/** /commands 只碰命令面与 worker 探测。 */
+type CommandsRouteDeps = RouteKitPort & {
+  engine: Pick<EngineSurface, 'cmd' | 'commands' | 'worker'>
+  readBody: ReadBodyFn
+  writeGate: WriteGateFn
+}
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { lookupHeadless } from '../../core/bpy-api-probe.js'
 // HTTP 路由 /commands：命令清单 / 透传
-export function createCommandsRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, readBody, stats } = E
+export function createCommandsRoutes(E: CommandsRouteDeps) {
+  const { engine, json, writeGate, readBody, stats } = E
   return {
     async commands(
       req: IncomingMessage,
@@ -45,7 +53,7 @@ export function createCommandsRoutes(E: HttpRouteDeps) {
         json(res, 200, { ok: evidence.ok, source: 'headless', result: evidence })
         return
       }
-      const gate = leaseGate(payload)
+      const gate = writeGate('/commands', payload)
       if (gate) {
         json(res, 409, gate)
         return

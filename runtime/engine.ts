@@ -7,17 +7,15 @@
 // 新增/删除导出必须先改登记表 config/facades.json（check-no-shims 会拒绝未登记导出）。
 export { PLUGIN_VERSION, engineProvenance } from './foundation/evidence.js'
 export {
-  COMMAND_CATALOG,
   PLAN_CATALOG,
-  TOOL_DETAIL,
   PLAN_TOOL_MAP,
   planOpNames,
-  planOpSuggestion,
-  planOpCrossChannelHint,
-  catalogFingerprint,
   PLAN_READ_ONLY_OPS,
   PLAN_READ_ONLY,
-} from './catalog/index.js'
+} from './catalog/data.js'
+export { TOOL_DETAIL } from './catalog/tools.js'
+export { COMMAND_CATALOG } from './catalog/commands.js'
+export { planOpSuggestion, planOpCrossChannelHint, catalogFingerprint } from './catalog/logic.js'
 export {
   MODELING_CLASS_GUIDE,
   renderClassText,
@@ -25,7 +23,7 @@ export {
   renderHandoff,
   MODEL_FACING_TOOLS,
 } from './classes.js'
-export { catalogPayload } from './foundation/output/index.js'
+export { catalogPayload } from './foundation/output/render.js'
 export { GATE_FLAGS, FLAGS_CODE } from './core/flags.js'
 export { PATH_GUARD } from './foundation/scripts.js'
-export { createEngine } from './core/engine/index.js'
+export { createEngine } from './core/engine/assemble.js'

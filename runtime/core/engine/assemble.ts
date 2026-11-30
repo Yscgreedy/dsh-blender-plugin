@@ -6,12 +6,12 @@ import { WIN_TMP } from '../../paths.js'
 import { winToWsl } from '../../config.js'
 import { launchBlender } from '../../launch/index.js'
 import { gatewayInstances } from '../../transport/addon-ws.js'
-import { createKernel } from '../../foundation/kernel/index.js'
+import { createKernelInternals } from '../../foundation/kernel/api.js'
 import { createRenderState } from '../render-state.js'
-import { createDumpResult } from '../../foundation/output/index.js'
+import { createDumpResult } from '../../foundation/output/dump.js'
 import { createLedger } from '../../execution/ledger/index.js'
 import { createTrajectory } from '../../execution/trajectory/index.js'
-import { createJobsApi } from '../../execution/jobs/index.js'
+import { createJobsApi } from '../../execution/jobs/create.js'
 import { createWorkersApi } from '../../execution/workers/index.js'
 import { createTxnApi } from '../../execution/txn.js'
 import { createPresetApi } from '../../execution/preset.js'
@@ -19,7 +19,7 @@ import { createEngineApi } from '../engine-api/index.js'
 import { createPlanCallInner } from '../dispatcher/index.js'
 import { createPlanDispatch } from '../plan-dispatch.js'
 import { createHeadlessRun } from '../../execution/headless/index.js'
-import type { EngineMetrics, EngineOptions, EngineSurface } from './index.js'
+import type { EngineMetrics, EngineOptions, EngineSurface } from './types.js'
 import { createEngineMetrics, installAddonSend } from './lifecycle.js'
 
 const RUNTIME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -66,7 +66,7 @@ export function assembleEngine(ctx: EngineContext): {
   trajectory: ReturnType<typeof createTrajectory>
 } {
   const { E, addon, readRenderFlag } = ctx
-  const kernel = createKernel(E as unknown as Parameters<typeof createKernel>[0])
+  const kernel = createKernelInternals(E as unknown as Parameters<typeof createKernelInternals>[0])
   Object.assign(E, kernel)
   E.dumpResult = createDumpResult(E as unknown as Parameters<typeof createDumpResult>[0]).dumpResult
   const ledger = createLedger(E)
@@ -132,4 +132,15 @@ export function assembleEngine(ctx: EngineContext): {
     stop: engineApi.stop,
   }
   return { surface: surface as EngineSurface, trajectory }
+}
+
+/**
+ * 装配引擎。参数只有 opts.addonClient（addon 地址覆盖）。
+ * 这里不实现任何业务；只负责把各个工厂接到同一个 deps 对象上，
+ * 保证闭包共享同一份 addon / metrics / ledger / jobs。
+ */
+export function createEngine(opts: EngineOptions = {}): EngineSurface {
+  const ctx = createEngineContext(opts)
+  const { surface, trajectory } = assembleEngine(ctx)
+  return trajectory.withTrajectory(surface) as EngineSurface
 }

@@ -46,6 +46,12 @@ const targets = [
       [/catalog 不是 \d+-\d+/g, 'catalog 不是 ' + fams + '-' + ops],
     ],
   })),
+  // renderHandoff（子代理交接块）里的能力族数字会被主模型**原样粘进子代理提示词**，
+  // 错一个数字就让 agent 少查一族。catalog 是唯一真源，这句话也并入同步集。
+  {
+    file: path.join(ROOT, 'runtime', 'classes.ts'),
+    pairs: [[/看 \d+ 个能力族/g, '看 ' + fams + ' 个能力族']],
+  },
 ]
 
 // 文档也要刷：操作教程与随包 skill（两者都会被用户/AI 当事实源读）。

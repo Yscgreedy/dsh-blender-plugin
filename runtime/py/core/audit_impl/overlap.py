@@ -4,6 +4,7 @@ from .common import *  # noqa: F401,F403
 from .conn_helpers import _box_fields, _exc_body, _file_names, _load_file_objects, _nm, _r, _units, _world_tris
 from .connectivity import _boxvol
 from .drift import BVH_MAX_TRIS, _sample
+from ..raycast_batch import ON_SURFACE_UNKNOWN, ds_ray_parity
 
 # ============================================================================
 # v0.9.1：跨件 / 跨文件 面-对重叠 + 交集体体积（rifle-build《93 反馈》，定级）
@@ -282,20 +283,8 @@ def _per_object_counts(sa, sb, pairs):
     return out
 
 
-def _ray_limit(lo, hi, p, dr, pad):
-    """射线**参数**上限：到本侧自身 AABB 边界外一点点（出了自己的包围盒就再也打不到面）。
-
-    ★ 必须除以方向分量：dr 不一定是轴对齐单位向量（diag 实测：漏除会让斜方向的射线提前 1.73 倍被截断
-      → 全部点判成外侧）。
-    """
-    lim = None
-    for k in range(3):
-        dk = float(dr[k])
-        if abs(dk) < 1e-15:
-            continue
-        d = ((float(hi[k]) - p[k]) if dk > 0 else (p[k] - float(lo[k]))) / abs(dk)
-        lim = d if lim is None else min(lim, d)
-    return pad if lim is None else (lim + pad)
+# 原来的 _ray_limit 已随循环一起搬进 core/raycast_batch（ds_ray_limit）：它只服务 _inside_mask
+# 的 box 模式，留在两处会各长一份"斜方向漏除"的坑；这个名字没有别的消费者（私有）。
 
 
 def _inside_mask(tree, pts, lo, hi, dirs=((1.0, 0.0, 0.0),), max_steps=INTERFERENCE_MAX_STEPS):
@@ -311,6 +300,10 @@ def _inside_mask(tree, pts, lo, hi, dirs=((1.0, 0.0, 0.0),), max_steps=INTERFERE
     * 命中距离 ≤0（射线起点正贴在面上）→ 该点记 unknown（奇偶不可判，不猜）；
     * 只在闭合流形网格上成立 —— 调用方负责先做流形检查（_mesh_health）。
     返回 (mask, unknown, stats)
+
+    循环本身在 core/raycast_batch.ds_ray_parity（全仓唯一一份 ray_cast 推进循环）；这里只给
+    **本 op 的姿态**：自己 AABB 限长（box+pad）、起点先按 eps 前进、贴面/超上限都记 unknown、
+    点在本侧包围盒外的不测也不记 unknown。stats 就是回执里的 parity 块，键名不变。
     """
     import numpy as np
     n = int(len(pts))
@@ -321,46 +314,9 @@ def _inside_mask(tree, pts, lo, hi, dirs=((1.0, 0.0, 0.0),), max_steps=INTERFERE
     mag = max(span, float(np.abs(np.asarray(lo, dtype=np.float64)).max()),
               float(np.abs(np.asarray(hi, dtype=np.float64)).max()))
     eps = max(span * 1e-6, 8.0 * 1.1920929e-07 * mag, 1e-12)
-    pad = eps * 4.0
-    inside_box = np.ones(n, dtype=bool)
-    for k in range(3):
-        inside_box &= (pts[:, k] >= float(lo[k]) - 1e-12) & (pts[:, k] <= float(hi[k]) + 1e-12)
-    idx = np.nonzero(inside_box)[0]
-    unknown, maxhits = 0, 0
-    nd = max(1, len(dirs))
-    for i in idx:
-        p = pts[i]
-        votes, bad, on_surface = 0, False, False
-        for (dx, dy, dz) in dirs:
-            ox, oy, oz = float(p[0]) + dx * eps, float(p[1]) + dy * eps, float(p[2]) + dz * eps
-            lim = _ray_limit(lo, hi, (ox, oy, oz), (dx, dy, dz), pad)
-            cnt, steps = 0, 0
-            while steps < int(max_steps):
-                loc, nor, fidx, dist = tree.ray_cast((ox, oy, oz), (dx, dy, dz), lim)
-                if loc is None:
-                    break
-                if dist is not None and float(dist) <= 0.0:
-                    on_surface = True               # 起点贴在面上 → 奇偶不可判，别硬判
-                    break
-                cnt += 1
-                steps += 1
-                ox, oy, oz = loc[0] + dx * eps, loc[1] + dy * eps, loc[2] + dz * eps
-                lim = _ray_limit(lo, hi, (ox, oy, oz), (dx, dy, dz), pad)
-                if lim <= 0:
-                    break
-            else:
-                bad = True                       # while 走完 max_steps 没 break → 到上限了
-            if cnt > maxhits:
-                maxhits = cnt
-            if cnt % 2 == 1:
-                votes += 1
-        if bad or on_surface:
-            unknown += 1
-            continue
-        mask[i] = bool(votes * 2 > nd)
-    return mask, int(unknown), {"points_total": n, "points_in_own_bbox": int(len(idx)),
-                               "rays": int(nd), "max_hits": int(maxhits), "eps_units": eps,
-                               "eps_note": "推进步长 = max(span×1e-6, 8×float32_eps×坐标量级)"}
+    return ds_ray_parity(tree, pts, dirs, max_steps=max_steps, eps=eps, pre_advance=True,
+                         box=(lo, hi), pad=eps * 4.0, on_surface=ON_SURFACE_UNKNOWN,
+                         capped_is_unknown=True, filter_outside_box=True)
 
 
 def _mesh_health(objs, name_of=None):

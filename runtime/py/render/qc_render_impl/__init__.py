@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Implementation package for qc_render.py; public facade keeps the original module path."""
-from . import common, lock, geom, rig, parts, main, help, selftest, dispatch
+from . import common, lock, geom, rig, parts, inspection, main, help, selftest, dispatch
 
 __all__ = []
-for _module in (common, lock, geom, rig, parts, main, help, selftest, dispatch,):
+for _module in (common, lock, geom, rig, parts, inspection, main, help, selftest, dispatch,):
     for _name, _value in vars(_module).items():
         if _name.startswith("__"):
             continue

@@ -9,6 +9,9 @@ Before you start, read [README.md](README.md) (or [docs/zh/README.md](docs/zh/RE
 AGENTS.md explains how the pieces fit together, what "installed correctly" means, and where the canonical
 commands live.
 
+**This repository is a fork of `sixtysevenlf/dsh-blender-plugin`.** File issues and pull requests here
+(`Yscgreedy/dsh-blender-plugin`); the upstream repository is kept for history only.
+
 ## Ways to contribute
 
 - **Bug reports** with a reproduction, the exact version from `package.json`, and the output of the
@@ -43,7 +46,7 @@ Requirements:
 
 Clone and set up the development environment with one command:
 
-    git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+    git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
     cd dsh-blender-plugin
     npm run setup:dev
 

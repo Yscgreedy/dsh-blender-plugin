@@ -9,8 +9,8 @@ import { makeStageScanner, startHeartbeat } from '../../../foundation/progress.j
 import { baseChildEnv, withWslEnv } from '../../../proc_env.js'
 import { wslToWin } from '../../../config.js'
 import type { JobRecord } from '../types.js'
-import type { PreparedJob } from '../script/index.js'
-import type { JobStartDeps } from './index.js'
+import type { PreparedJob } from '../script/build.js'
+import type { JobStartDeps } from './start.js'
 
 export function spawnJobChild(
   d: JobStartDeps,

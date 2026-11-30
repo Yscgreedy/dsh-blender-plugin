@@ -67,6 +67,7 @@ _KIT = getattr(_K, "dsh_kit", None)
 if _KIT is None:
     raise RuntimeError("visualreport.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
 _j = _KIT.j
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 
 DEFAULT_MAX_DEFECTS = 3
 MAX_VIEWS = 8

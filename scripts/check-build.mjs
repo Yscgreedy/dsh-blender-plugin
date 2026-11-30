@@ -39,7 +39,8 @@ if (!failures.length) {
   const runtimeArtifacts = [
     'lib/runtime/gateway.js',
     'lib/runtime/engine.js',
-    'lib/runtime/catalog/index.js',
+    'lib/runtime/catalog/data.js',
+    'lib/runtime/catalog/commands.js',
   ]
   const missingRuntime = runtimeArtifacts.filter((rel) => !fs.existsSync(path.join(ROOT, rel)))
   for (const rel of missingRuntime) failures.push('runtime 构建产物缺失: ' + rel)

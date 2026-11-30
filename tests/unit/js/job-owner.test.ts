@@ -61,6 +61,16 @@ describe('3.1 job ownership', () => {
     expect(jobPermissionFailure(peer, 'status')).toContain('status')
   })
 
+  // 调用者收敛：canManageJob 只接受**已解析**的调用方；caller === null 在路由层就被拒（fail-closed），
+  // 永远不会走到这里。这条用例钉住兜底语义：退化身份（空 host/session/agent）拿不到管理权。
+  it('denies a degenerate caller (empty host/session/agent) any management', () => {
+    const record = owner({ agentId: 'agent-sub', parentAgentId: 'agent-main', role: 'subagent' })
+    const blank: CallerIdentity = { hostId: '', dshSessionId: '', agentId: '' }
+    const decision = canManageJob(blank, record)
+    expect(decision).toEqual({ allowed: false, reason: 'other_session' })
+    expect(jobPermissionFailure(decision, 'cancel')).toContain('DSH session')
+  })
+
   it('C-8: a subagent has its own dshSessionId — the parent agent can still collect', () => {
     // 真机形态：子代理的 dshSessionId 与父不同（DSH 给每个子代理独立会话）。
     const record = owner({

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
-import { shouldGateWrite } from '../write-skip.js'
+import type { PlanRouteDeps } from './ports.js'
+import { isWriteRequest } from '../write-gate.js'
 import { isRecord, errorMessage, errorField } from '../../foundation/json.js'
 import { currentInstanceId, runWithInstance } from '../../transport/instance-target.js'
 import { targetAmbiguity } from '../target.js'
@@ -51,8 +51,8 @@ export function withSessionSource(
   return { ok: true, op, result: out, source: attribution }
 }
 // HTTP 路由 /plan：契约层/规划器/catalog
-export function createPlanRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, pushRtt, readBody, sessionRegistry, stats } = E
+export function createPlanRoutes(E: PlanRouteDeps) {
+  const { engine, json, writeGate, pushRtt, readBody, sessionRegistry, stats } = E
   return {
     async plan(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       // 契约层与规划器统一入口：op + args
@@ -66,7 +66,7 @@ export function createPlanRoutes(E: HttpRouteDeps) {
       const op = String(payload.op || 'status')
       // 多实例：没点名 instance_id、调用方也没有会话时，"驱动哪台"是没定的。
       // 先按实例表说清楚（不执行任何 Blender 调用），别把它伪装成 session_unavailable。
-      const writeRequest = shouldGateWrite('/plan', payload)
+      const writeRequest = isWriteRequest('/plan', payload)
       if (writeRequest) {
         const ready = sessionRegistry ? sessionRegistry.readyInstanceIds() : []
         const ambiguous = targetAmbiguity(op, payload, ready)
@@ -75,7 +75,7 @@ export function createPlanRoutes(E: HttpRouteDeps) {
           return
         }
       }
-      const gate = writeRequest ? leaseGate(payload) : null
+      const gate = writeRequest ? writeGate('/plan', payload) : null
       if (gate) {
         json(res, 409, gate)
         return
@@ -87,7 +87,7 @@ export function createPlanRoutes(E: HttpRouteDeps) {
       const instanceId = String(payload.instance_id ?? payload.instanceId ?? '')
       try {
         const out2 = await runWithInstance(instanceId, () => engine.plan(op, payload.args || {}))
-        const annotated = withSessionSource(out2, sessionRegistry, currentCaller(), op)
+        const annotated = withSessionSource(out2, sessionRegistry ?? null, currentCaller(), op)
         stats.lastPlanMs = Date.now() - t0p
         pushRtt('plan', stats.lastPlanMs)
         json(res, 200, { ok: true, op: op, result: annotated })

@@ -1,19 +1,19 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-11-30T00:10:12.234Z",
+  "generatedAt": "2026-11-30T04:18:29.081Z",
   "mode": "warn",
   "totals": {
-    "all": 1522,
-    "exempt": 1522,
+    "all": 1776,
+    "exempt": 1776,
     "residual": 0
   },
   "byPrefix": {},
   "byKind": {},
   "files": {
     "CHANGELOG.md": {
-      "count": 268,
-      "exempt": 268,
+      "count": 272,
+      "exempt": 272,
       "residual": 0
     },
     "MIGRATIONS.md": {
@@ -46,9 +46,14 @@
       "exempt": 25,
       "residual": 0
     },
+    "docs/archive/2026-11-28-P0-REFACTOR-PLAN.md": {
+      "count": 60,
+      "exempt": 60,
+      "residual": 0
+    },
     "docs/archive/README.md": {
-      "count": 2,
-      "exempt": 2,
+      "count": 4,
+      "exempt": 4,
       "residual": 0
     },
     "docs/archive/headless优先-路线决定.md": {
@@ -74,6 +79,11 @@
     "docs/宿主集成-接口契约-v2.3增补.md": {
       "count": 52,
       "exempt": 52,
+      "residual": 0
+    },
+    "docs/待办收益审计-2026-11-30.md": {
+      "count": 169,
+      "exempt": 169,
       "residual": 0
     },
     "docs/操作教程.md": {
@@ -212,8 +222,8 @@
       "residual": 0
     },
     "runtime/py/geometry/surface_impl/api.py": {
-      "count": 21,
-      "exempt": 21,
+      "count": 24,
+      "exempt": 24,
       "residual": 0
     },
     "runtime/py/geometry/surface_impl/build.py": {
@@ -251,14 +261,19 @@
       "exempt": 4,
       "residual": 0
     },
+    "runtime/py/render/qc_render_impl/help.py": {
+      "count": 1,
+      "exempt": 1,
+      "residual": 0
+    },
     "runtime/py/render/qc_render_impl/lock.py": {
       "count": 1,
       "exempt": 1,
       "residual": 0
     },
     "runtime/py/render/qc_render_impl/rig.py": {
-      "count": 1,
-      "exempt": 1,
+      "count": 2,
+      "exempt": 2,
       "residual": 0
     },
     "runtime/py/render/qc_render_impl/selftest.py": {
@@ -267,13 +282,13 @@
       "residual": 0
     },
     "runtime/py/render/qc_render_impl/views.py": {
-      "count": 12,
-      "exempt": 12,
+      "count": 16,
+      "exempt": 16,
       "residual": 0
     },
     "runtime/py/render/qc_render_impl/views_render.py": {
-      "count": 18,
-      "exempt": 18,
+      "count": 29,
+      "exempt": 29,
       "residual": 0
     },
     "skills/blender-assembly/SKILL.md": {
@@ -587,11 +602,6 @@
       "residual": 0
     },
     "tests/unit/js/worker-receipt.test.ts": {
-      "count": 1,
-      "exempt": 1,
-      "residual": 0
-    },
-    "tests/unit/python/test_surface_fit_contract.py": {
       "count": 1,
       "exempt": 1,
       "residual": 0

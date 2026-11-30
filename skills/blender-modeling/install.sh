@@ -3,11 +3,11 @@
 # v3.3.1: skills/ ships a router plus task pages (one directory each) - install all of them,
 # otherwise the router routes to pages that are not there.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/skills/blender-modeling/install.sh | bash
 # Installs into ~/.dsh/skills/<skill-name>/.
 set -euo pipefail
 
-REPO_RAW="https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main"
+REPO_RAW="https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main"
 ROOT="${HOME}/.dsh/skills"
 SKILLS="blender-modeling blender-workflow blender-mesh-craft blender-refimage blender-assembly blender-delivery blender-render-anim blender-parallel"
 

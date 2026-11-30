@@ -17,7 +17,8 @@ def qc_render_help():
                  "outdir": "默认 K.out_dir", "ref_path/ref_box/ref_search": "可选参考比对（qc.py compare）",
                  "lights": "{key,fill,rim} 或 false", "lights_mode": "add|only", "margin": "默认 1.12",
                  "engine": "keep|eevee|cycles", "tag": "文件名前缀", "targets": "限定参与取景的对象",
-                 "mode": "\"views\"（默认）| \"parts_color\"（逐部件配色）",
+                 "mode": "\"views\"（默认）| \"parts_color\"（逐部件配色）| "
+                         "\"inspection\"（中性灰底 + 单侧硬阴影 + 正/侧双机位；坑六的默认装置）",
                  "parts_color": "true = mode=\"parts_color\"", "parts_group_by": "object（默认）| collection",
                  "parts_flat": "false=Principled 纯色（默认，有明暗）| true=Emission 纯色（颜色最准）",
                  "parts_palette": "自定义调色板 [[R,G,B],...]（sRGB 0-255，默认 12 色）",
@@ -27,6 +28,19 @@ def qc_render_help():
                  "strict_views": "true = 有未知视角名就 ok:false（默认只跳过并报 unknown_views）",
                  # ---- v0.9.1 ----
                  "view_transform": "\"Standard\"（默认，QC 口径）| \"scene\"（沿用场景设置，旧行为）| 具体名（AgX/Filmic/…）",
+                 # ---- v3.3.1（C5）：inspection 装置（常量与 why 在 inspection.py，这里只做速查）
+                 "inspection": {
+                     "background": "18% 中性灰：linear 0.18 ≈ sRGB 118 ≈ #767676；"
+                                   "相机射线看 0.18、照明只给 0.05（整张世界都用 0.18 会洗软硬阴影）",
+                     "lights": "一盏 SUN，**世界坐标固定**（不跟相机转）：az=-135°, el=45°, "
+                               "energy=4.0 W/m², angle=0.5°（硬阴影）；场景灯临时屏蔽、出图后还原",
+                     "cameras": ["insp_front34（正面 3/4：az=-45, el=20, 85mm）",
+                                 "insp_side（侧面：az=0, el=10, 85mm）"],
+                     "outputs": "<outdir>/<tag>_<view>.png（沿用既有 naming）；jsonl 每行带 mode + purpose",
+                     "invalid": "views / parts_* / lights / lights_mode / film_transparent=true 在这一模式下"
+                                "一律 invalid_params（机位与灯是装置，不静默忽略）",
+                     "why": "坑六：白底 + 白模只剩轮廓线，翻边/缝隙/悬空在灰度上没有余量 → 形体不可判",
+                 },
                  "lock": "默认 true：渲染前自动取渲染锁（跨进程串行化）；false 关掉",
                  "lock_wait_s": "等锁上限秒数（默认 120）；等不到 → ok:false 且一张不渲",
                  "lock_dir": "锁基址目录（默认 K.workdir）→ 锁文件 <lock_dir>/locks/render.lock",

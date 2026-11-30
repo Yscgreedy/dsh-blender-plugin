@@ -21,6 +21,8 @@ _KERNEL = types.ModuleType("dsh_rt_kernel")
 _KERNEL.dsh_kit = types.SimpleNamespace(
     j=lambda o: json.dumps(o, ensure_ascii=False),
     register=lambda *args, **kwargs: None,
+    # blockout_impl/common.py 在导入期取 kit.api_name 做 API 名收口（kit.API_NAMES）
+    api_name=lambda k: "dsh_%s_api" % k,
 )
 sys.modules.setdefault("dsh_rt_kernel", _KERNEL)
 

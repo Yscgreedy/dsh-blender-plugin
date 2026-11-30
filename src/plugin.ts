@@ -4,14 +4,15 @@
  * 这里只做装配：配置 schema / 看护 / 15 个工具注册 / 测试接缝。
  * 具体实现按层拆在 contracts/ host/ tools/ plan/ utils/ ui/。
  */
-import { PLUGIN_VERSION } from './constants.js'
+import { HOLDER, PLUGIN_VERSION } from './constants.js'
 import { z, schemaResolve } from './contracts/tool.js'
 import { losslessSanitize } from './contracts/lossless.js'
 import { asRecord } from './contracts/dynamic.js'
 import { resolveHttpPort, setGatewayConsentMode } from './host/backend/index.js'
 import { registerSchemaDiagnostic } from './tools/schema-diagnostic.js'
 import { registerLifecycle } from './plugin-lifecycle.js'
-import { registerToolSurface, registerTuiSurface } from './plugin-surfaces.js'
+import { registerTools } from './tools/index.js'
+import { registerTuiHost } from './tui/index.js'
 import { errorLine, redactSecrets, toolError } from './tools/errors.js'
 import {
   BUNDLED_SKILL_DIR,
@@ -80,9 +81,11 @@ export function apply(ctx: HostContext, config: Config): void {
 
   // 注册顺序必须保持 v2.6.2：TUI → 看护/后端 effects → 15 个工具。
   // Cordis 逆序释放 effects，先注册 TUI/生命周期、后注册工具，卸载时才会先释放工具再杀后端。
-  registerTuiSurface(ctx, port, cfgIn)
+  // v2.6.1：dsh-TUI 宿主半边（契约 v2.3 增补）。各块按接缝是否存在启用；Web / headless 上什么都不做。
+  if (cfgIn.tui !== false) registerTuiHost(ctx, { port: port, holder: HOLDER })
   registerLifecycle(ctx, port, autoStart)
-  registerToolSurface(ctx, port)
+  // 工具面：6 个工具按 v2.6.2 原顺序注册（各工具的 ctx.effect 键不变）
+  registerTools(ctx, port)
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

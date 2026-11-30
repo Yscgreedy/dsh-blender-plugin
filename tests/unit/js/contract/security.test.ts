@@ -157,17 +157,16 @@ describe('archive and lease security boundaries', () => {
       /function leaseGate\(\s*payload\?: Record<string, unknown> \| null,\s*registry\?: WriteAuthoritySource \| null,?\s*\)/,
     )
     expect(serverSource).toContain("error: 'leased'")
-    expect(serverSource).toContain('const gate = leaseGate(payload)')
-    // 跳过判据只有一处解释器；路由问 shouldGateWrite，不再自己拼 isReadOnly
+    // 路由只调 writeGate 一个入口：既不再拼 isReadOnly，也不再拼 shouldGateWrite 三元式
+    expect(serverSource).toContain('export function writeGate(')
+    expect(serverSource).toContain("const gate = writeGate('/commands', payload)")
     expect(serverSource).toContain('export function shouldGateWrite(')
     expect(serverSource).toContain(
       "'/act': (payload) => payload.py === true && currentCaller() !== null",
     )
     expect(serverSource).toContain("'/worker': (payload) => payload.isolated === true")
-    expect(serverSource).toContain(
-      "const gate = shouldGateWrite('/loop', payload) ? leaseGate(payload) : null",
-    )
-    expect(serverSource).toContain('const gate = writeRequest ? leaseGate(payload) : null')
+    expect(serverSource).toContain("const gate = writeGate('/loop', payload)")
+    expect(serverSource).toContain("const gate = writeRequest ? writeGate('/plan', payload) : null")
     // 默认过门：未知路径 / 未知 op 落到写门
     expect(serverSource).toContain('return !isReadOnly(path, body.op)')
     expect(serverSource).toContain("'/plan': PLAN_READ_ONLY_OPS")

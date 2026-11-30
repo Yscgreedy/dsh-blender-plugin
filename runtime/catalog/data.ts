@@ -176,7 +176,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
       'mask',
       'help',
     ],
-    key: '没有参考图时先 qc_render_views 出图再看；**自定义灯组**用 lights={key,fill,rim}（或 lights=false 关掉），lights_mode="add"(默认，叠在场景灯上)/"only"(临时屏蔽其它灯，出图后还原) —— 背面全黑时先想到它',
+    key: '没有参考图时先 qc_render_views 出图再看；**自定义灯组**用 lights={key,fill,rim}（或 lights=false 关掉），lights_mode="add"(默认，叠在场景灯上)/"only"(临时屏蔽其它灯，出图后还原) —— 背面全黑时先想到它；**白模形体判读**用 mode="inspection"（中性灰底 + 单侧硬阴影 + 正/侧双机位：坑六"白对白看不见形体"的默认装置）',
   },
   {
     f: 'qc_render',
@@ -187,7 +187,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
     not: '只是"改一步看一眼"→ 用 blender_see（约 100 ms，别开渲染）',
     sk: 'blender_op(op="qc_render_views", args={views:[{name:"front", from:[7,-7,5], look_at:[0,0,0], lens:50}], res:[1280,720], samples:64, outdir:"D:/DSH/blender/out/qc"})',
     ops: ['views', 'catalog', 'help'],
-    key: '长渲染加 asJob=true 转作业层；ref_path 给了就逐张算 IoU；主体 <5% 画面会给 subject_too_small',
+    key: '长渲染加 asJob=true 转作业层；ref_path 给了就逐张算 IoU；主体 <5% 画面会给 subject_too_small；mode="inspection" 出中性灰底 + 单侧硬阴影 + 正/侧双机位（白模形体判读的默认装置；views/parts_*/lights 在该模式下报 invalid_params）',
   },
   {
     f: 'pipe',
@@ -396,7 +396,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
     write_scope: 'exclusive',
     prefix: 'surface_',
     when: '复杂曲面要参数化候选：loft/sweep/patch → tessellate → validate → export(GLB)',
-    not: '不是雕刻/有机建模；**M1 截面间 B-spline 插值、z 线性；M3 fit、M5 blend/offset 为纯 numpy 近似（quality=approximate；稳健 BRep 圆角/偏置需 OCCT）**；**参考图 IoU / 材质 / 打印检查仍需 qc_render_views / print_report**',
+    not: '不是雕刻/有机建模；**M1 截面间 B-spline 插值、z 线性；M3 fit / M5 blend+offset 是纯 numpy 近似（quality=approximate），没有 BRep 精确后端，精确版需 OCCT（未接入）**；**参考图 IoU / 材质 / 打印检查仍需 qc_render_views / print_report**',
     sk: 'op="surface_loft", args={sections:[{z_mm:0,points_mm:[[-100,-50],...]},{z_mm:200,...}], tessellation:{u:24}, name:"R1-A"} → op="surface_tessellate"（拿 object）→ op="surface_export", args={spec_or_object:"SURF_loft_xxx", out_dir:"D:/out", name:"R1-A"}',
 
     ops: [

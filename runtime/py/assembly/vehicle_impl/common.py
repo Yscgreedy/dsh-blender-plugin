@@ -56,6 +56,7 @@ if _KIT is None:
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
 _api = _KIT.api  # 共享内核
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def _num(v, name, lo, hi, dflt=None):
     if v is None:
         if dflt is None:

@@ -7,15 +7,8 @@ import { createSelectionStore } from '../selectionstore.js'
 import { CFG, describeConfig } from '../config.js'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../http/config.js'
 import { json, streamJson, readBody, hostJson, hostErrText } from '../http/response.js'
-import {
-  LEASE,
-  leaseView,
-  releaseStaleLease,
-  leaseAcquire,
-  leaseGate,
-  isReadOnly,
-} from '../http/lease.js'
-import { trimJob, clampIntParam } from '../http/jobs.js'
+import { LEASE, leaseView, releaseStaleLease, leaseAcquire } from '../http/lease.js'
+import { writeGate } from '../http/write-gate.js'
 import { SessionRegistry } from '../core/sessions/registry.js'
 import { JobQueue } from '../core/queue/manager.js'
 import { SpawnJobExecutor } from '../core/queue/spawn-executor.js'
@@ -24,7 +17,7 @@ import { gatewayInstances } from '../transport/addon-handshake.js'
 import { createRouter } from '../http/router.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
-import type { EngineSurface } from '../core/engine/index.js'
+import type { EngineSurface } from '../core/engine/types.js'
 import type { AddonClient } from '../transport/probes.js'
 import type { HttpRouteDeps } from '../http/routes/deps.js'
 import type { AddonGatewayOptions } from '../transport/addon-ws.js'
@@ -159,6 +152,12 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     // 每个 starting/ready 的 virtual-gui 占 1 个 GPU slot（Q-2）：render 在它活着时排队并
     // 得到 decision.reason='virtual_gui'，而不是挤上去把显存打爆。
     reservedGpu: () => sessionRegistry.virtualGuiCount(),
+    // 读面单源：队列 miss 时问磁盘台账（execution/jobs 的 ledger 恢复），
+    // 于是"重启后按 id 查状态"只有 /job 的队列面一条路径。
+    ledgerStatus: (id) => {
+      const snap = engine.job.status(id) as Record<string, unknown>
+      return snap && snap.status !== 'unknown' ? snap : null
+    },
   })
   jobQueueRef.current = jobQueue
   const E: HttpRouteDeps = {
@@ -177,17 +176,13 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     pushRtt,
     rttView,
     reqCounts,
-    bump,
     LEASE,
     leaseView,
     releaseStaleLease,
     leaseAcquire,
     // The write gate gets the registry explicitly; routes keep the single-arg
     // LeaseGateFn signature, so no route reads the registry behind the gate's back.
-    leaseGate: (p) => leaseGate(p, sessionRegistry),
-    isReadOnly,
-    trimJob,
-    clampIntParam,
+    writeGate: (path, p) => writeGate(path, p, sessionRegistry),
     describeConfig,
     engineProvenance,
     hostJson,

@@ -45,7 +45,7 @@ import {
   VISUALREPORT_PATH,
   KIT_HASH,
 } from '../../paths.js'
-import { slipFixPath } from '../output/index.js'
+import { slipFixPath } from '../output/parse.js'
 import { winToWsl, wslToWin } from '../../config.js'
 import { KERNEL_BOOTSTRAP } from './bootstrap.js'
 import type { AddonClient } from '../../transport/probes.js'
@@ -512,6 +512,7 @@ export function createKernelInternals(E: KernelDeps) {
     injectModule: (file: string, marker: string, versionExpr = '1', prelude = '') =>
       injectModule(d, file, marker, versionExpr, prelude),
     needFile,
+    ensure: createEnsures(d, renderFlagWin),
     ...createEnsures(d, renderFlagWin),
     sceneEpoch: () => sceneEpoch(d),
   }

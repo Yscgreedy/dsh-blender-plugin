@@ -6,7 +6,7 @@ import { describeMissingInput, validateFileOpt } from '../../../file_guard.js'
 import { inputPathBaseList, resolveExistingInput } from '../../input-paths.js'
 import { fileFingerprint } from '../../../foundation/scripts.js'
 import { errorMessage } from '../../../foundation/json.js'
-import { slipFixPath } from '../../../foundation/output/index.js'
+import { slipFixPath } from '../../../foundation/output/parse.js'
 import type { HeadlessDeps, HeadlessOpts, ScriptFileInfo } from '../types.js'
 
 export interface HeadlessPaths {

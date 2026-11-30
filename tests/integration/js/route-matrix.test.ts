@@ -20,14 +20,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createRouter } from '../../../runtime/http/router'
 import { createRoutes, CONTRACT_ROUTES } from '../../../runtime/http/routes/index'
 import { json, streamJson, readBody, hostJson, hostErrText } from '../../../runtime/http/response'
-import {
-  LEASE,
-  leaseView,
-  releaseStaleLease,
-  leaseAcquire,
-  leaseGate,
-  isReadOnly,
-} from '../../../runtime/http/lease'
+import { LEASE, leaseView, releaseStaleLease, leaseAcquire } from '../../../runtime/http/lease'
+import { writeGate } from '../../../runtime/http/write-gate'
 import { trimJob, clampIntParam } from '../../../runtime/http/jobs'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../../../runtime/http/config'
 import { describeConfig } from '../../../runtime/config'
@@ -286,10 +280,9 @@ beforeAll(async () => {
     leaseView,
     releaseStaleLease,
     leaseAcquire,
-    // Single-arg LeaseGateFn: this harness sends no caller headers, so it wires
-    // the legacy path explicitly (the registry is null).
-    leaseGate: (p: Record<string, unknown> | null | undefined) => leaseGate(p, null),
-    isReadOnly,
+    // WriteGateFn: this harness sends no caller headers, so it wires the legacy path
+    // explicitly (the registry is null).
+    writeGate: (path: string, p?: Record<string, unknown> | null) => writeGate(path, p, null),
     trimJob,
     clampIntParam,
     describeConfig,
@@ -563,11 +556,11 @@ const NORMAL: Array<[string, () => Promise<string>]> = [
   [
     '/job',
     async () => {
-      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 200)
-      expect(j.ok).toBe(true)
-      expect(j.op).toBe('list')
-      expect(Array.isArray(j.jobs)).toBe(true)
-      return '200 application/json · ok=true op=list jobs 数组'
+      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 410)
+      expect(j.ok).toBe(false)
+      expect(j.error).toBe('use_surface_queue')
+      expect(j.code).toBe('legacy_job_surface_retired')
+      return '410 application/json · 读面也退役（{surface:"queue"} 单源，miss 回退磁盘台账）'
     },
   ],
   [
@@ -854,9 +847,9 @@ const INVALID: Array<[string, () => Promise<string>]> = [
   [
     '/job',
     async () => {
-      expectJson(await call('/job', { method: 'POST', raw: 'not-json' }), 200)
+      expectJson(await call('/job', { method: 'POST', raw: 'not-json' }), 410)
       expectJson(await call('/job'), 404)
-      return 'malformed JSON→200 json；GET→404（非 500）'
+      return 'malformed JSON→410 json（合法拒绝，非 500）；GET→404'
     },
   ],
   [
@@ -1095,9 +1088,10 @@ const ERROR_CASES: Array<[string, () => Promise<string>]> = [
     '/job',
     async () => {
       faults.add('jobList')
-      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 200)
+      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 410)
       expect(j.ok).toBe(false)
-      return 'engine.job.list 抛错→200 application/json ok=false'
+      expect(j.code).toBe('legacy_job_surface_retired')
+      return 'legacy /job 不触达 engine.job → 410（下游故障不再可达）'
     },
   ],
   [
@@ -1187,7 +1181,8 @@ const LEASE_SPECS: Record<string, LeaseSpec> = {
   '/worker': { kind: 'gated', write: { op: 'exec', code: 'x = 1' }, read: { op: 'status' } },
   '/txn': { kind: 'gated', write: { op: 'snapshot' }, read: { op: 'list' } },
   '/preset': { kind: 'gated', write: { op: 'save' }, read: { op: 'list' } },
-  '/job': { kind: 'gated', write: { op: 'start' }, read: { op: 'list' } },
+  // 写面已收口：legacy start 不再走 lease，而是 410；读面 list 仍 200
+  '/job': { kind: 'exempt', method: 'POST', body: { op: 'start' }, expected: 410 },
   '/host/scene-items': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/jobs': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/jobs/log': { kind: 'exempt', method: 'GET', expected: 200 },

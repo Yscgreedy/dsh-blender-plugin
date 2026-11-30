@@ -596,81 +596,91 @@ def _reset():
 # ---------------------------------------------------------------- 7) checkpoint / revert （痛点8）
 # 「改一步看一眼」的成本全在"回滚只能手工另存 .blend"：现场为三个废案存了五个中间档。
 # worker 是常驻进程，天然有"当前场景"——这里给它一个文件级 checkpoint 栈：
-#   {"op":"checkpoint","spec":{"label":"s2"}}  → 存 <dir>/NN_s2.blend 并压栈
+#   {"op":"checkpoint","spec":{"label":"s2"}}  → 存 <dir>/NN_s2.blend 并记账
 #   {"op":"revert","spec":{"label":"s1"|"last"}} → 读回该档（同一进程内生效）
 #   {"op":"checkpoints"}                         → 列栈
 # 保存用 copy=True：worker 自己的 filepath 不被改写，revert 前后状态可预测。
+# 目录布局 / 清单（manifest.json）/ 查找 / 回收全部来自 core/snapshots.py ——
+# 与 blender_session(action="txn") 的 <out_dir>/snapshots **同一份存储层**，两边互见。
 
-_CHECKPOINTS = []
-
-
-def _ck_dir(spec):
-    d = str(spec.get("dir") or os.environ.get("DSH_WORKER_CHECKPOINT_DIR") or os.path.join(_frame_dir(), "dsh-checkpoints"))
-    os.makedirs(d, exist_ok=True)
-    return d
+_CHECKPOINTS = []   # 兼容缓存：最近一次读到的合并视图（真源永远在磁盘清单里）
 
 
-def _ck_index_path(d):
-    return os.path.join(d, "index.json")
+def _snapshots():
+    """唯一存储层（core/snapshots.py）——按文件路径加载。
+
+    KERNEL_BOOTSTRAP 用 exec 注入模块（没有 __package__），相对导入在 worker 里不可用；
+    txn.py 用同一条加载路径，两边拿到同一个 sys.modules["dsh_snapshots"]。
+    """
+    mod = sys.modules.get("dsh_snapshots")
+    if mod is not None:
+        return mod
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshots.py")
+    spec = importlib.util.spec_from_file_location("dsh_snapshots", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("回退点存储层缺失：%s" % path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["dsh_snapshots"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def _ck_load(d):
+def _worker_out_dir():
+    """txn 侧目录的根：K.out_dir（KERNEL_BOOTSTRAP 注入，GUI / headless / worker 同一个）。"""
+    K = sys.modules.get("dsh_rt_kernel")
+    return str(getattr(K, "out_dir", None) or "")
+
+
+def _checkpoint_store(spec=None):
+    """worker 侧视图：主目录 = 自己的 dsh-checkpoints（唯一写点）+ 只读兼容 txn 的 snapshots。"""
+    snap = _snapshots()
+    spec = dict(spec or {})
+    primary = snap.worker_dir(spec.get("dir"), frame_dir=_frame_dir())
+    return snap.Store(primary, legacy=[snap.txn_dir(_worker_out_dir() or None)], source="worker")
+
+
+def _ck_dir(spec=None):
+    return _checkpoint_store(spec).primary
+
+
+def _ck_load(d, store=None):
+    """把合并视图读进 _CHECKPOINTS（回执的 count 与 last 都按它算）。"""
     global _CHECKPOINTS
-    try:
-        with open(_ck_index_path(d), "r", encoding="utf-8") as f:
-            idx = json.load(f)
-        if isinstance(idx, list):
-            _CHECKPOINTS = idx
-    except Exception:
-        pass
+    store = store or _checkpoint_store({"dir": d})
+    _CHECKPOINTS = store.rows()
     return _CHECKPOINTS
-
-
-def _ck_save(d):
-    try:
-        with open(_ck_index_path(d), "w", encoding="utf-8") as f:
-            f.write(_j(_CHECKPOINTS))
-    except Exception:
-        pass
-
-
-def _ck_find(name):
-    want = str(name or "").strip()
-    if not want or want.lower() in ("last", "latest"):
-        return _CHECKPOINTS[-1] if _CHECKPOINTS else None
-    for rec in reversed(_CHECKPOINTS):
-        if str(rec.get("label") or "") == want or str(rec.get("path") or "") == want:
-            return rec
-    return None
 
 
 def _checkpoint(spec=None):
     import bpy
     import re
+    snap = _snapshots()
     spec = dict(spec or {})
     t0 = time.time()
-    d = _ck_dir(spec)
-    _ck_load(d)
+    store = _checkpoint_store(spec)
+    d = store.primary
     label = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(spec.get("label") or spec.get("name") or "")).strip("._")
-    seq = len(_CHECKPOINTS) + 1
-    name = "%02d_%s" % (seq, label or "ck")
-    path = os.path.join(d, name + ".blend")
-    try:
+    if not label:
+        label = "%02d_ck" % store.next_seq()
+    attempted = {"path": ""}
+
+    def _saver(path):
+        attempted["path"] = path
         bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False, copy=True)
+
+    try:
+        rec = store.write(label, _saver, objects=len(bpy.data.objects),
+                          origin=(bpy.data.filepath or None))
     except Exception as e:
         return {"ok": False, "error": "%s: %s" % (type(e).__name__, e), "dir": d,
-                "traceback": traceback.format_exc()[-1200:]}
-    rec = {"label": label or name, "path": path, "seq": seq,
-           "objects": len(bpy.data.objects), "created_at": int(time.time()),
-           # The working file at checkpoint time: revert must return to it, not to
-           # the checkpoint copy under AppData (field 反馈 5).
-           "file": bpy.data.filepath or None,
-           "bytes": os.path.getsize(path) if os.path.exists(path) else None}
-    _CHECKPOINTS.append(rec)
-    _ck_save(d)
+                "path": attempted["path"], "traceback": traceback.format_exc()[-1200:]}
+    _ck_load(d, store)
     return {"ok": True, "mode": "file-checkpoint", "dir": d, "checkpoint": rec,
             "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
-            "revert": 'op=revert label="%s"' % rec["label"]}
+            "revert": 'op=revert label="%s"' % rec["label"],
+            "store": "unified", "dirs": store.dirs(),
+            "manifest": os.path.join(d, snap.MANIFEST_NAME)}
 
 
 def _revert(spec=None):
@@ -682,24 +692,25 @@ def _revert(spec=None):
     一份 pre_revert 备份；原文件不可回写时如实报 file_changed=true + relocate。
     """
     import bpy
-    import shutil
+    snap = _snapshots()
     spec = dict(spec or {})
     t0 = time.time()
-    d = _ck_dir(spec)
-    _ck_load(d)
-    rec = _ck_find(spec.get("label") or spec.get("name") or spec.get("checkpoint"))
-    if not rec:
-        return {"ok": False, "error": "没有匹配的 checkpoint", "dir": d,
-                "known": [r.get("label") for r in _CHECKPOINTS]}
+    store = _checkpoint_store(spec)
+    d = store.primary
+    # 查找 + 落盘校验走统一存储层：找不到 / 文件没了都是结构化错误，不静默当"回过了"
+    rec, err = store.resolve_for_restore(spec.get("label") or spec.get("name") or spec.get("checkpoint"),
+                                         "没有匹配的 checkpoint", "checkpoint 文件已不在磁盘：%s",
+                                         extra={"dir": d})
+    if err:
+        # 旧回执用 known 列可用档位；统一层给的是 have —— 两个键都留着，不打断已有读者
+        err.setdefault("known", err.get("have"))
+        return err
     path = str(rec.get("path") or "")
-    if not os.path.exists(path):
-        return {"ok": False, "error": "checkpoint 文件已不在磁盘：%s" % path, "dir": d}
     before_file = bpy.data.filepath or None
-    try:
-        bpy.ops.wm.open_mainfile(filepath=path)
-    except Exception as e:
-        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e), "path": path,
-                "traceback": traceback.format_exc()[-1200:]}
+    opened = snap.open_snapshot(rec, lambda p: bpy.ops.wm.open_mainfile(filepath=p))
+    if opened.get("ok") is not True:
+        return {"ok": False, "error": opened.get("error"), "error_code": opened.get("error_code"),
+                "path": path, "traceback": traceback.format_exc()[-1200:]}
     _kernel_bootstrap()
     target = str(rec.get("file") or before_file or "") or None
     backup = None
@@ -707,18 +718,15 @@ def _revert(spec=None):
     if target and os.path.normcase(os.path.abspath(target)) != os.path.normcase(os.path.abspath(path)):
         try:
             if os.path.isfile(target):
-                seq = len(_CHECKPOINTS) + 1
-                backup = os.path.join(d, "%02d_pre_revert_%s" % (seq, os.path.basename(target)))
-                shutil.copy2(target, backup)
-                _CHECKPOINTS.append({"label": "pre_revert_%02d" % seq, "path": backup, "seq": seq,
-                                     "objects": None, "created_at": int(time.time()),
-                                     "file": target, "bytes": os.path.getsize(backup),
-                                     "kind": "pre_revert_backup"})
-                _ck_save(d)
+                seq = store.next_seq()
+                backup = store.copy_in(target, "pre_revert_%02d" % seq,
+                                       filename="%02d_pre_revert_%s" % (seq, os.path.basename(target)),
+                                       kind="pre_revert_backup", origin=target)["path"]
             bpy.ops.wm.save_as_mainfile(filepath=target, copy=False)
         except Exception as e:
             relocate_error = "%s: %s" % (type(e).__name__, e)
     file_after = bpy.data.filepath or None
+    _ck_load(d, store)
     return {"ok": True, "mode": "file-revert", "restored_from": rec, "path": path,
             "file_before": before_file, "file": file_after,
             "file_changed": bool(file_after != before_file),
@@ -726,7 +734,8 @@ def _revert(spec=None):
             "backup": backup, "relocate_error": relocate_error,
             "next_save_goes_to": file_after,
             "objects": len(bpy.data.objects),
-            "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000)}
+            "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
+            "store": "unified", "dirs": store.dirs()}
 
 
 def _relocate(spec=None):
@@ -755,13 +764,20 @@ def _relocate(spec=None):
 
 
 def _checkpoints(spec=None):
+    snap = _snapshots()
     spec = dict(spec or {})
-    d = _ck_dir(spec)
-    _ck_load(d)
-    out = [dict(r, exists=os.path.exists(str(r.get("path") or ""))) for r in _CHECKPOINTS]
-    return {"ok": True, "mode": "file-checkpoints", "dir": d, "count": len(out),
-            "stack": out, "last": out[-1] if out else None,
-            "revert": 'op=revert label="%s"' % (out[-1].get("label") if out else "")}
+    store = _checkpoint_store(spec)
+    d = store.primary
+    out = [dict(r, exists=bool(r.get("exists"))) for r in _ck_load(d, store)]
+    res = {"ok": True, "mode": "file-checkpoints", "dir": d, "count": len(out),
+           "stack": out, "last": out[-1] if out else None,
+           "revert": 'op=revert label="%s"' % (out[-1].get("label") if out else ""),
+           "store": "unified", "dirs": store.dirs(),
+           "manifest": os.path.join(d, snap.MANIFEST_NAME)}
+    if store.warnings:
+        res["warnings"] = list(store.warnings)
+    return res
+
 
 
 def _purge_modules(prefixes):

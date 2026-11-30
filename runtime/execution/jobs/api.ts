@@ -4,8 +4,8 @@ import { winToWsl } from '../../config.js'
 import type { JobsDeps, JobRecord } from './types.js'
 import type { LedgerApi } from '../ledger/index.js'
 import { jobSnapshot, tailFile } from './snapshot.js'
-import { startJob } from './start/index.js'
-import type { JobStartDeps } from './start/index.js'
+import { startJob } from './start/start.js'
+import type { JobStartDeps } from './start/start.js'
 
 export interface JobsCtx {
   E: JobsDeps

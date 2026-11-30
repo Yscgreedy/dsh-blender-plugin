@@ -1,9 +1,9 @@
-// engine 装配入口：类型定义 + createEngine 薄装配。
-// createEngine 只把各工厂接到同一个 deps 对象上；业务实现位于 core/*、execution/*、transport/*。
-// 对外 surface 覆盖工具 / 路由 / 指标 / 租约相关回执。
+// engine 的类型面：装配入口在 ./assemble.js 的 createEngine，这里只有形状。
+//
+// 单独成文件的原因：import EngineSurface 的模块（路由、HTTP host 视图、Gateway 装配）
+// 不该顺带把装配链（assemble → jobs → kernel → output）拖进类型闭包。
+// job / worker 视图用结构化签名声明（6 + 13 个方法），不用 ReturnType<typeof createXxxApi>。
 import type { AddonClient as AddonClientType } from '../../transport/probes.js'
-import type { createJobsApi } from '../../execution/jobs/index.js'
-import type { createWorkersApi } from '../../execution/workers/index.js'
 
 /** 通道侧指标：谁在写 / 忙不忙 / 队列多深（供 /status、/who 用） */
 export interface EngineMetrics {
@@ -26,35 +26,40 @@ export interface EngineMetrics {
   aiPausedAt: number | null
 }
 
-export type JobApi = ReturnType<typeof createJobsApi>
-export type WorkerApi = ReturnType<typeof createWorkersApi>
-
 /** 引擎 surface 上的作业视图（方法名与 server.mjs 兼容面一致）。 */
 export interface JobView {
-  start: JobApi['jobStart']
-  status: JobApi['jobStatus']
-  collect: JobApi['jobCollect']
-  kill: JobApi['jobKill']
-  list: JobApi['jobList']
-  wait: JobApi['jobWait']
+  start(opts?: Record<string, unknown>): Record<string, unknown>
+  status(id: unknown): Record<string, unknown>
+  collect(id: unknown, tail?: number): Record<string, unknown>
+  kill(id: unknown): Record<string, unknown>
+  list(): Array<Record<string, unknown>>
+  wait(id: unknown, timeoutMs?: number): Promise<Record<string, unknown>>
 }
 
 /** 引擎 surface 上的 worker 视图。 */
 export interface WorkerView {
-  start: WorkerApi['workerStart']
-  exec: WorkerApi['workerExec']
-  digest: WorkerApi['workerDigest']
-  see: WorkerApi['workerSee']
-  watch: WorkerApi['workerWatch']
-  reset: WorkerApi['workerReset']
+  start(opts?: Record<string, unknown>, nameArg?: unknown): Promise<Record<string, unknown>>
+  exec(
+    code: string,
+    timeoutMs?: number,
+    purgePrefixes?: unknown,
+    nameArg?: unknown,
+    fileArg?: unknown,
+    withDigest?: boolean,
+  ): Promise<Record<string, unknown>>
+  digest(nameArg?: unknown, fileArg?: unknown): Promise<Record<string, unknown>>
+  see(spec: unknown, nameArg?: unknown): Promise<Record<string, unknown>>
+  watch(spec: unknown, nameArg?: unknown): Promise<Record<string, unknown>>
+  reset(nameArg?: unknown): Promise<Record<string, unknown>>
   /** checkpoint / revert / checkpoints （痛点8）: file-level undo inside the hot worker. */
-  aux: WorkerApi['workerAux']
-  status: WorkerApi['workerStatus']
-  stop: WorkerApi['workerStop']
-  restart: WorkerApi['workerRestart']
-  list: WorkerApi['workerList']
-  snapshot: WorkerApi['workerSnapshot']
-  state: WorkerApi['workerState']
+  aux(op: string, spec: unknown, nameArg?: unknown): Promise<Record<string, unknown>>
+  status(nameArg?: unknown): Promise<Record<string, unknown>>
+  stop(nameArg?: unknown): Promise<Record<string, unknown>>
+  restart(nameArg?: unknown, opts?: Record<string, unknown>): Promise<Record<string, unknown>>
+  list(): Array<Record<string, unknown>>
+  /** worker 注册表记录的只读快照（入参是 workers 自己的 WorkerRecord，这里按结构化记录收）。 */
+  snapshot(record: Record<string, unknown>): Record<string, unknown>
+  state(name: unknown): Record<string, unknown>
 }
 
 export interface EngineOptions {
@@ -98,18 +103,4 @@ export interface EngineSurface {
   frame: (maxSize?: number) => Promise<unknown>
   view: (spec?: Record<string, unknown>) => Promise<unknown>
   hostSceneItems: (spec?: Record<string, unknown>) => Promise<unknown>
-}
-
-import { assembleEngine, createEngineContext } from './assemble.js'
-
-/**
- * 装配引擎。参数只有 opts.address（addon 地址覆盖）。
- * 这里不实现任何业务；只负责把各个工厂接到同一个 deps 对象上，
- * 保证闭包共享同一份 addon / metrics / ledger / jobs。
- */
-
-export function createEngine(opts: EngineOptions = {}): EngineSurface {
-  const ctx = createEngineContext(opts)
-  const { surface, trajectory } = assembleEngine(ctx)
-  return trajectory.withTrajectory(surface) as EngineSurface
 }

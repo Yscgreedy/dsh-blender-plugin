@@ -1,6 +1,32 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { EngineSurface } from '../../core/engine/types.js'
+import type { RouteKitPort } from './ports.js'
+
+/** 会话视图只读一面：list + findForCaller（SessionRecord 只用于 userGuiClaim）。 */
+interface HealthSessionPort {
+  list(): Array<Record<string, unknown>>
+  findForCaller(c: CallerIdentity): SessionRecord | null
+}
+
+/**
+ * /health、/status、/doctor、/launch 的可见面。
+ * 这四个 handler 共用一份 E（视图彼此复用 helper），所以按"需要什么就声明什么"收窄，
+ * 而不是拆成四个文件再造一个共享模块。
+ */
+type HealthRouteDeps = RouteKitPort & {
+  PORT: number
+  engine: Pick<EngineSurface, 'addon' | 'doctor' | 'metrics' | 'status' | 'worker'>
+  engineProvenance: (opts?: unknown) => unknown
+  describeConfig: (over?: { httpPort?: number | string }) => Record<string, unknown>
+  leaseView: () => unknown
+  reqCounts: Map<string, number>
+  rttView: () => Record<string, unknown>
+  addon?: unknown
+  gatewayOwner?: () => unknown
+  jobQueue?: unknown
+  sessionRegistry: HealthSessionPort
+}
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { HOST_DIR, PLUGIN_VERSION } from '../../foundation/evidence.js'
 import { HOST_MANIFEST_ENV, hostLayerSnapshot } from '../../foundation/layers.js'
@@ -13,7 +39,7 @@ import { gatewayInstances } from '../../transport/addon-ws.js'
 import { currentCaller } from '../caller.js'
 import { userGuiClaim } from '../../core/sessions/display-gate.js'
 import type { UserGuiClaim } from '../../core/sessions/display-gate.js'
-import type { CallerIdentity } from '../../core/sessions/types.js'
+import type { CallerIdentity, SessionRecord } from '../../core/sessions/types.js'
 
 /**
  * 4a：宿主层快照的 HTTP 边界取法。
@@ -68,7 +94,7 @@ function lostJobsOf(queue: unknown): Array<Record<string, unknown>> {
  * 混在一起时它已经顶到 function-budget 的 120 行硬限。字段顺序 = 契约顺序，别重排。
  */
 function statusPayload(
-  E: HttpRouteDeps,
+  E: HealthRouteDeps,
   prov: Record<string, unknown>,
   s: Record<string, unknown>,
   m: Record<string, unknown>,
@@ -190,7 +216,7 @@ function doctorOptions(url: URL | undefined): Record<string, unknown> {
 }
 
 /** local_evidence.sessions 的投影（未认领时长度 0；字段与 list 行一致）。 */
-function sessionBriefs(E: HttpRouteDeps): unknown[] {
+function sessionBriefs(E: HealthRouteDeps): unknown[] {
   try {
     return E.sessionRegistry.list().map((row) => ({
       id: row.id,
@@ -221,7 +247,7 @@ function attachView(engineAddon: unknown): Record<string, unknown> {
 }
 
 /** GET /status：常规状态 + 可选本地证据（工单 6）；evidenceOnly=1 是 list 的轻量取证据面。 */
-async function statusRoute(E: HttpRouteDeps, res: ServerResponse, url: URL): Promise<void> {
+async function statusRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): Promise<void> {
   const { PORT, engine, engineProvenance, json, stats } = E
   if (truthy(url.searchParams.get('evidenceOnly'))) {
     const attach = attachView(E.addon ?? engine.addon)
@@ -270,7 +296,7 @@ async function statusRoute(E: HttpRouteDeps, res: ServerResponse, url: URL): Pro
  * 命中一扇就绪的 user-gui 时，归属直接问 display-gate 导出的 userGuiClaim。
  * 只读：注册表坏了就按「没有窗口」算，/doctor 不许因此 500。
  */
-function callerUserGuiClaim(E: HttpRouteDeps, caller: CallerIdentity): UserGuiClaim | null {
+function callerUserGuiClaim(E: HealthRouteDeps, caller: CallerIdentity): UserGuiClaim | null {
   try {
     const session = E.sessionRegistry.findForCaller(caller)
     if (!session || session.kind !== 'user-gui' || session.status !== 'ready') return null
@@ -281,7 +307,7 @@ function callerUserGuiClaim(E: HttpRouteDeps, caller: CallerIdentity): UserGuiCl
 }
 
 /** GET /doctor：forced no-addon / fixture 回放 + 同源证据（6b/c）。 */
-async function doctorRoute(E: HttpRouteDeps, res: ServerResponse, url: URL): Promise<void> {
+async function doctorRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): Promise<void> {
   const { PORT, describeConfig, engine, json, stats } = E
   try {
     const opts = doctorOptions(url)
@@ -345,7 +371,7 @@ async function doctorRoute(E: HttpRouteDeps, res: ServerResponse, url: URL): Pro
 }
 
 // HTTP 路由 /health：健康/状态/医生 + 已移除面板 410
-export function createHealthRoutes(E: HttpRouteDeps) {
+export function createHealthRoutes(E: HealthRouteDeps) {
   const { engineProvenance, json, leaseView, reqCounts, rttView, stats } = E
   return {
     async health(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

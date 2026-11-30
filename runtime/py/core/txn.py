@@ -5,7 +5,10 @@ API 挂 K.dsh_txn_api。设计取舍（按外部反馈"没有事务/回滚"落�
 
   文件级  snapshot(label) / restore(label, into="auto", backup=True)
       snapshot 用 bpy.ops.wm.save_as_mainfile(copy=True) —— **不改当前 filepath**，
-      文件落在 <K.out_dir>/snapshots/<label>.blend，并把"取快照时的 filepath"记进记录。
+      文件落在 <K.out_dir>/snapshots/NN_<label>.blend，并把"取快照时的 filepath"记进记录。
+      目录布局 / 清单（manifest.json）/ list·resolve·prune **全部来自 core/snapshots.py**：
+      与 blender_run(action="worker", op="checkpoint") 的 <frame_dir>/dsh-checkpoints 共用同一份
+      存储层，两边 list 都看得见对方已有的旧快照（旧的 <label>.blend 与旧 index.json 也读得懂）。
       适用："整个场景推倒重来之前先留个点"；代价：MB 级写盘（大场景明显）。
 
       restore 的 filepath 语义（v4 修，外部反馈：老版本 restore 之后"一保存就写进快照目录"）：
@@ -59,7 +62,6 @@ import bpy
 import hashlib
 import json
 import os
-import shutil
 import time
 
 TXN_VERSION = 5  # v5：对象级 revert 的拓扑指纹（verts/edges/polys/loops/uv_layers/topology_hash）+ strict 生效
@@ -80,6 +82,30 @@ import sys as _sys_kit
 _KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
 if _KIT is None:
     raise RuntimeError("txn 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+
+
+def _snapshots():
+    """唯一存储层（core/snapshots.py）——**按文件路径**加载。
+
+    KERNEL_BOOTSTRAP 是用 exec 注入模块的（没有 __package__），相对导入在这里不可用；
+    worker.py 也是同样的加载方式，两边拿到同一个 sys.modules["dsh_snapshots"]。
+    """
+    import sys
+    mod = sys.modules.get("dsh_snapshots")
+    if mod is not None:
+        return mod
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshots.py")
+    spec = importlib.util.spec_from_file_location("dsh_snapshots", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("回退点存储层缺失：%s" % path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["dsh_snapshots"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_SNAP = _snapshots()
 
 
 def _txn_j(o):
@@ -121,19 +147,35 @@ def _txn_now():
 
 
 # ---------------------------------------------------------------- 文件级
+# 存储层不在这里：目录布局 / 清单格式（manifest.json）/ list·resolve·prune 全在
+# core/snapshots.py，与 blender_run(op=checkpoint) 的 worker 回退点共用**同一份**实现。
+# 本文件只保留 txn 特有的语义：into= 的 filepath 归宿、restore 前的自动备份、容量上限。
 
-def _txn_snap_dir():
-    return os.path.join(_txn_out_dir(), "snapshots")
+def _txn_snap_store():
+    """txn 侧视图：主目录 <out>/snapshots（唯一写点）+ **只读**兼容 worker 的 dsh-checkpoints。
+
+    worker 侧目录按两个锚点各算一次：K.out_dir（= 启动器注入的 frame dir，GUI/headless/worker 同一个）
+    与 worker.py 自己的默认值（--frame-dir / DSH_WORKER_FRAME_DIR / 临时目录）；Store 会去重，
+    所以正常情况下就是一个目录，锚点分叉时两个都看得见（只读）。
+    """
+    return _SNAP.Store(_SNAP.txn_dir(_txn_out_dir()),
+                       legacy=[_SNAP.worker_dir(frame_dir=_txn_out_dir()), _SNAP.worker_dir()],
+                       source="txn")
 
 
-def _txn_under(path, d):
-    """path 是否落在目录 d 里 —— restore 的回写目标不许是插件自己造的快照目录。"""
-    try:
-        p = os.path.normcase(os.path.abspath(str(path)))
-        dd = os.path.normcase(os.path.abspath(str(d)))
-        return p == dd or p.startswith(dd + os.sep)
-    except Exception:
-        return False
+def _txn_sync_snapshots(store, st=None):
+    """把合并视图镜像进 K.dsh_txn["snapshots"]（老会话/用户脚本读这个键，不能突然空掉）。"""
+    st = st if st is not None else _txn_store()
+    st["snapshots"] = dict(store.by_label())
+    return st["snapshots"]
+
+
+def _txn_under_any(path, dirs):
+    """path 是否落在任一快照目录里 —— restore 的回写目标不许是插件自己造的快照目录。"""
+    for d in (dirs if isinstance(dirs, (list, tuple, set)) else [dirs]):
+        if d and _SNAP.under(path, d):
+            return True
+    return False
 
 
 def _txn_same_path(a, b):
@@ -143,67 +185,54 @@ def _txn_same_path(a, b):
         return False
 
 
-def _txn_reg_snap(label, path, note, auto=False, ms=None):
-    """把一个已落盘的 .blend 登记进快照清单（list/prune/restore 都认它）。"""
-    st = _txn_store()
-    rec = {"label": label, "path": path,
-           "bytes": os.path.getsize(path) if os.path.isfile(path) else None,
-           "ms": ms, "objects": len(bpy.data.objects), "note": str(note), "t": _txn_now(),
-           "auto": bool(auto), "filepath": str(bpy.data.filepath or "")}
-    st["snapshots"][label] = rec
-    return rec
-
-
-def _txn_backup_now(label, note):
+def _txn_backup_now(store, label, note):
     """把**当前会话状态**存成一份快照（restore 之前的 undo 点）。"""
-    d = _txn_snap_dir()
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, label + ".blend")
-    t0 = time.perf_counter()
-    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
-    return _txn_reg_snap(label, path, note, auto=True, ms=int((time.perf_counter() - t0) * 1000))
+    return store.write(label, lambda path: bpy.ops.wm.save_as_mainfile(filepath=path, copy=True),
+                       note=note, objects=len(bpy.data.objects),
+                       origin=str(bpy.data.filepath or ""), auto=True, kind="pre_restore_backup")
 
 
-def _txn_backup_file(src, label, note):
+def _txn_backup_file(store, src, label, note):
     """把**磁盘上的原文件**另存一份（会话脏时它和内存态不是一回事，覆盖前必须留底）。"""
-    d = _txn_snap_dir()
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, label + ".blend")
-    shutil.copy2(src, path)
-    return _txn_reg_snap(label, path, note, auto=True, ms=0)
+    return store.copy_in(src, label, note=note, kind="pre_restore_disk_backup",
+                         origin=str(src), objects=len(bpy.data.objects))
 
 
 def t_snapshot(label=None, note=""):
-    st = _txn_store()
-    d = _txn_snap_dir()
-    os.makedirs(d, exist_ok=True)
+    store = _txn_snap_store()
     name = str(label) if label else time.strftime("snap_%Y%m%d_%H%M%S")
-    path = os.path.join(d, name + ".blend")
-    t0 = time.perf_counter()
-    try:
+    attempted = {"path": ""}
+
+    def _saver(path):
+        attempted["path"] = path
         bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+
+    try:
+        rec = store.write(name, _saver, note=note, objects=len(bpy.data.objects),
+                          origin=str(bpy.data.filepath or ""),
+                          # v4：记下"取快照时的 filepath" —— restore 按它把会话放回原文件
+                          meta={"unsaved": (not bpy.data.filepath)})
     except Exception as e:
-        return _txn_j({"ok": False, "error": "%s: %s" % (type(e).__name__, e), "path": path})
-    ms = int((time.perf_counter() - t0) * 1000)
-    rec = {"label": name, "path": path, "bytes": os.path.getsize(path) if os.path.isfile(path) else None,
-           "ms": ms, "objects": len(bpy.data.objects), "note": str(note), "t": _txn_now(),
-           # v4：记下"取快照时的 filepath" —— restore 按它把会话放回原文件（之后开过别的文件也认得出）
-           "filepath": str(bpy.data.filepath or ""), "unsaved": (not bpy.data.filepath)}
-    st["snapshots"][name] = rec
+        return _txn_j({"ok": False, "error": "%s: %s" % (type(e).__name__, e),
+                       "path": attempted["path"] or os.path.join(store.primary, name + ".blend")})
+    st = _txn_store()
     # 容量上限：快照落 AppData，单档 ~10 MB；不设上限时一个下午就几十档（反馈 8-3）。
     # 默认保留最近 20 档 / 1024 MB，可用 DSH_TXN_KEEP / DSH_TXN_MAX_MB 调整。
-    removed = _txn_autoprune()
-    return _txn_j({"ok": True, "snapshot": rec, "total": len(st["snapshots"]),
-                   "auto_pruned": removed,
-                   "keep": _txn_keep(),
-                   "max_mb": _txn_max_mb(),
-                   "snapshot_dir": d})
+    removed = _txn_autoprune(store)
+    _txn_sync_snapshots(store, st)
+    out = {"ok": True, "snapshot": rec, "total": len(st["snapshots"]),
+           "auto_pruned": removed, "keep": _txn_keep(), "max_mb": _txn_max_mb(),
+           "snapshot_dir": store.primary, "manifest": os.path.join(store.primary, _SNAP.MANIFEST_NAME),
+           "store": "unified", "dirs": store.dirs()}
+    if store.warnings:
+        out["warnings"] = list(store.warnings)
+    return _txn_j(out)
 
 
 _TXN_INTO = ("auto", "original", "snapshot")
 
 
-def _txn_restore_target(rec, before, snap_dir):
+def _txn_restore_target(rec, before, snap_dirs):
     """回写目标：优先快照的出处文件，其次会话当前文件；两者都在快照目录里 → 没有目标。
 
     顺序有讲究：先看快照记的出处。用户可能已经开了**别的**工程再 restore ——
@@ -211,7 +240,7 @@ def _txn_restore_target(rec, before, snap_dir):
     """
     for cand, src in ((str(rec.get("filepath") or ""), "snapshot_filepath"),
                       (str(before or ""), "session_filepath")):
-        if cand and not _txn_under(cand, snap_dir):
+        if cand and not _txn_under_any(cand, snap_dirs):
             return cand, src
     return "", ""
 
@@ -222,13 +251,13 @@ def t_restore(label, into="auto", backup=True):
     v4 修的是 filepath 语义：老版本 open_mainfile 之后会话挂在 snapshots/<label>.blend 上，
     用户一保存就写进快照目录（原文件明明还在）。见文件头"文件级"一节。
     """
+    store = _txn_snap_store()
     st = _txn_store()
-    rec = st["snapshots"].get(str(label))
-    if not rec:
-        return _txn_j({"ok": False, "error": "没有这个快照: %s" % label, "have": sorted(st["snapshots"])})
+    # 查找与"文件还在不在"的校验走统一存储层（错误语义两边一份，不静默降级）
+    rec, err = store.resolve_for_restore(label, "没有这个快照: %s", "快照文件不存在: %s")
+    if err:
+        return _txn_j(err)
     path = rec["path"]
-    if not os.path.isfile(path):
-        return _txn_j({"ok": False, "error": "快照文件不存在: %s" % path})
 
     into = str(into or "auto").strip().lower()
     if into not in _TXN_INTO:
@@ -237,8 +266,8 @@ def t_restore(label, into="auto", backup=True):
 
     before = str(bpy.data.filepath or "")
     dirty = bool(getattr(bpy.data, "is_dirty", False))
-    snap_dir = _txn_snap_dir()
-    target, target_src = ("", "") if into == "snapshot" else _txn_restore_target(rec, before, snap_dir)
+    snap_dirs = store.dirs()
+    target, target_src = ("", "") if into == "snapshot" else _txn_restore_target(rec, before, snap_dirs)
     if into == "original" and not target:
         return _txn_j({"ok": False,
                        "error": "没有可回写的原文件（快照记录与会话都没有非快照路径）；要看一眼用 into='snapshot'",
@@ -249,26 +278,25 @@ def t_restore(label, into="auto", backup=True):
     if backup:
         stamp = time.strftime("%Y%m%d_%H%M%S")
         try:
-            bk = _txn_backup_now("_pre_restore_%s_%s" % (str(label), stamp),
+            bk = _txn_backup_now(store, "_pre_restore_%s_%s" % (str(label), stamp),
                                  "restore '%s' 前自动备份（会话被替换前的状态）" % label)
         except Exception as e:
             bk_err = "%s: %s" % (type(e).__name__, e)
         # 会话脏 ⇒ 内存态 ≠ 磁盘原文件；要覆盖原文件的话，磁盘那份也得留底
         if target and dirty and os.path.isfile(target):
             try:
-                disk_bk = _txn_backup_file(target, "_pre_restore_file_%s_%s" % (str(label), stamp),
+                disk_bk = _txn_backup_file(store, target, "_pre_restore_file_%s_%s" % (str(label), stamp),
                                            "原文件磁盘副本（restore 覆盖前）")
             except Exception as e:
                 disk_err = "%s: %s" % (type(e).__name__, e)
 
-    # ② 载入快照
-    t0 = time.perf_counter()
-    try:
-        bpy.ops.wm.open_mainfile(filepath=path)
-    except Exception as e:
-        return _txn_j({"ok": False, "error": "%s: %s" % (type(e).__name__, e), "path": path,
+    # ② 载入快照（统一实现：失败一律结构化报错）
+    opened = _SNAP.open_snapshot(rec, lambda p: bpy.ops.wm.open_mainfile(filepath=p))
+    if opened.get("ok") is not True:
+        return _txn_j({"ok": False, "error": opened.get("error"),
+                       "error_code": opened.get("error_code"), "path": path,
                        "filepath_before": before, "backup": bk, "backup_error": bk_err})
-    loaded_ms = int((time.perf_counter() - t0) * 1000)
+    loaded_ms = opened.get("ms")
 
     # ③ 把会话放回原文件（into="snapshot" 时不做，只把"保存会落哪"讲清楚）
     wrote, write_err = False, None
@@ -296,12 +324,13 @@ def t_restore(label, into="auto", backup=True):
         if bk is not None:
             note.append("restore 前的状态已备份为快照 %s" % bk.get("label"))
 
+    _txn_sync_snapshots(store, st)
     out = {"ok": True, "restored": rec, "ms": loaded_ms, "objects": len(bpy.data.objects),
            "into": into, "wrote_to_original": wrote, "target": (target or None),
            "target_source": (target_src or None), "filepath_before": before,
            "filepath": after, "next_save_goes_to": after,
            "backup": bk, "backup_error": bk_err, "on_disk_backup": disk_bk, "on_disk_backup_error": disk_err,
-           "warning": " ".join(note)}
+           "store": "unified", "dirs": snap_dirs, "warning": " ".join(note)}
     if write_err:
         out["ok"] = False
         out["error"] = "快照已载入，但写回原文件失败：%s（会话仍在快照路径 %s）" % (write_err, after)
@@ -309,11 +338,17 @@ def t_restore(label, into="auto", backup=True):
 
 
 def t_list():
+    store = _txn_snap_store()
     st = _txn_store()
-    snaps = sorted(st["snapshots"].values(), key=lambda r: r.get("t", ""))
-    return _txn_j({"ok": True, "snapshots": snaps, "marks": sorted(st["marks"]),
-               "out_dir": _txn_out_dir(),
-               "snapshot_dir": os.path.join(_txn_out_dir(), "snapshots")})
+    rows = store.rows()
+    st["snapshots"] = latest = _SNAP.latest_by_label(rows)
+    out = {"ok": True, "snapshots": sorted(latest.values(), key=_SNAP.sort_key),
+           "marks": sorted(st["marks"]), "out_dir": _txn_out_dir(),
+           "snapshot_dir": store.primary, "store": "unified", "dirs": store.dirs(),
+           "count": len(latest), "labels": sorted(latest), "stack": rows}
+    if store.warnings:
+        out["warnings"] = list(store.warnings)
+    return _txn_j(out)
 
 
 def _txn_keep():
@@ -330,54 +365,27 @@ def _txn_max_mb():
         return 1024
 
 
-def _txn_autoprune(keep=None, max_mb=None):
-    """按档数与总容量回收最老的快照（只删快照目录里的文件）。"""
-    st = _txn_store()
-    keep = max(1, int(keep or _txn_keep()))
-    max_bytes = max(16, int(max_mb or _txn_max_mb())) * 1024 * 1024
-    removed = []
-
-    def drop(rec):
-        try:
-            path = str(rec.get("path") or "")
-            if path and os.path.isfile(path):
-                os.remove(path)
-            removed.append(rec.get("label"))
-            st["snapshots"].pop(rec.get("label"), None)
-        except Exception:
-            pass
-
-    snaps = sorted(st["snapshots"].values(), key=lambda r: str(r.get("t") or ""))
-    if len(snaps) > keep:
-        for rec in snaps[:len(snaps) - keep]:
-            drop(rec)
-    total = sum(int(r.get("bytes") or 0) for r in st["snapshots"].values())
-    for rec in sorted(st["snapshots"].values(), key=lambda r: str(r.get("t") or "")):
-        if total <= max_bytes:
-            break
-        total -= int(rec.get("bytes") or 0)
-        drop(rec)
-    return removed
+def _txn_autoprune(store=None, keep=None, max_mb=None):
+    """按档数与总容量回收最老的快照（**只**删主目录里的文件；兼容目录只读，一个字节都不动）。"""
+    store = store or _txn_snap_store()
+    res = store.prune(keep=max(1, int(keep or _txn_keep())), max_mb=max(16, int(max_mb or _txn_max_mb())))
+    return res["removed"]
 
 
 def t_prune(keep=5):
+    store = _txn_snap_store()
     st = _txn_store()
     keep = max(1, int(keep or 5))
-    snaps = sorted(st["snapshots"].values(), key=lambda r: r.get("t", ""))
-    removed = []
-    for rec in snaps[:-keep]:
-        try:
-            if os.path.isfile(rec["path"]):
-                os.remove(rec["path"])
-            removed.append(rec["label"])
-        except Exception as e:
-            pass
-        st["snapshots"].pop(rec["label"], None)
-    return _txn_j({"ok": True, "removed": removed, "kept": sorted(st["snapshots"]),
-                   "snapshot_dir": _txn_snap_dir(), "keep": keep,
-                   "max_mb": _txn_max_mb(), "auto_keep": _txn_keep()})
-
-
+    res = store.prune(keep=keep)
+    _txn_sync_snapshots(store, st)
+    out = {"ok": True, "removed": res["removed"], "kept": sorted(st["snapshots"]),
+           "snapshot_dir": store.primary, "keep": keep,
+           "max_mb": _txn_max_mb(), "auto_keep": _txn_keep(),
+           "store": "unified", "dirs": store.dirs(),
+           "deleted": res["deleted"], "skipped": res["skipped"]}
+    if store.warnings:
+        out["warnings"] = list(store.warnings)
+    return _txn_j(out)
 # ---------------------------------------------------------------- 对象级
 
 def _txn_topo_hash(me):
@@ -763,13 +771,17 @@ def t_edit_status():
 def t_help():
     return _txn_j({
         "version": TXN_VERSION,
-        "file_level": {"snapshot": "snapshot(label=None, note='') → 存 <out_dir>/snapshots/<label>.blend（copy=True，不动当前 filepath），并记下当时的 filepath",
+        "file_level": {"snapshot": "snapshot(label=None, note='') → 存 <out_dir>/snapshots/NN_<label>.blend（copy=True，不动当前 filepath），并记下当时的 filepath",
                        "restore": "restore(label, into='auto', backup=True) → 载入快照。"
                                   "into='auto'（默认）载入后回到快照的出处文件（恢复进原文件，保存不再写进快照目录）；"
                                   "into='snapshot' 非破坏，只看一眼、一个字节都不写原文件；"
                                   "into='original' 要求必须能回写，否则 ok:false。"
                                   "backup=True 先在 restore 前留 pre_restore 快照（会话脏且要覆盖原文件时另留磁盘副本）",
-                       "list": "list() → 快照 + mark 清单", "prune": "prune(keep=5) → 只留最近 N 个快照（自动备份也算普通快照，会被 prune 掉）"},
+                       "list": "list() → 快照 + mark 清单；**同一份存储层**也列出 blender_run(op=checkpoint) 的 dsh-checkpoints 旧档",
+                       "prune": "prune(keep=5) → 只留最近 N 个快照（自动备份也算普通快照，会被 prune 掉）；只删自己的 <out_dir>/snapshots，不碰 worker 目录"},
+        "store": {"layer": "core/snapshots.py（txn 与 worker.checkpoint 共用）",
+                  "layout": "每个目录一个 manifest.json（append-only）+ NN_label.blend；旧 <label>.blend 与旧 index.json 只读兼容",
+                  "label_rule": "同名 label 以最新一条为准（list 给全部历史），last/latest 取最后一条"},
         "object_level": {"mark": "mark(label, objects=None) → 记 transform/材质/可见性/修改器开关 + 拓扑指纹（verts/edges/polys/loops/uv_layers/topology_hash）",
                          "revert": "revert(label, strict=False) → 就地回写；拓扑指纹变过的对象跳过并在 blocked/blocked_reason 报告。strict=True 时有 blocked 就回 ok=false（ok 不再只表示命令执行成功）",
                          "marks": "marks() → 列出 mark", "drop": "drop(label) → 删掉 mark"},

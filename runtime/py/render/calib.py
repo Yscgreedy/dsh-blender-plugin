@@ -35,6 +35,7 @@ if _KIT is None:
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
 _api = _KIT.api  # 共享内核
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def _purge():
     for o in [x for x in bpy.data.objects if x.name.startswith(PFX)]:
         me = o.data
@@ -363,7 +364,7 @@ def calib_run(ids=None, keep=False, prefix_note=None, break_gates=None):
          每行回执带 unit_scale，跑完回报 unit_ok。
     break_gates=["mesh", ...] 故意把某些门弄成 error，用于验证 ① （回归测试用）。
     """
-    gate = _api("gate")
+    gate = _api(_api_name("gate"))
     if gate is None:
         return _j({"ok": False, "error": "需要 gate 模块（preload=\"calib,gate\" 或走 calib_run op）"})
     want, perr = _calib_pick(ids)

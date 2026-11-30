@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import {
   LEASE,
-  isReadOnly,
   leaseAcquire,
   leaseGate,
   leaseView,
   normalizeScope,
   releaseStaleLease,
 } from '../../../runtime/http/lease.js'
+import { isReadOnly } from '../../../runtime/http/write-skip.js'
 
 function resetLease() {
   LEASE.holder = null

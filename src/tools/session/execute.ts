@@ -3,7 +3,8 @@
  *
  * Gateway 进程本身由宿主管理；这个工具不暴露 launch / lease / kill 运维动作。
  */
-import { BACKEND_HINT, HOST_API } from '../../constants.js'
+import { BACKEND_HINT } from '../../constants.js'
+import { HOST_API } from '../../host-api-baseline.js'
 import { asRecord, text } from '../../contracts/dynamic.js'
 import { hostApiBaselineView } from '../../host-api-baseline.js'
 import { ensureBackend } from '../../host/backend/index.js'

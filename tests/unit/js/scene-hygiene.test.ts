@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KERNEL_BOOTSTRAP } from '../../../runtime/foundation/kernel/index.js'
+import { KERNEL_BOOTSTRAP } from '../../../runtime/foundation/kernel/bootstrap.js'
 import { sceneHygieneAudit } from '../../../runtime/foundation/evidence.js'
 
 // Feedback #3: 36 lights overflow the EEVEE shadow pool and the old behaviour

@@ -1,42 +1,11 @@
 // plan/EXT 前缀路由入口（拆分自 dispatch.ts）
+import type { EnsureName } from '../../contracts/routes.generated.js'
+
 export interface PlanCallDeps {
   SESSION_NAME: string
   addon: import('../../transport/probes.js').AddonClient
-  ensureAnim: () => Promise<unknown>
-  ensureAssembly: () => Promise<unknown>
-  ensureAudit: () => Promise<unknown>
-  ensureBlockout: () => Promise<unknown>
-  ensureCalib: () => Promise<unknown>
-  ensureClearance: () => Promise<unknown>
-  ensureContract: () => Promise<unknown>
-  ensureDeliver: () => Promise<unknown>
-  ensureEvalharness: () => Promise<unknown>
-  ensureFace: () => Promise<unknown>
-  ensureFix: () => Promise<unknown>
-  ensureGate: () => Promise<unknown>
-  ensureGenerator: () => Promise<unknown>
-  ensureGeo: () => Promise<unknown>
-  ensureHuman: () => Promise<unknown>
-  ensureImg: () => Promise<unknown>
-  ensureMaterial: () => Promise<unknown>
-  ensureAsset: () => Promise<unknown>
-  ensureMontage: () => Promise<unknown>
-  ensureMotion: () => Promise<unknown>
-  ensurePipeline: () => Promise<unknown>
-  ensurePlanner: () => Promise<unknown>
-  ensurePrint: () => Promise<unknown>
-  ensureQc: () => Promise<unknown>
-  ensureQcRender: () => Promise<unknown>
-  ensureSculpt: () => Promise<unknown>
-  ensureShape: () => Promise<unknown>
-  ensureShapesolve: () => Promise<unknown>
-  ensureSurface: () => Promise<unknown>
-  ensureSweep: () => Promise<unknown>
-  ensureToon: () => Promise<unknown>
-  ensureUv: () => Promise<unknown>
-  ensureVehicle: () => Promise<unknown>
-  ensureView: () => Promise<unknown>
-  ensureVisualReport: () => Promise<unknown>
+  /** One loader table keyed by the generated EnsureName: a new family touches createEnsures only. */
+  ensure: Record<EnsureName, () => Promise<unknown>>
   jobStart: (opts: Record<string, unknown>) => Record<string, unknown>
   readModuleSource: (name: string) => string
   preloadChunk: (name: string) => string

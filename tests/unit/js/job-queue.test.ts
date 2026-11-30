@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JobQueue, QueueError } from '../../../runtime/core/queue/manager.js'
 import { MemoryJobStore, JsonJobStore } from '../../../runtime/core/queue/store.js'
 import type { JobExecutor, JobHandle, JobRecord } from '../../../runtime/core/queue/types.js'
-import { JobSurface, callerFromHeaders } from '../../../runtime/core/queue/handler.js'
+import type { IncomingMessage } from 'node:http'
+import { JobSurface } from '../../../runtime/core/queue/handler.js'
+import { callerFromRequest } from '../../../runtime/http/caller.js'
 import { SpawnJobExecutor } from '../../../runtime/core/queue/spawn-executor.js'
 import { buildJobArgs } from '../../../runtime/core/queue/job-args.js'
 import { CFG } from '../../../runtime/config.js'
@@ -756,21 +758,31 @@ describe('3.1 internal queue surface', () => {
     expect(denied.stage).toBe('queue')
   })
 
-  it('reads caller identity from the DSH headers and rejects an unknown op', async () => {
-    const caller = callerFromHeaders({
-      'x-dsh-host-id': 'host-a',
-      'x-dsh-session-id': 'dsh-1',
-      'x-dsh-agent-id': 'agent-main',
-      'x-dsh-agent-role': 'main',
-    })
-    expect(caller).toEqual({
-      hostId: 'host-a',
-      dshSessionId: 'dsh-1',
-      agentId: 'agent-main',
-      role: 'main',
-    })
+  // 调用者收敛：队列面不再自带 caller 解析器。身份只来自 router 的那一个（runtime/http/caller.ts），
+  // 缺头时它返回 null —— 不再伪造 unknown-host/unknown-session/unknown-agent。
+  it('resolves caller identity fail-closed from the DSH headers', () => {
+    const req = (headers: Record<string, string>): IncomingMessage =>
+      ({ headers }) as unknown as IncomingMessage
+    expect(
+      callerFromRequest(
+        req({
+          'x-dsh-host-id': 'host-a',
+          'x-dsh-session-id': 'dsh-1',
+          'x-dsh-agent-id': 'agent-main',
+          'x-dsh-agent-role': 'main',
+        }),
+      ),
+    ).toEqual({ hostId: 'host-a', dshSessionId: 'dsh-1', agentId: 'agent-main', role: 'main' })
+    // 缺任何一个身份头就没有调用方：不完整身份不能冒充 owner。
+    expect(
+      callerFromRequest(req({ 'x-dsh-host-id': 'host-a', 'x-dsh-session-id': 'dsh-1' })),
+    ).toBeNull()
+    expect(callerFromRequest(req({}))).toBeNull()
+  })
+
+  it('rejects an unknown op', async () => {
     const { queue } = setup()
-    const result = await new JobSurface(queue).handle(caller, { op: 'nope' })
+    const result = await new JobSurface(queue).handle(main(), { op: 'nope' })
     expect(result.ok).toBe(false)
     expect(result.code).toBe('queue_unknown_op')
   })

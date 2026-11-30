@@ -10,14 +10,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "id": "EXC-SINGLE-LINE-REEXPORT-CATALOG-BARREL",
-      "kind": "single-line-reexport",
-      "path": "runtime/catalog/index.ts",
-      "reason": "Aggregation barrel for the catalog domain (data / tools / commands / logic). runtime/engine.ts and runtime/ internal callers need one stable import path per domain; the barrel holds no logic of its own, and the public facade registry (config/facades.json) records the four exports actually consumed through it.",
-      "owner": "s2-facade",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "id": "EXC-SINGLE-LINE-REEXPORT-RUNTIME-BRIDGE",
       "kind": "single-line-reexport",
       "path": "src/host/runtime-bridge.ts",
@@ -128,6 +120,14 @@
       "reason": "本地无头车道的领域 barrel：table.ts（op 名 → routing 行/模块/preload）与 driver.ts（作业脚本 + HEADLESS 回执）是本车道唯一的两段实现，spawn-executor 与单测都从这一条路径取，避免在执行器里散落两处 import。barrel 自身无逻辑（三条纯再导出），多语句是因为类型与值分属两个模块。",
       "owner": "runtime-execution",
       "reviewBy": "2027-06-30"
+    },
+    {
+      "id": "EXC-FILE-BUDGET-KIT",
+      "kind": "file-budget",
+      "path": "runtime/py/core/kit.py",
+      "reason": "Kernel façade: the single implementation of the JSON/API boilerplate, unit conversion, BVH/IoU metrics and receipt skeleton every domain used to copy (26 copies before). After the string-call consolidation it is 1027 lines; splitting it would need its own slice because the bootstrap injects exactly one K.dsh_kit object. Tracked as Wave 3 in docs/待办收益审计-2026-11-30.md.",
+      "owner": "runtime",
+      "reviewBy": "2027-03-31"
     }
   ]
 }

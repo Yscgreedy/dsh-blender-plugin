@@ -44,8 +44,18 @@ afterAll(async () => {
   await backend.stop()
 })
 
+// 调用者收敛：/job 队列面只接受带调用方身份的请求（fail-closed，缺头 400 caller_identity_required）；
+// 台账读面同属队列面，所以这里也带上真实的调用方头。
+const caller = {
+  'x-dsh-host-id': 'host-ledger',
+  'x-dsh-session-id': 'dsh-ledger',
+  'x-dsh-agent-id': 'agent-ledger',
+}
+
+// 只读 status 仍由 execution/jobs 回答（它持有 ledger 恢复）；写面已收口到队列
 const status = async (id: string) => {
-  const response = await backend.post('/job', { op: 'status', id })
+  // 读面单源：队列 miss → 磁盘台账（app.ts 注入 engine.job.status）
+  const response = await backend.post('/job', { surface: 'queue', op: 'status', id }, caller)
   expect(response.status).toBe(200)
   expect(response.json.ok).toBe(true)
   return response.json.job
@@ -79,7 +89,19 @@ describe('ledger recovery after restart', () => {
   })
 
   it('does not lie for an id the ledger never saw', async () => {
-    const job = await status('job-never-existed')
-    expect(job.status === 'unknown' || job.ok === false).toBe(true)
+    // 契约变化：未知 id 从 `ok:true + job.status=unknown` 收成 `ok:false + queue_unknown_job`，
+    // 与队列自己的 miss 语义一致（读面只有一条路径，不再两种"不存在"）。
+    const response = await backend.post(
+      '/job',
+      {
+        surface: 'queue',
+        op: 'status',
+        id: 'job-never-existed',
+      },
+      caller,
+    )
+    expect(response.status).toBe(200)
+    expect(response.json.ok).toBe(false)
+    expect(response.json.code).toBe('queue_unknown_job')
   })
 })

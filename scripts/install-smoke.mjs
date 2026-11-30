@@ -204,7 +204,8 @@ try {
   for (const required of [
     'lib/index.js',
     'lib/runtime/gateway.js',
-    'lib/runtime/catalog/index.js',
+    'lib/runtime/catalog/data.js',
+    'lib/runtime/catalog/commands.js',
     'extension/dsh_blender_bridge.zip',
     'tests/helpers/fake-ws-addon.mjs',
   ]) {

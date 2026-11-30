@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { LoopRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
-import { shouldGateWrite } from '../write-skip.js'
 // HTTP 路由 /loop：内环
-export function createLoopRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, readBody, stats } = E
+export function createLoopRoutes(E: LoopRouteDeps) {
+  const { engine, json, writeGate, readBody, stats } = E
   return {
     async loop(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       const raw = await readBody(req)
@@ -15,7 +14,7 @@ export function createLoopRoutes(E: HttpRouteDeps) {
         payload = {}
       }
       const op = String(payload.op || 'status')
-      const gate = shouldGateWrite('/loop', payload) ? leaseGate(payload) : null
+      const gate = writeGate('/loop', payload)
       if (gate) {
         json(res, 409, gate)
         return

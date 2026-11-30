@@ -3,8 +3,8 @@
 from .advmath import fit_loft_sections, offset_vertices
 from .common import *  # noqa: F401,F403
 from .objects import (_bbox_mm, _create_object, _faces_to_tris, _mm_mesh_from_source,
-                      surface_blend, surface_loft, surface_patch, surface_sweep,
-                      surface_tessellate)
+                      surface_blend as _surface_blend_impl, surface_loft, surface_patch,
+                      surface_sweep, surface_tessellate)
 from .validate import (_circle_pts, _cleanup_objects, _meshes_equal, _self_intersection,
                        surface_validate)
 
@@ -345,6 +345,50 @@ def surface_export(spec_or_object=None, out_dir=None, name=None, apply_modifiers
 
 
 
+# ────────────────────────────── B2：回执后端字段（fit/offset/blend 共用） ──────────────────────────────
+def _numpy_version():
+    """numpy 版本号；取不到（属性缺失/模块异常）给空串——回执宁可空，也不虚构版本号。"""
+    try:
+        return str(getattr(np, "__version__", "") or "")
+    except Exception:
+        return ""
+
+
+def _backend_fields():
+    """近似 op 的回执字段：backend/backend_version/fallback_reason。
+
+    backend 恒为 "numpy"：没有 BRep 后端时不会出现别的值；fallback_reason 空串表示
+    没发生回退，将来 occt→numpy 降级时由后端写清原因（字段先留好，调用方无需改）。
+    """
+    return {"backend": "numpy", "backend_version": _numpy_version(), "fallback_reason": ""}
+
+
+def _stamp_backend(raw):
+    """给成功回执补后端字段；同名字段不覆盖，其它字段与 quality 原样保留。
+
+    失败回执（ok=False）只有 error/hint/code，没有 quality/method——与 fit/offset 的
+    _err 口径一致，所以这里也不补 backend，避免两类回执的字段集合对不上。
+    """
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        return raw
+    for key, value in _backend_fields().items():
+        data.setdefault(key, value)
+    return _j(data)
+
+
+def surface_blend(*args, **kwargs):
+    """M5：两条边界环之间的 smoothstep 过渡面。
+
+    实现仍是 objects.surface_blend（同一算法、同一回执字段）；这里只多包一层，
+    给回执补 backend/backend_version/fallback_reason（B2）。
+    """
+    return _stamp_backend(_surface_blend_impl(*args, **kwargs))
+
+
 # ────────────────────────────── M3：切环拟合（纯 numpy 近似） ──────────────────────────────
 def surface_fit(points=None, axis="z", sections=8, ring=24, degree=2, continuity="G1",
                 closed=True, tessellation=None, tolerance_mm=None, name=None, collection=None,
@@ -383,6 +427,7 @@ def surface_fit(points=None, axis="z", sections=8, ring=24, degree=2, continuity
                 "verdict": verdict,
                 "note": "按 axis 切环 + 极角排序 + 等弧长重采样，再走 loft 的 B-spline 插值；"
                         "不是 BRep/点云求解器；残差是原始点到重采样环的距离"})
+    res.update(_backend_fields())
     if verdict != "pass":
         res["next"] = ("调 sections/ring、抽稀点云，或把 tolerance_mm 按项目公差写清；"
                        "残差大常见于点云噪声或切环跨过了特征")
@@ -430,6 +475,7 @@ def surface_offset(spec_or_object=None, distance_mm=None, max_tris=120000, name=
             "self_intersections": si.get("pairs"), "self_intersections_state": si.get("state"),
             "verdict": verdict,
             "note": "沿顶点法线的近似偏置（numpy），不是 BRep offset；尖角/凹处可能自交，看 verdict"}
+    body.update(_backend_fields())
     if verdict != "pass":
         body["next"] = "降低 |distance_mm|、提高源网格 tessellation，或改用内外两条 loft 建壁厚"
     return _j(_receipt(body, t0))
@@ -439,8 +485,9 @@ def surface_help():
     return _j({
         "module": "surface.py", "version": SURFACE_VERSION,
         "what": "曲面算法包：SurfaceSpec(M0) → loft/sweep/patch/tessellate 生成 bmesh 网格(M1) → "
-                "连续性/曲率/自交/厚度/质量体检(M2)；M3 fit（切环拟合）、M5 offset（法线偏置）/"
-                "blend（过渡面）为纯 numpy 近似。稳健 BRep 圆角/偏置仍需 OCCT。",
+                "连续性/曲率/自交/厚度/质量体检(M2)。当前唯一实现是纯 numpy 近似"
+                "（quality=approximate），没有 BRep 精确后端：M3 fit（切环拟合）、"
+                "M5 offset（法线偏置）/blend（过渡面）都是近似；精确版本需 OCCT（未接入）。",
         "ops": {
             "loft": {"sig": "sections=[{z_mm,points_mm:[[x,y],...]}], degree=3, continuity=G0|G1|G2, "
                            "closed=false, tessellation={u,v}|draft|normal|fine, name?, collection?",
@@ -474,18 +521,32 @@ def surface_help():
                         "constraints": {"min_thickness_mm": "厚度目标", "max_curvature_1_per_mm": "曲率上限",
                                         "g1_tol_deg": "G1 法线角容差", "g2_tol_ratio": "G2 曲率跳变容差",
                                         "closed_rail": "sweep 路径闭合", "up": "fixed 标架的 up 向量"}},
+        "receipt_fields": {
+            "backend": "实际生成该回执的后端；当前只有 numpy 一条实现路径——没有 BRep 后端时 "
+                       "backend 恒为 \"numpy\"（quality 也恒为 \"approximate\"），不会出现别的值",
+            "quality": "\"approximate\" = numpy 近似（现在唯一取值）；\"exact\" 只属于未来 OCCT "
+                       "精确路径，未接入前回执里不会出现",
+            "backend_version": "numpy.__version__（例 \"2.2.0\"）；取不到时给空串，回执不虚构版本号",
+            "fallback_reason": "空串 = 没发生回退；将来 occt→numpy 降级时在这里写清原因"
+                               "（如 \"occt worker 超时\"），现在恒为空串",
+        },
         "protocol": [
             "单位：所有长度 mm；内部按 scene.unit_settings.scale_length 折算；不要把 inch 直接塞进来",
             "可复现：同 spec（含 tessellation）⇒ spec_hash 相同、顶点一致；对象名不影响 spec_hash",
             "验证读 verdict 三态：fail=确认缺陷，degraded=有检查没跑成（超限/量不到），open 曲面厚度 n/a",
+            "回执后端：fit/offset/blend 都带 backend/backend_version/fallback_reason；没有 BRep 后端时 "
+            "backend 恒为 numpy，fallback_reason 为空串（=没发生回退）",
             "自交：三角数超 max_tris ⇒ degraded（不当作无自交）；厚度只对闭合壳有意义",
         ],
         "deps": {"required": "K.dsh_kit", "optional": "audit（可再交叉跑 audit_mesh，本模块不强制）"},
         "honest_limits": ["离散曲率/射线厚度都是近似",
                           "M3 fit = 切环拟合（截面独立），不是 BRep/点云求解器；残差要看 residual_mm",
                           "M5 offset = 顶点法线偏置、blend = smoothstep 过渡面；都可能自交/不保证相切",
-                          "稳健 BRep 圆角/偏置 / 真正 BRep 拟合仍需 OCCT（本包含纯 numpy）",
+                          "当前唯一实现是纯 numpy 近似（quality=approximate）：没有 BRep 精确后端，"
+                          "offset/blend/fit 的精确版本需 OCCT（未接入）",
                           "patch/sweep 的连续性只查有接缝的方向；单张面片无内部缝",
+                          "fit/offset/blend 的 backend 恒为 numpy、fallback_reason 恒为空串："
+                          "这只说明没发生回退，不代表已有精确后端",
                           "loft 的 z 沿 v 线性（不额外摆动）；截面参数按 z 归一化"],
     })
 

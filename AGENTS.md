@@ -43,7 +43,7 @@ Flow: DSH host → `src/` tools → backend HTTP → engine dispatch → Blender
 | Layer | Path |
 |---|---|
 | Host entry | `src/index.ts` — entry-only; re-exports the plugin API and frame cache |
-| Host modules | `src/plugin.ts`, `src/tools/*` (one file per tool), `src/plan/*`, `src/host/*`, `src/ui/*`, `src/contracts/*`, `src/tui/*`, `src/plugin-lifecycle.ts`, `src/plugin-surfaces.ts` |
+| Host modules | `src/plugin.ts` (assembly), `src/tools/*` (one file per tool), `src/plan/*`, `src/host/*`, `src/ui/*`, `src/contracts/*`, `src/tui/*`, `src/plugin-lifecycle.ts` |
 | Backend HTTP | `runtime/http/*` — routes, lease, host views |
 | Backend engine | `runtime/foundation/*` (json/errors/progress/scripts, output, kernel, evidence, layers — no edge back into core), `runtime/core/*` (dispatch, engine, engine-api, sessions, queue, plan), `runtime/execution/*` (headless, jobs, workers), `runtime/contracts/*` (generated routing table, route matcher, local-lane names), `runtime/transport/*` |
 | Backend language | `runtime/**/*.ts` compiled to `lib/runtime/**/*.js`; `lib/` is never committed |
@@ -65,7 +65,7 @@ Flow: DSH host → `src/` tools → backend HTTP → engine dispatch → Blender
 - **Verdicts are three-state** (`pass` / `fail` / `degraded`); `degraded` is not a pass; delivery gates
   use `gate_preflight` / `gate_checkpoint` / `gate_deliver` and `deliver_export(require_gate=true)`.
 - **Cross-domain Python calls use kernel ports.** A capability owned by another domain is registered with `K.dsh_ports.register_port` by its provider and called with `call_port`; do not take another domain's `K.dsh_*_api`. Cross-domain imports stay at zero (layout test).
-- **One write authority.** `sessionWriteGate(payload, registry)` is the only authorization entry; a host-attributed write with no registry fails closed. Which requests skip the gate is data in `runtime/http/write-skip.ts` (`shouldGateWrite`); routes ask it instead of spelling `isReadOnly`.
+- **One write authority.** A route calls exactly one function: `writeGate(path, payload)` from `runtime/http/write-gate.ts`. It composes the read-only op table and the skip rules — both in `runtime/http/write-skip.ts`, which owns `READ_ONLY_OPS`, `isReadOnly` and `shouldGateWrite` (single table, 7 routes) — with `sessionWriteGate(payload, registry)` (fail-closed: a host-attributed write with no registry is refused) and the lease. `runtime/http/lease.ts` holds only the lease and never imports the predicates, so the dependency is one-way (`write-gate` → `write-skip`; no import back). Routes never import the predicates and `HttpRouteDeps` no longer exposes `isReadOnly`.
 - **Migrate in slices** ([architecture](docs/architecture.md)): one module or boundary per change, no behavior change while moving code, old file deleted in the same change.
 - **No new rule files.** A lesson learned goes into this file or the architecture guide.
 
@@ -115,3 +115,5 @@ review failure.
 | Architecture and constraints | [docs/architecture.md](docs/architecture.md) |
 | Test layers and fixtures | [tests/README.md](tests/README.md) |
 | Version history and migrations | [CHANGELOG.md](CHANGELOG.md) · [MIGRATIONS.md](MIGRATIONS.md) |
+| Open work items and their benefit ranking (user vs developer) | [docs/待办收益审计-2026-11-30.md](docs/待办收益审计-2026-11-30.md) |
+| 3.3.x post-release follow-ups (hidden-desktop GL/parity, Linux preview, extension review, upgrade reports) | [docs/发布后跟进-3.x.md](docs/发布后跟进-3.x.md) |

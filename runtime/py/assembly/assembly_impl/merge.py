@@ -203,7 +203,7 @@ def _asm_merge_p2(st):
             return _err("dry_run=false 必须给 out_blend（合并结果要落盘）")
         snap = None
         if snapshot:
-            txn = _api("txn")
+            txn = _api(_api_name("txn"))
             if txn is None:
                 snap = {"ok": False, "skipped": True,
                         "note": "K.dsh_txn_api 未加载 ⇒ 没做文件级快照（合并失败只能靠不保存回退）"}

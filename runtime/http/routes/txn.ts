@@ -1,11 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { TxnRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
-import { shouldGateWrite } from '../write-skip.js'
 // HTTP 路由 /txn：事务
-export function createTxnRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, readBody, stats, streamJson } = E
+export function createTxnRoutes(E: TxnRouteDeps) {
+  const { engine, json, writeGate, readBody, stats, streamJson } = E
   return {
     async txn(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       // 事务：snapshot / restore / list / prune / mark / revert / marks / drop / help
@@ -17,7 +16,7 @@ export function createTxnRoutes(E: HttpRouteDeps) {
         payload = {}
       }
       const op = String(payload.op || 'list')
-      const gate = shouldGateWrite('/txn', payload) ? leaseGate(payload) : null
+      const gate = writeGate('/txn', payload)
       if (gate) {
         json(res, 409, gate)
         return
