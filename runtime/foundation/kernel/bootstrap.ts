@@ -1,5 +1,12 @@
 // Blender 持久内核启动脚本
-import { AUDIT_PATH, GEO_SRC, GEO_UNITS_SRC, KERNEL_BOOT_PATH, KIT_SRC, PATH_HELPERS } from '../../paths.js'
+import {
+  AUDIT_PATH,
+  GEO_SRC,
+  GEO_UNITS_SRC,
+  KERNEL_BOOT_PATH,
+  KIT_SRC,
+  PATH_HELPERS,
+} from '../../paths.js'
 
 export const KERNEL_BOOTSTRAP = [
   'import sys as _sys, types as _types',
