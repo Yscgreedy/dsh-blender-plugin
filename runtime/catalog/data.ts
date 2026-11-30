@@ -396,7 +396,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
     write_scope: 'exclusive',
     prefix: 'surface_',
     when: '复杂曲面要参数化候选：loft/sweep/patch → tessellate → validate → export(GLB)',
-    not: '不是雕刻/有机建模；**M1 截面间 B-spline 插值、z 线性；M3 fit、M5 blend/offset 为纯 numpy 近似（quality=approximate；稳健 BRep 圆角/偏置需 OCCT）**；**参考图 IoU / 材质 / 打印检查仍需 qc_render_views / print_report**',
+    not: '不是雕刻/有机建模；**M1 截面间 B-spline 插值、z 线性；M3 fit / M5 blend+offset 是纯 numpy 近似（quality=approximate），没有 BRep 精确后端，精确版需 OCCT（未接入）**；**参考图 IoU / 材质 / 打印检查仍需 qc_render_views / print_report**',
     sk: 'op="surface_loft", args={sections:[{z_mm:0,points_mm:[[-100,-50],...]},{z_mm:200,...}], tessellation:{u:24}, name:"R1-A"} → op="surface_tessellate"（拿 object）→ op="surface_export", args={spec_or_object:"SURF_loft_xxx", out_dir:"D:/out", name:"R1-A"}',
 
     ops: [

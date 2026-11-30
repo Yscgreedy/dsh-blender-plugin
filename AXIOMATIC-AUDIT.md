@@ -1,6 +1,6 @@
 # AXIOMATIC-AUDIT.md — 第二版公理化设计审计：解耦是否反噬
 
-> **状态**：本报告的 P0 反噬已落地两批（7 个提交：`8d076be` / `052d580` / `f6c74a2` / `45eb2bc` / `9fe1180` / `13d9924` + 薄路由 port，见 [CHANGELOG](CHANGELOG.md) 与 [ARCHITECTURE §7.12–7.13](ARCHITECTURE.md)）。**D1 值级最深 18 → 14（宿主 15 → 12）、D2 路由平均类型闭包 169 → 18.3（-89%）、D3 barrel 32 → 25、D4 注入宽度 40 → 6**。报告正文保留**修复前**的度量作为基线。
+> **状态**：本报告的 P0 反噬已落地**五批**（[CHANGELOG](CHANGELOG.md) 的 `2026-11-30 公理化审计修复第一～五批`；前两批 7 个提交：`8d076be` / `052d580` / `f6c74a2` / `45eb2bc` / `9fe1180` / `13d9924` + 薄路由 port，另见 [ARCHITECTURE §7.12–7.13](ARCHITECTURE.md)）。**D1 值级最深 18 → 14（宿主 15 → 12）；同一张图把 `import type` 也算成边（raw 口径）则是 18 → 21 跳——链上 6 跳是 type-only 边，撑深的那跳是 `runtime/gateway/lifecycle.ts` 第 4 行的 `import type { GatewayApp }`（从该文件起算为 20 跳）。D2 路由平均类型闭包 169 → 18.3（-89%）、D3 barrel 32 → 25、D4 注入宽度 40 → 6**。报告正文保留**修复前**的度量作为基线。
 >
 > **对象**：dsh-blender-plugin @ `67a2c95`（2026-11-30）。上一版审计见 [ARCHITECTURE.md](ARCHITECTURE.md)（基线 `5476cb3`，2026-11-28），本报告**不复述**它，只做三件事：复算它、反驳它、补它没问的那个问题。
 > **方法**：Nam P. Suh 公理化设计（Axiomatic Design）——FR–DP 映射、独立公理（耦合矩阵 + 三角化）、信息公理（I 最小）、之字形分解。
@@ -477,6 +477,8 @@ I 的代理量：隐含前置条件、未声明顺序、同一事实副本数、
 
 ### P0-A 收 barrel（D1 18→≤9，D3 10.5%→≤4%）
 
+> **现状（2026-11-30 实测）**：按 D3 的字面定义（"`index.ts` 且仅有 re-export/聚合"）**已达标**——纯转发 barrel 只剩 **2/305 = 0.66%**（`src/index.ts`、`runtime/execution/local-op/index.ts`），远低于 ≤5%；未达标的是另两项：`index.ts` 总数仍有 **25**，D1 值级最深 **14** 跳（阈值 ≤8）。原文的 32/10.5% 数的是全部 `index.ts`，与 D3 定义的人群不同。
+
 1. **删 3 个纯 re-export 入口**：`runtime/gateway.ts`、`runtime/engine.ts`、`src/host/runtime-bridge.ts` 的转发层（后者保留，因跨 `lib/` 边界），改成直接 import 目标。预期 D1 -2。
 2. **拆 chain barrel**：`execution/jobs/index.ts`、`jobs/start/index.ts`、`jobs/script/index.ts` 三个 barrel 合并为 `jobs/api.ts` 的显式导出清单；`foundation/kernel/index.ts` + `output/index.ts` 同理。预期 D1 -5。
 3. **禁止"route → 另一 route 的业务模块"**：`session/close.ts` 不 import `control.ts`/`health.ts`，把 `buildReloadReport`/`hostLayerAtEdge` 移到 `core/hot-reload.ts` 与 `foundation/layers.ts`（它们本来就该在那）。预期类型闭包 -20%。
@@ -492,6 +494,8 @@ I 的代理量：隐含前置条件、未声明顺序、同一事实副本数、
 
 ### P0-D 双引擎收口（净增 I 最大的一项）
 
+> **现状（2026-11-30 实测）**：**已落地**。`runtime/http/routes/job.ts` 只接受 `{surface:"queue"}`，其余（含 legacy `op:"start|kill|collect|status|wait"`）一律 410 `legacy_job_surface_retired`；队列 miss 由 `ledgerStatus` 回退磁盘台账；`callerFromHeaders` 已删，全仓只剩 `callerFromRequest`，`runtime/http` 对 `execution/jobs` 已无代码依赖（仅注释提及 `/host/jobs` 自省视图）。
+
 1. `routes/job.ts:78` 的 legacy `op:start|kill|collect|status|wait` 分支返回 `410 use_surface_queue`（保留一个版本周期）；
 2. `execution/jobs` 只服务进程内调用（`plan-call.ts` 的 `jobStart`），不再暴露到 HTTP；
 3. 删 `handler.ts:20-33` 的 `callerFromHeaders`，全仓只用 `callerFromRequest`。
@@ -499,6 +503,8 @@ I 的代理量：隐含前置条件、未声明顺序、同一事实副本数、
 验收：`/job` 只有一条路径能创建作业；`grep "from .*execution/jobs" runtime/http` = 0。
 
 ### P0-E 写门合并（6 模块 → 1 模块）
+
+> **现状（2026-11-30 实测）**：**部分落地**。只读 op 的判据已收进 `runtime/http/write-skip.ts`（`READ_ONLY_OPS` / `isReadOnly` / `shouldGateWrite`），表本体只有一份（`/plan` 的清单由 `runtime/catalog/data.ts` 的 `PLAN_READ_ONLY_OPS` 注入）；`runtime/http/lease.ts` 只余租约、不再持有只读表，也不反向 import 写门；10 条写路由统一走 `writeGate()`。剩下的是"6 模块链 → 1 模块"的收口，另片在改。
 
 `http/write-gate.ts`：一张 `READ_ONLY_OPS` 表 + 一个 `decideWrite(payload, registry)` 返回 `{allow}` 或 `{status, body}`；删 `routes/deps.ts` 的 `isReadOnly` 字段与 `lease.ts:159` 的第二份只读表。验收：`write-skip.test.ts` 6 条断言改为直接测 `decideWrite`。
 
@@ -521,8 +527,10 @@ I 的代理量：隐含前置条件、未声明顺序、同一事实副本数、
 
 ## 9 复现
 
+> 下面是**本分支（`0d0fed8`）实测**。§2 表里的 306 文件 / 1039 边 / 32 barrel / 18 跳是**修复前基线**（`67a2c95`），两栏口径不同，别混读；raw 与值级也不同：值级最深 14 跳，raw（把 `import type` 也当边）21 跳。文件数与 barrel 数稳定，边数随 import 增删浮动一两条。
+
 ```text
-node .audit/ad-audit/metrics.mjs      # 306 文件 / 1039 边 / 6 SCC / 18 与 30 跳 / 32 barrel
+node .audit/ad-audit/metrics.mjs      # 305 文件 / 1032 边（±1 浮动）/ 值级最深 14 跳（raw 含 import type 21 跳）/ 25 个 index.ts
 node .audit/ad-audit/metrics2.mjs     # 值级 vs 类型级：14 路由的深度与闭包（平均 17.2 / 169.1）
 node .audit/ad-audit/metrics3.mjs     # Python：181 / 266 / 0 SCC / 0 跨域 / 最深 6 跳
 git log -200 --pretty=format:'@@%h' --numstat | awk ...   # 平均 17.9 文件/提交

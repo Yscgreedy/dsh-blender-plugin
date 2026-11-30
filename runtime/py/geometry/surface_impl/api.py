@@ -439,8 +439,9 @@ def surface_help():
     return _j({
         "module": "surface.py", "version": SURFACE_VERSION,
         "what": "曲面算法包：SurfaceSpec(M0) → loft/sweep/patch/tessellate 生成 bmesh 网格(M1) → "
-                "连续性/曲率/自交/厚度/质量体检(M2)；M3 fit（切环拟合）、M5 offset（法线偏置）/"
-                "blend（过渡面）为纯 numpy 近似。稳健 BRep 圆角/偏置仍需 OCCT。",
+                "连续性/曲率/自交/厚度/质量体检(M2)。当前唯一实现是纯 numpy 近似"
+                "（quality=approximate），没有 BRep 精确后端：M3 fit（切环拟合）、"
+                "M5 offset（法线偏置）/blend（过渡面）都是近似；精确版本需 OCCT（未接入）。",
         "ops": {
             "loft": {"sig": "sections=[{z_mm,points_mm:[[x,y],...]}], degree=3, continuity=G0|G1|G2, "
                            "closed=false, tessellation={u,v}|draft|normal|fine, name?, collection?",
@@ -484,7 +485,8 @@ def surface_help():
         "honest_limits": ["离散曲率/射线厚度都是近似",
                           "M3 fit = 切环拟合（截面独立），不是 BRep/点云求解器；残差要看 residual_mm",
                           "M5 offset = 顶点法线偏置、blend = smoothstep 过渡面；都可能自交/不保证相切",
-                          "稳健 BRep 圆角/偏置 / 真正 BRep 拟合仍需 OCCT（本包含纯 numpy）",
+                          "当前唯一实现是纯 numpy 近似（quality=approximate）：没有 BRep 精确后端，"
+                          "offset/blend/fit 的精确版本需 OCCT（未接入）",
                           "patch/sweep 的连续性只查有接缝的方向；单张面片无内部缝",
                           "loft 的 z 沿 v 线性（不额外摆动）；截面参数按 z 归一化"],
     })

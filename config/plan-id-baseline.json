@@ -1,19 +1,19 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-11-30T00:10:12.234Z",
+  "generatedAt": "2026-11-30T03:20:13.211Z",
   "mode": "warn",
   "totals": {
-    "all": 1522,
-    "exempt": 1522,
+    "all": 1747,
+    "exempt": 1747,
     "residual": 0
   },
   "byPrefix": {},
   "byKind": {},
   "files": {
     "CHANGELOG.md": {
-      "count": 268,
-      "exempt": 268,
+      "count": 272,
+      "exempt": 272,
       "residual": 0
     },
     "MIGRATIONS.md": {
@@ -46,9 +46,14 @@
       "exempt": 25,
       "residual": 0
     },
+    "docs/archive/2026-11-28-P0-REFACTOR-PLAN.md": {
+      "count": 60,
+      "exempt": 60,
+      "residual": 0
+    },
     "docs/archive/README.md": {
-      "count": 2,
-      "exempt": 2,
+      "count": 4,
+      "exempt": 4,
       "residual": 0
     },
     "docs/archive/headless优先-路线决定.md": {
@@ -74,6 +79,11 @@
     "docs/宿主集成-接口契约-v2.3增补.md": {
       "count": 52,
       "exempt": 52,
+      "residual": 0
+    },
+    "docs/待办收益审计-2026-11-30.md": {
+      "count": 159,
+      "exempt": 159,
       "residual": 0
     },
     "docs/操作教程.md": {
