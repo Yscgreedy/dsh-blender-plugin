@@ -13,12 +13,13 @@ implementation package remains the single implementation.
 import importlib
 import os
 import sys
+from runtime.py.core.kernel_boot import kernel_or_none
 
 
 def _candidates():
     """Candidate plugin roots, most reliable first."""
     out = []
-    kernel = sys.modules.get("dsh_rt_kernel")
+    kernel = kernel_or_none()
     runtime_dir = getattr(kernel, "runtime_dir", None) if kernel is not None else None
     if runtime_dir:
         p = os.path.abspath(str(runtime_dir))

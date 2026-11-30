@@ -23,12 +23,12 @@ out_json（路径 + md5）+ ms。**缺模块就 skipped + degraded，不假装�
 import json
 import math
 import os
-import sys
 import tempfile
 import time
 
 import bpy
 import numpy as np
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 EVALHARNESS_VERSION = 1
 PFX = "__eval_"
@@ -44,17 +44,13 @@ MODULE_ATTR = {"assembly": "dsh_assembly_api", "audit": "dsh_audit_api", "calib"
                "clearance": "dsh_clearance_api", "mesh_fix": "dsh_fix_api",
                "printcheck": "dsh_print_api", "txn": "dsh_txn_api", "shapesolve": "dsh_shapesolve_api"}
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("evalharness.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("evalharness")
 
 _j = _KIT.j
 
 
 # ────────────────────────────── 基础 helper ──────────────────────────────
-def _kernel():
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _api(name):

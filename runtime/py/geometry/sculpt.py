@@ -39,6 +39,7 @@ import time
 import bpy
 import bmesh
 from mathutils import Vector
+from dsh_kernel_boot import ensure_kernel, kernel_or_none
 
 SCULPT_VERSION = 1
 
@@ -49,8 +50,7 @@ FALLOFFS = ("smooth", "linear", "sphere", "constant", "sharp")
 FILTERS = ("SMOOTH", "INFLATE", "RELAX", "RELAX_FACE_SETS", "SHARPEN", "ENHANCE_DETAILS", "ERASE_DISPLACEMENT")
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
+_KIT = getattr(kernel_or_none(), "dsh_kit", None)
 
 
 def _fallback_kit():
@@ -61,10 +61,7 @@ def _fallback_kit():
     """
     import json as _json
     import types as _types
-    kmod = _sys_kit.modules.get("dsh_rt_kernel")
-    if kmod is None:
-        kmod = _types.ModuleType("dsh_rt_kernel")
-        _sys_kit.modules["dsh_rt_kernel"] = kmod
+    kmod = ensure_kernel()
     if getattr(kmod, "dsh_kit", None) is None:
         kmod.dsh_kit = _types.SimpleNamespace(
             j=lambda _o: _json.dumps(_o, ensure_ascii=False), fallback=True)
@@ -98,9 +95,7 @@ def _vec3(v, name):
     return [_num(v[0], name + "[0]"), _num(v[1], name + "[1]"), _num(v[2], name + "[2]")]
 
 
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _objs(objects=None, scope="ACTIVE"):
@@ -838,8 +833,7 @@ def sculpt_dispatch(op, args_json):
 
 
 _DshApi = getattr(_KIT, "Api", None)  # 最小 kit 兜底时没有 Api：只有真内核才注册
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+_K = kernel_or_none()
 if _K is not None and _DshApi is not None:
     _K.dsh_sculpt_api = _DshApi({"version": SCULPT_VERSION, "dispatch": sculpt_dispatch,
                                  "scan": sculpt_scan, "setup": sculpt_setup, "apply": sculpt_apply,

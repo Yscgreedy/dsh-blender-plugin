@@ -22,10 +22,8 @@ import bpy
 UV_VERSION = 1
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("uv_tools 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("uv_tools")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -405,8 +403,8 @@ def uv_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_uv_api = _DshApi({"version": UV_VERSION, "dispatch": uv_dispatch, "stats": uv_stats,
                              "smart_project": uv_smart_project, "unwrap": uv_unwrap,

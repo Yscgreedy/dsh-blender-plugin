@@ -67,8 +67,9 @@ def qc_render_dispatch(op, args=None):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+from dsh_kernel_boot import kernel_or_none
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_qc_render_api = _DshApi({
                             "version": QC_RENDER_VERSION, "dispatch": qc_render_dispatch,

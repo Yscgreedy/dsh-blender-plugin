@@ -16,16 +16,12 @@ from collections import defaultdict
 PERF_VERSION = 1
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("perf 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("perf")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _sc():
@@ -320,8 +316,8 @@ def dsh_perf_help():
     })
 
 
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 def dsh_perf_selftest():
     # 渲染性能自检。v1.0.1 起本模块尾部按 kit 统一约定注册 K.dsh_perf_api；
     # 这里既验模块级函数，也验 API 真的挂上了（api_registered_by_module 已是硬判据）。
@@ -434,7 +430,7 @@ def _dsh_perf_apply_eevee(args=None):
 # 起因：这里原本只有一段「把**已存在**的 K.dsh_perf_api 包成 Api」的 shim，
 # 但全文件没有任何地方真正创建过它；而引擎按 `K.dsh_perf_api[op](…)` 调用
 # ⇒ blender_run / blender_op 的**每一个 op** 都报
-#     AttributeError: module 'dsh_rt_kernel' has no attribute 'dsh_perf_api'
+#     AttributeError: 内核模块没有 attribute 'dsh_perf_api'
 # （内核里只剩引擎写的 dsh_perf_api_fp 内容指纹，看着像"注册过"，实际没有。）
 # 改为按 kit.py 的统一约定注册（与 qc / clearance / pipeline 同形）。
 if _K is not None:

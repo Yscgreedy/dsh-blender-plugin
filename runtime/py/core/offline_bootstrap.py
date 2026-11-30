@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """离线逃生口—— 后端挂了也能用插件能力（官方化，替代手搓 15 行）。
 
-现场：后端一挂，headless/job/do 全废；用户只能在 blender.exe -b 里手搓 dsh_rt_kernel 模块、
+现场：后端一挂，headless/job/do 全废；用户只能在 blender.exe -b 里手搓内核模块（sys.modules 里那个）、
 再 import runtime/py/assembly/vehicle.py + runtime/py/core/audit.py 才恢复能力。这个文件就是那 15 行的官方版。
 
 两种用法（都不需要后端、不需要 KERNEL_BOOTSTRAP）：
@@ -22,7 +22,25 @@
 import json
 import os
 import sys
-import types
+# dsh_kernel_boot 是 kit 在注入期登记的 sys.modules 别名（运行时模块被 exec 进独立命名空间，
+# 没有包上下文可 import）；静态分析看不到它，只对这一行关掉导入解析。
+try:  # 内核已注入（正常路径）
+    from dsh_kernel_boot import ensure_kernel  # pyright: ignore[reportMissingImports]
+except ImportError:  # 内核还没装：本模块是"从零装内核"的逃生口，先按路径跑 kit（它尾部登记 kernel_boot）
+    import importlib.util as _ilu
+    import os as _os
+    import sys as _sys
+
+    _kit_py = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "kit.py")
+    _spec = _ilu.spec_from_file_location("_dsh_kit_boot", _kit_py) if _os.path.exists(_kit_py) else None
+    if _spec is not None and _spec.loader is not None:
+        _kit_mod = _ilu.module_from_spec(_spec)
+        _sys.modules["_dsh_kit_boot"] = _kit_mod
+        try:
+            _spec.loader.exec_module(_kit_mod)
+        except Exception:
+            _sys.modules.pop("_dsh_kit_boot", None)
+    from dsh_kernel_boot import ensure_kernel  # pyright: ignore[reportMissingImports]
 
 # 领域包布局（与 runtime/py/<domain>/ 一致）
 _DOMAINS = ("core", "geometry", "assembly", "render", "export")
@@ -151,10 +169,7 @@ def boot(modules=(), runtime_dir=None):
     runtime_dir 可传 runtime 根、py/core，或旧布局的 runtime 目录。
     """
     rt = runtime_dir or RT
-    K = sys.modules.get("dsh_rt_kernel")
-    if K is None:
-        K = types.ModuleType("dsh_rt_kernel")
-        sys.modules["dsh_rt_kernel"] = K
+    K = ensure_kernel()
     _install_kernel_getattr(K)
     # kit.find_runtime_file 依赖 K.runtime_dir；old bootstrap 没设过。
     setattr(K, "runtime_dir", _runtime_root(rt))

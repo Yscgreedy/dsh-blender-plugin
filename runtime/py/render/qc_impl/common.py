@@ -31,16 +31,12 @@ QC_VERSION = 5
 PNG_MAGIC = bytes([137, 80, 78, 71, 13, 10, 26, 10])
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("qc 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("qc")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _out_dir():

@@ -13,7 +13,7 @@ def _features_path():
     missing __file__ is treated as an injection contract violation, not masked.
     """
     try:
-        p = _KIT.find_runtime_file(FEATURES_JSON_NAME)
+        p = kit().find_runtime_file(FEATURES_JSON_NAME)
         if p:
             return p
     except Exception:

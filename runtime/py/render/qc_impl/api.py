@@ -5,6 +5,7 @@ from .pnggif import _gif_first_frame, gif_to_png
 from .load import qc_compare, qc_crop, qc_iou, qc_load, qc_mask, qc_profile, qc_profile_diff, qc_resize_mask
 from .align import _align_search, _bbox, _iou_pair, _rotate_mask, qc_align_iou, qc_align_rotate, qc_mask_auto, qc_metrics
 from .metrics import qc_compare_auto, qc_help, qc_mask_sweep, qc_robustness_check, qc_self_check
+from dsh_kernel_boot import kernel_or_none
 
 def m_aabb_err(obj_name, target_size):
     ob = bpy.data.objects.get(str(obj_name))
@@ -164,8 +165,8 @@ def qc_ops():
             "render_views": qc_render_views, "qc_render_views": qc_render_views, "render_help": qc_render_help}
 
 
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 def qc_selftest():
     # QC 自检：IoU/缩放/剖面都用**已知答案**的合成掩码验（收敛到 kit 后数字必须仍然对）
     import json

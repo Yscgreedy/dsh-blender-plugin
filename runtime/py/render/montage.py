@@ -52,16 +52,12 @@ FONT = {
 }
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("montage 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("montage")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _win(path):
@@ -245,8 +241,8 @@ def montage_help():
                "sweet_spot": "12–16 格 / tile 400–420 / 总宽 ≤1700 px（外部反馈实测）"})
 
 
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 def montage_selftest():
     # 拼图自检：两张 8x8 纯色 PNG -> 拼成 2 列 -> 检查产物落盘
 

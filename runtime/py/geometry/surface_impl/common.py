@@ -32,12 +32,12 @@ import hashlib
 import json
 import math
 import os as os
-import sys
 import time
 
 import bpy as bpy
 
 import numpy as np
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 SURFACE_VERSION = 2   # 2：M3 fit / M5 blend+offset 从"诚实拒绝"变为纯 numpy 近似（quality=approximate）
 KINDS = ("loft", "sweep", "patch")
@@ -49,17 +49,13 @@ MAX_VERTS = 262144
 DEFAULT_COLL = "COL_surface"
 PFX = "SURF_"
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("surface.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("surface")
 
 _j = _KIT.j
 
 
 # ────────────────────────────── 基础 helper ──────────────────────────────
-def _kernel():
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _num(v):

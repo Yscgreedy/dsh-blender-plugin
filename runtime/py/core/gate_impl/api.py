@@ -4,6 +4,7 @@ from .common import *  # noqa: F401,F403
 from .plan import gate_plan
 from .run import gate_run
 from .selftest import gate_help, gate_selftest
+from dsh_kernel_boot import kernel_or_none
 
 def gate_preflight():
     """开工前体检卡：场景/单位/可用模块/建议先跑的门（只读，不碰对象）。"""
@@ -163,8 +164,8 @@ def gate_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_gate_api = _DshApi({"version": GATE_VERSION, "dispatch": gate_dispatch, "plan": gate_plan,
                                "run": gate_run, "selftest": gate_selftest, "help": gate_help,

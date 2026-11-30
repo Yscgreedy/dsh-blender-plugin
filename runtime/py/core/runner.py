@@ -28,10 +28,8 @@ import bpy, json, math, random, time, traceback
 RUNNER_VERSION = 3
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("runner 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("runner")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -100,8 +98,7 @@ def anneal(v_start, v_end, frac, power=1.0):
 
 
 def _state():
-    import sys
-    K = sys.modules.get("dsh_rt_kernel")
+    K = kernel_or_none()
     if K is None:
         raise RuntimeError("内环 runner 需要持久内核 K（用 blender_py / engine.act 通道）")
     st = getattr(K, "dsh_loop", None)
@@ -305,7 +302,7 @@ def dsh_loop_start(spec=None, **kw):
         st["measure_code"] = compile(s["measure"], "<dsh_loop.measure>", "exec")
         ns = st["ns"]
         ns["bpy"] = bpy
-        ns["K"] = __import__("sys").modules.get("dsh_rt_kernel")
+        ns["K"] = kernel_or_none()
         ns["math"] = math
         ns["random"] = random
         ns["penalize"] = penalize
@@ -508,8 +505,8 @@ def dsh_loop_bench(iterations=5000):
 
 
 # execute_code 每次都是新命名空间 → API 挂到持久内核 K，后续调用用 K.dsh_loop_api[...]
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 def dsh_loop_selftest():
     """内环自检：真的起一次最小循环并**手动驱动 tick**（无头下 bpy.app.timers 不触发，所以直接调 st["timer"]）。
 
@@ -569,8 +566,8 @@ if _K is not None:
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。
 # 注意：dict 是静态类型，不能对已有实例做 __class__ 赋值（实测 TypeError），所以换成一个新实例。
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys_api
-_K_api = _sys_api.modules.get("dsh_rt_kernel")
+
+_K_api = kernel_or_none()
 if _K_api is not None and isinstance(getattr(_K_api, "dsh_runner_api", None), dict) \
         and not isinstance(getattr(_K_api, "dsh_runner_api", None), _DshApi):
     _K_api.dsh_runner_api = _DshApi(_K_api.dsh_runner_api)

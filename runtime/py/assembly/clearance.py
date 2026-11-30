@@ -9,14 +9,11 @@
 本模块只留领域逻辑 —— 这是内核化转换的第一个样板（252 行 → 约 130 行，回执键与判定逐字节不变）。
 """
 import json
-import sys
+from dsh_kernel_boot import require_kit
 
 CLEAR_VERSION = 2
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("clearance.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("clearance")
 
 _j = _KIT.j
 

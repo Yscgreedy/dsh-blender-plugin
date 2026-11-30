@@ -65,6 +65,7 @@ import bpy
 import numpy as np
 from mathutils import Euler as Euler, Matrix as Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 ASSEMBLY_VERSION = 1
 MANIFEST_SCHEMA = "dsh-assembly-manifest/1"
@@ -72,17 +73,13 @@ CLASSES = ("clash", "hidden_ok", "contact", "gap", "float", "contained", "unreso
 FIT_CLASSES = ("clearance", "location", "press", "snap")
 UNIT_MM_PER_UNIT = {"mm": 1000.0, "cm": 10.0, "m": 1.0}
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("assembly.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("assembly")
 
 _j = _KIT.j
 
 
 # ────────────────────────────── 基础 helper ──────────────────────────────
-def _kernel():
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 _api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）：调用点写 _api(_api_name("txn"))

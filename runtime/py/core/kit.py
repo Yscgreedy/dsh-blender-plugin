@@ -1025,3 +1025,34 @@ _K.dsh_kit = types.SimpleNamespace(
     # 反馈 4：回执自证（changed/faces_delta）走这两个纯函数
     state_probe=state_probe, state_delta=state_delta,
 )
+# ─────────────────────────── 共享内核取用入口（kernel_boot） ───────────────────────────
+# require_kit / kernel_or_none 的唯一实现在 core/kernel_boot.py；由 kit 装载的理由：运行时模块被
+# exec 进独立命名空间（没有包上下文），跨域 import 又被布局契约禁止 ⇒ 共享只能走 sys.modules，
+# 而 kit 是唯一"任何注入路径都先执行"的引导件。装载失败不让 kit 挂掉：缺了它只是各模块报
+# ImportError，kit 本身照常可用。
+def _boot_kernel_boot():
+    import importlib
+    import importlib.util
+
+    mod = sys.modules.get("dsh_kernel_boot")
+    if mod is None:
+        # prelude 内联 exec 时没有 __file__、K.runtime_dir 也可能没设：bootstrap 预置了绝对路径
+        path = getattr(_kernel(), "kernel_boot_path", None) or find_runtime_file("kernel_boot.py")
+        spec = importlib.util.spec_from_file_location("dsh_kernel_boot", path) if path else None
+        if spec is not None and spec.loader is not None:
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["dsh_kernel_boot"] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except Exception:
+                sys.modules.pop("dsh_kernel_boot", None)
+                mod = None
+    if mod is None:
+        try:
+            mod = importlib.import_module("runtime.py.core.kernel_boot")
+        except Exception:
+            return None
+    return mod.install(_K)
+
+
+_boot_kernel_boot()

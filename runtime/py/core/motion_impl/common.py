@@ -74,16 +74,12 @@ MAX_DIST_SAMPLES = 400           # 最小间距探针的单侧采样上限
 MAX_OVERLAP_REPORT = 8           # 每对干涉最多回报多少条三角对
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("motion 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("motion")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _store():

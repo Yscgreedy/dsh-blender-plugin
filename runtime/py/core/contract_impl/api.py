@@ -69,8 +69,8 @@ def c_ops():
             "interference_report": c_interference_report}
 
 
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+from dsh_kernel_boot import kernel_or_none
+_K = kernel_or_none()
 def c_selftest():
     # 契约层自检：复位 -> 登记一个真组件 -> 状态可读 -> 复位（登记簿能收能清）
     import json
@@ -148,8 +148,8 @@ class _LazyApi:
 
 
 _DshApi = _LazyApi()  # 共享内核（尾部注册行无需改）
-import sys as _sys_api
-_K_api = _sys_api.modules.get("dsh_rt_kernel")
+
+_K_api = kernel_or_none()
 if _K_api is not None and isinstance(getattr(_K_api, "dsh_contract_api", None), dict) \
         and not isinstance(getattr(_K_api, "dsh_contract_api", None), _DshApi):
     _K_api.dsh_contract_api = _DshApi(_K_api.dsh_contract_api)

@@ -1,5 +1,12 @@
 // Blender 持久内核启动脚本
-import { AUDIT_PATH, GEO_SRC, GEO_UNITS_SRC, KIT_SRC, PATH_HELPERS } from '../../paths.js'
+import {
+  AUDIT_PATH,
+  GEO_SRC,
+  GEO_UNITS_SRC,
+  KERNEL_BOOT_PATH,
+  KIT_SRC,
+  PATH_HELPERS,
+} from '../../paths.js'
 
 export const KERNEL_BOOTSTRAP = [
   'import sys as _sys, types as _types',
@@ -7,6 +14,9 @@ export const KERNEL_BOOTSTRAP = [
   'if K is None:',
   '    K = _types.ModuleType("dsh_rt_kernel")',
   '    _sys.modules["dsh_rt_kernel"] = K',
+  // kit 在 prelude 里是**内联 exec**（没有 __file__）：把 kernel_boot 的绝对路径预置到 K 上，
+  // 让 kit 尾部能装载共享入口；否则 GUI execute_code 路径里 `from dsh_kernel_boot import …` 会 ModuleNotFoundError。
+  'K.kernel_boot_path = ' + JSON.stringify(KERNEL_BOOT_PATH),
   // v1.0.1（2026-09-30 实测反馈）：PRELOAD_MODULES（runtime/py/<domain>/<name>.py）的 API 挂在
   // K.dsh_<name>_api 上，但**没 preload 的模块就是不存在** —— 裸的 AttributeError
   // 不会告诉 agent"要用 preload"，实测 4 个 agent 独立在这一步卡过一轮。

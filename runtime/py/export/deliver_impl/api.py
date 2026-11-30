@@ -3,9 +3,10 @@
 from .common import *  # noqa: F401,F403
 from .export import deliver_export
 from .verify import d_dispatch, deliver_help, deliver_verify
+from dsh_kernel_boot import kernel_or_none
 
-import sys as _sys
-_dv_K = _sys.modules.get("dsh_rt_kernel")
+
+_dv_K = kernel_or_none()
 def d_selftest():
     # 交付自检：临时立方体 -> 导出 OBJ -> 落盘校验 -> verify 对 md5
     import json
@@ -59,8 +60,8 @@ if _dv_K is not None:
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。
 # 注意：dict 是静态类型，不能对已有实例做 __class__ 赋值（实测 TypeError），所以换成一个新实例。
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys_api
-_K_api = _sys_api.modules.get("dsh_rt_kernel")
+
+_K_api = kernel_or_none()
 if _K_api is not None and isinstance(getattr(_K_api, "dsh_deliver_api", None), dict) \
         and not isinstance(getattr(_K_api, "dsh_deliver_api", None), _DshApi):
     _K_api.dsh_deliver_api = _DshApi(_K_api.dsh_deliver_api)

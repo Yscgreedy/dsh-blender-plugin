@@ -21,7 +21,6 @@ API 挂 K.dsh_render_guard；install() 幂等（重复调用不会重复注册 h
 """
 import json
 import os
-import sys
 import time
 
 import bpy
@@ -32,10 +31,8 @@ _STATE = {"state": "idle", "since": None, "scene": None, "frame": None, "pid": N
 _INSTALLED = False
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("render_guard 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("render_guard")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -228,7 +225,7 @@ def dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-_K = sys.modules.get("dsh_rt_kernel")
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_render_guard = _DshApi({"version": RG_VERSION, "dispatch": dispatch, "install": install,
                                    "state": state, "mark": mark_rendering, "clear": mark_idle,

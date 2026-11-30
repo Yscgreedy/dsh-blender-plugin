@@ -101,6 +101,7 @@ export function pyModuleExists(name: unknown): boolean {
 }
 /** 共享内核（kit）：JSON/API 样板·单位·几何·度量·回执骨架的唯一实现 */
 export const KIT_PATH = pyModuleFile('kit')
+export const KERNEL_BOOT_PATH = pyModuleFile('kernel_boot')
 /** 几何底座（geo）：**机制层** —— 布尔/开孔/开槽/镜像/阵列/拉伸/放样/倒角/自动平滑。
  *  只给动词、不给名词（不含任何形状默认值）；与 kit 同等由 KERNEL_BOOTSTRAP 保证在场。 */
 export const GEO_PATH = pyModuleFile('geo')

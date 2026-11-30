@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import traceback
+from dsh_kernel_boot import ensure_kernel, kernel_or_none
 
 WORKER_VERSION = 2
 _started = time.time()
@@ -49,11 +50,7 @@ def _arg(name, default=None):
 
 
 def _kernel_bootstrap():
-    import types
-    K = sys.modules.get("dsh_rt_kernel")
-    if K is None:
-        K = types.ModuleType("dsh_rt_kernel")
-        sys.modules["dsh_rt_kernel"] = K
+    K = ensure_kernel()
     import bpy, math, mathutils
     K.bpy = bpy
     K.math = math
@@ -628,7 +625,7 @@ def _snapshots():
 
 def _worker_out_dir():
     """txn 侧目录的根：K.out_dir（KERNEL_BOOTSTRAP 注入，GUI / headless / worker 同一个）。"""
-    K = sys.modules.get("dsh_rt_kernel")
+    K = kernel_or_none()
     return str(getattr(K, "out_dir", None) or "")
 
 
@@ -1512,7 +1509,7 @@ def _exec(code, timeout_ms=None, with_digest=False):
 
 def _status(gpu_info):
     import bpy
-    K = sys.modules.get("dsh_rt_kernel")
+    K = kernel_or_none()
     return {"ok": True, "version": WORKER_VERSION, "pid": os.getpid(),
             "uptime_s": int(time.time() - _started), "calls": _calls, "errors": _errors,
             "objects": len(bpy.data.objects), "file": bpy.data.filepath or None,

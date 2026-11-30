@@ -94,8 +94,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 FEATURES_JSON = os.path.join(_HERE, FEATURES_JSON_NAME)
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 
 def kit():
@@ -105,12 +104,11 @@ def kit():
     **最小 kit 给不出来**，所以这里不装兜底，改成惰性 —— import 期（打包 / 静态检查 /
     第三方 import）不再炸，缺内核只在真正调用时以可读文案出现。
     """
-    K = _sys_kit.modules.get("dsh_rt_kernel")
-    found = getattr(K, "dsh_kit", None) if K is not None else None
-    if found is None or not hasattr(found, "Api"):
+    found = require_kit("contract")
+    if not hasattr(found, "Api"):
         raise RuntimeError(
-            "contract 需要真实共享内核（KERNEL_BOOTSTRAP 注入的 dsh_kit）。"
-            "裸 python 路径请先注入 dsh_rt_kernel.dsh_kit 再调用；"
+            "contract 需要真实共享内核（KERNEL_BOOTSTRAP 注入的 dsh_kit，且带 Api）。"
+            "裸 python 路径请先 exec runtime/py/core/kit.py 再调用；"
             "会话内请走 blender_op(op=\"contract_status\")。")
     return found
 
@@ -118,9 +116,7 @@ def kit():
 def _j(obj):
     """JSON 序列化（惰性取内核的 j：import 期不要求 kit 在）。"""
     return kit().j(obj)
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _store():

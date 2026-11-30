@@ -20,15 +20,15 @@
   单发 plan op 不会自动解引用 —— 那是引擎路由层的事，留待后续（避免动脆弱的写路径）。
 """
 import json
-import sys
 import time
+from dsh_kernel_boot import require_kit, kernel_or_none
+
+# 内核模块本身（K.out_dir / K.dsh_* 存储）：模块级接缝，可能与 kit 不同时在场。
+_K = kernel_or_none()
 
 PIPE_VERSION = 1
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("pipeline.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("pipeline")
 _j = _KIT.j
 _api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 

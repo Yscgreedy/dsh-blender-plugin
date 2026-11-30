@@ -5,6 +5,7 @@ from .base import vehicle_base, vehicle_sections
 from .loft import vehicle_loft
 from .panels import vehicle_panels, vehicle_regions
 from .fit import vehicle_fit
+from dsh_kernel_boot import kernel_or_none
 
 def vehicle_selftest():
     """自检：比例门该过/该挂 + 建壳 + 轮与壳**零互穿**（解析轮眉的硬承诺）+ 尺寸吻合。
@@ -31,7 +32,7 @@ def _vehicle_selftest_body():
         ev["base"] = {k: r.get(k) for k in ("ok", "size_mm", "vertices", "polygons")}
         ev["wheels"] = len(r.get("wheels") or [])
         # 零互穿：车壳 vs 四个轮，用 audit_clearance（同一进程里若已注入该模块）
-        aud = __import__("sys").modules.get("dsh_rt_kernel")
+        aud = kernel_or_none()
         api = getattr(aud, "dsh_clearance_api", None) if aud is not None else None
         if api is not None and r.get("wheel_objects"):
             cl = api("check", {"pairs": [{"id": "wheel_vs_shell", "a": [r["wheel_objects"][0]],
@@ -111,8 +112,8 @@ def vehicle_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_vehicle_api = _DshApi({"version": VEHICLE_VERSION, "dispatch": vehicle_dispatch, "spec": vehicle_spec,
                                   "package": vehicle_package, "base": vehicle_base, "selftest": vehicle_selftest,

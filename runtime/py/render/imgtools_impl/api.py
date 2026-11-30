@@ -6,7 +6,7 @@ from .hough import _fit_scale, _parse_known_lengths, _spec_px
 from .digest import img_digest
 from .measure import img_measure, img_probe
 from .ref_ops import ref_crop_atlas, ref_help, ref_measure, ref_readability, ref_selftest
-
+from dsh_kernel_boot import kernel_or_none
 
 
 # ── img_calib：多视逐视标定 + 跨视共享尺寸一致性 ────────────────────────
@@ -319,8 +319,8 @@ def img_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_img_api = _DshApi({"version": IMG_VERSION, "dispatch": img_dispatch, "scan": img_scan,
                               "crop": img_crop, "annotate": img_annotate, "diff": img_diff,

@@ -23,10 +23,8 @@ from mathutils import Vector
 SWEEP_VERSION = 1
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("sweep 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("sweep")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -330,8 +328,8 @@ def sweep_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_sweep_api = _DshApi({"version": SWEEP_VERSION, "dispatch": sweep_dispatch,
                                 "analyze": sweep_analyze, "build": sweep_build,

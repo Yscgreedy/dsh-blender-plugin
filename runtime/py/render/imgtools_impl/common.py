@@ -31,17 +31,15 @@ import numpy as np
 IMG_VERSION = 2
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("imgtools 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import require_kit, kernel_or_none
+_KIT = require_kit("imgtools")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
 def _win(p):
     s = str(p)
     if s.startswith("/") and ":" not in s[:3]:
-        K = __import__("sys").modules.get("dsh_rt_kernel")
+        K = kernel_or_none()
         if K is not None and hasattr(K, "win_path"):
             try:
                 return K.win_path(s)

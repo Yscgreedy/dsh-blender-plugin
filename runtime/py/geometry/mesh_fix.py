@@ -25,10 +25,8 @@ ACTIONS = ("merge_doubles", "dissolve_degenerate", "delete_loose", "recalc_norma
 EPS_AREA = 1e-9
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("mesh_fix 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("mesh_fix")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -304,8 +302,8 @@ def fix_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_fix_api = _DshApi({"version": FIX_VERSION, "dispatch": fix_dispatch, "repair": fix_repair,
                               "decimate": fix_decimate, "selftest": fix_selftest, "help": fix_help})
