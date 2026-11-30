@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { PlanRouteDeps } from './ports.js'
 import { isWriteRequest } from '../write-gate.js'
 import { isRecord, errorMessage, errorField } from '../../foundation/json.js'
 import { currentInstanceId, runWithInstance } from '../../transport/instance-target.js'
@@ -51,7 +51,7 @@ export function withSessionSource(
   return { ok: true, op, result: out, source: attribution }
 }
 // HTTP 路由 /plan：契约层/规划器/catalog
-export function createPlanRoutes(E: HttpRouteDeps) {
+export function createPlanRoutes(E: PlanRouteDeps) {
   const { engine, json, writeGate, pushRtt, readBody, sessionRegistry, stats } = E
   return {
     async plan(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
@@ -87,7 +87,7 @@ export function createPlanRoutes(E: HttpRouteDeps) {
       const instanceId = String(payload.instance_id ?? payload.instanceId ?? '')
       try {
         const out2 = await runWithInstance(instanceId, () => engine.plan(op, payload.args || {}))
-        const annotated = withSessionSource(out2, sessionRegistry, currentCaller(), op)
+        const annotated = withSessionSource(out2, sessionRegistry ?? null, currentCaller(), op)
         stats.lastPlanMs = Date.now() - t0p
         pushRtt('plan', stats.lastPlanMs)
         json(res, 200, { ok: true, op: op, result: annotated })

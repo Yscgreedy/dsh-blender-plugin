@@ -1,5 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { WorkerView } from '../../core/engine/types.js'
+import type { ReadBodyFn, RouteKitPort, StreamJsonFn, WriteGateFn } from './ports.js'
+
+/** /worker 只碰热内核面（13 个方法），不引用 EngineSurface 全集。 */
+interface WorkerRouteDeps extends RouteKitPort {
+  engine: { worker: WorkerView }
+  readBody: ReadBodyFn
+  streamJson: StreamJsonFn
+  writeGate: WriteGateFn
+}
 import { errorMessage, errorField } from '../../foundation/json.js'
 
 /** 失败信封：只透出插件约定的 code，并为已知配置错误补齐四问字段。 */
@@ -32,7 +41,7 @@ function workerFailureBody(e: unknown, op: string): Record<string, unknown> {
 
 /** exec 分支：purge 解析 + digest 开关 + 信封层错误/回溯。 */
 async function execResponse(
-  E: HttpRouteDeps,
+  E: WorkerRouteDeps,
   payload: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const purge = payload.purgePrefix
@@ -61,7 +70,7 @@ async function execResponse(
 
 /** /worker 的 op 分派（信封固定 {ok, op, result, error?, traceback?}）。 */
 async function dispatchWorker(
-  E: HttpRouteDeps,
+  E: WorkerRouteDeps,
   op: string,
   payload: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -109,7 +118,7 @@ async function dispatchWorker(
 }
 
 // HTTP 路由 /worker：热无头会话
-export function createWorkerRoutes(E: HttpRouteDeps) {
+export function createWorkerRoutes(E: WorkerRouteDeps) {
   const { json, writeGate, readBody, stats, streamJson } = E
   return {
     async worker(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

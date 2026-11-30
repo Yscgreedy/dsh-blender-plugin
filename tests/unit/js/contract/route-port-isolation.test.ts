@@ -7,7 +7,21 @@ import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
 
 const ROUTES = pkgPath('runtime', 'http', 'routes')
-const THIN = ['frame', 'view', 'headless', 'loop', 'perf', 'opt', 'preset', 'txn']
+const THIN = [
+  'frame',
+  'view',
+  'headless',
+  'loop',
+  'perf',
+  'opt',
+  'preset',
+  'txn',
+  'job',
+  'worker',
+  'commands',
+  'plan',
+  'act',
+]
 
 describe('thin route ports', () => {
   it.each(THIN)('%s.ts imports ports.ts, not deps.ts', (name) => {

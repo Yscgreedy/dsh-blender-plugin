@@ -469,6 +469,20 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：typecheck 绿；unit **146 / 1381**；contract **51 / 454**；integration 32 / 309（gateway-lifecycle 并发 flake 单跑 5/5 绿）；lint / format 随后复跑。
 
+### 7.15 审计修复第四批（剩余路由 port 化：worker / commands / plan / act）
+
+| 路由 | 可见面 | 类型闭包 |
+|---|---|---|
+| `worker` | `engine.worker`（`WorkerView` 13 方法）+ kit | **168 → 12** |
+| `commands` | `Pick<EngineSurface, 'cmd' \| 'commands' \| 'worker'>` + kit | **169 → 14** |
+| `plan` | `engine.plan` + 结构化 `PlanSessionPort`（`readyInstanceIds` / `sessionInfo`）+ kit | **171 → 51** |
+| `act` | `engine.act` + `Pick<SessionRegistry, 'beginPy' \| 'getSession' \| 'endPy'>` + kit | **168 → 45** |
+| `health` | 未动（多视图：doctor/status/who/launch 共用一个 E） | **171 → 79**（随 engine types 脱钩自动下降） |
+
+**全仓**：路由平均类型闭包 **29.0 → 20.7**，类型深度 **8.5 → 6.7**；`route-port-isolation.test.ts` 的守门清单从 8 条扩到 13 条。
+
+**验证**：typecheck 绿；unit **146 / 1386**；lint / format 绿。
+
 ---
 
 ## 8 路线图

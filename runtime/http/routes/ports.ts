@@ -96,3 +96,16 @@ export type PerfRouteDeps = WriteRouteDeps<PerfEnginePort>
 export type OptRouteDeps = WriteRouteDeps<OptEnginePort>
 export type PresetRouteDeps = WriteRouteDeps<PresetEnginePort> & { streamJson: StreamJsonFn }
 export type TxnRouteDeps = WriteRouteDeps<TxnEnginePort> & { streamJson: StreamJsonFn }
+/** /plan 只需要注册表的两个能力：实例表与单会话归属视图（结构化声明，不引用 SessionRegistry）。 */
+export interface PlanSessionPort {
+  readyInstanceIds: () => string[]
+  sessionInfo: (c: never, instanceId?: string | null) => Record<string, unknown> | null
+}
+
+export interface PlanEnginePort {
+  plan: (op: string, payload?: unknown) => Promise<unknown>
+}
+
+export type PlanRouteDeps = WriteRouteDeps<PlanEnginePort> & {
+  sessionRegistry?: PlanSessionPort | null
+}

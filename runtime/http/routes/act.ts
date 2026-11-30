@@ -1,17 +1,27 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { objArg } from './ports.js'
-import type { HttpRouteDeps } from './deps.js'
+import type { WriteRouteDeps } from './ports.js'
+import type { SessionRegistry } from '../../core/sessions/registry.js'
+
+/**
+ * /act 的可见面：Python 授权只用注册表的三个方法（Pick 而非全量）——
+ * 全量 SessionRegistry 会把闲话/同意/实例簿整棵子树拖进这条路由的类型闭包。
+ */
+type ActRouteDeps = WriteRouteDeps<{
+  act: (code: unknown, timeoutMs?: number, file?: unknown, scope?: unknown) => Promise<unknown>
+}> & {
+  sessionRegistry?: Pick<SessionRegistry, 'beginPy' | 'getSession' | 'endPy'> | null
+}
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { currentCaller } from '../caller.js'
 import { gateResponse } from '../session-gate.js'
 import { scopeCoversObject } from '../../core/sessions/scopes.js'
 import type { AvailabilityFailure } from '../../core/availability.js'
-import type { SessionRegistry } from '../../core/sessions/registry.js'
 import type { CallerIdentity } from '../../core/sessions/types.js'
 // HTTP 路由 /act：Python 执行
 /** Changed objects that fall outside the grant that authorized this Python call. */
 function pyScopeViolations(
-  E: HttpRouteDeps,
+  E: ActRouteDeps,
   grant: { sessionId: string; grantId: string } | null,
   out: Record<string, unknown>,
 ): string[] {
@@ -106,7 +116,7 @@ type PyGrant = { sessionId: string; grantId: string; scopes: unknown }
 
 /** Begin the Python lock and capture the covering grant's scopes. */
 async function acquirePyGrant(
-  registry: SessionRegistry,
+  registry: NonNullable<ActRouteDeps['sessionRegistry']>,
   caller: CallerIdentity,
   payload: Record<string, unknown>,
 ): Promise<{ held: boolean; grant: PyGrant | null; failure: AvailabilityFailure | null }> {
@@ -129,7 +139,7 @@ async function acquirePyGrant(
     failure: null,
   }
 }
-export function createActRoutes(E: HttpRouteDeps) {
+export function createActRoutes(E: ActRouteDeps) {
   const { engine, json, writeGate, pushRtt, readBody, stats } = E
   return {
     async act(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
