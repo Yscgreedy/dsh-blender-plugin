@@ -20,7 +20,7 @@
  *
  * 失败一律降级（返回 ''）：没有清单时 Gateway 的宿主层结论是 unknown（不冒充 current）。
  */
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { HERE, PLUGIN_VERSION } from '../../constants.js'
@@ -28,9 +28,24 @@ import { diffLayers, scanLayer, sha12, writeLayerManifest } from '../runtime-bri
 import type { LayerScan } from '../runtime-bridge.js'
 import { HOST_LAYER_SKIP } from '../runtime-bridge.js'
 
-/** 宿主层根：构建布局 HERE = <pkg>/lib；源码布局 HERE = <pkg>/src → <pkg>/lib。 */
+/** 路径归一化：存在就取真实路径（link/junction 安装时，宿主按链接路径、Gateway 按真实路径各算一份根）。 */
+function canonical(p: string): string {
+  try {
+    return realpathSync(p)
+  } catch {
+    return p
+  }
+}
+
+/**
+ * 宿主层根：构建布局 HERE = <pkg>/lib；源码布局 HERE = <pkg>/src → <pkg>/lib。
+ *
+ * 一律归一化到真实路径：profile 里 link/junction 到仓库时，宿主 fiber 的 import.meta.url 是链接路径，
+ * 而 Gateway 子进程是真实路径 —— 两边各算一份根，清单文件名指纹就对不上，宿主层永远 unknown。
+ */
 export function hostLayerRoot(here: string = HERE): string {
-  return path.basename(here).toLowerCase() === 'lib' ? here : path.resolve(here, '..', 'lib')
+  const root = path.basename(here).toLowerCase() === 'lib' ? here : path.resolve(here, '..', 'lib')
+  return canonical(root)
 }
 
 /** 包根（清单里的 pluginRoot，诊断用）：lib 的上一级，或 src 布局的 HERE 本身。 */

@@ -70,8 +70,8 @@ describe('check-doc-paths', () => {
     expect(report).not.toBeNull()
     expect(report!.mode).toBe('warn')
     expect(report!.legacy.failures).toEqual([])
-    // 28 = 25（原 extended 口径）+ docs/已知问题台账.md + docs/通道已知问题与待修.md + docs/多代理并行分工协议.md。
-    expect(report!.docs.extendedCount).toBe(28)
+    // 25 = 28 − 3：Mixar 差距分析 / 已知问题台账 / 通道已知问题与待修 三份内部文档已于 2026-11-30 下线。
+    expect(report!.docs.extendedCount).toBe(25)
     expect(report!.findings.orphanDocs).toHaveLength(0)
     expect(report!.findings.missingRefs).toHaveLength(7)
     expect(report!.baseline.present).toBe(true)

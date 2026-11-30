@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+### 2026-11-30 下线三份内部工作文档（引用与门禁同步收口）
+
+> 三份文档记的是当时的过程态（外部项目差距分析 / 已知问题台账 / 外部回执问题清单），继续维护只会与
+> catalog 计数和实际回执漂移；可直接用的绕法已保留在 [操作教程](docs/操作教程.md) §3，长期约束在 [AGENTS.md](AGENTS.md) §3/§5。
+
+- **文档**：删除三份内部工作文档；`AGENTS.md` §7、`docs/操作教程.md` §3、CHANGELOG 历史条目里的链接一并摘掉（不再留死链）。
+- **门禁**：文档链接图计数 **28 → 26**（`doc-paths-gates.test.ts`）；`config/plan-ids.json` 撤掉两份台账的豁免条目，
+  `config/plan-id-baseline.json` 用 `node scripts/check-plan-ids.mjs --write-baseline` 重新生成（残留仍为 0）。
+
+### 2026-11-28 技能分片：1 个巨型 SKILL.md → 1 个 router + 7 个任务页
+
+> 现场：随包 `skills/blender-modeling/SKILL.md` 已长到 **94.9 KB / 1329 行**，任何建模任务都要整本加载，模型在"这一节管不管用"上付全价。
+
+- **技能分片**：`skills/blender-modeling/SKILL.md` 降为 **router（166 行 / 16.6 KB）**，只留工具面与硬规则、GUI/无头、
+  单位、证据链、建模类型指路、三条铁律与回执读法、路由表、附录 A.7/A.8。新增 7 个任务页：
+  `blender-workflow`、`blender-mesh-craft`、`blender-refimage`、`blender-assembly`、`blender-delivery`、
+  `blender-render-anim`、`blender-parallel`（§0.5 / §0.6 / §1.1 / §1.4–§1.6 / §2 / §3 / §4 / §5.x / §6 / §7 / §A.* 各归其页）。
+  **切片按行 byte-exact、章节号原样保留**，跨页引用（§A.6、Recipe 5.3…）不失效；一条内容都没丢（4 行有意改写的头部除外）。
+- **feat(host)**：`src/host/skill.ts` 由"单文件单技能"改为**按目录发现**（一目录一 `SKILL.md`），
+  `list()` 返回全部候选、`get(candidate | name)` 按名取；router 永远排第一，目录名与 frontmatter `name` 必须一致，
+  单个技能的 frontmatter 坏了只跳过它。`__internals.bundledSkill` 增 `skillsDir / router / readAll / listDirs`（旧字段全保留）。
+- **回执契约**：每个任务页末尾加 `## 回执契约`（InfHeartOS 的 `Result format` 做法）——把"跑完了"和"该跟用户说什么"分开写。
+- **踩坑对照表**：新增 `references/踩坑对照表.md`（12 条 **AI 写错 → 正确写法**，含本插件特有的"超时 ≠ 失败"与写作用域/出厂重置两条）。
+- **触发词**：8 个技能 `description` 末尾带"触发词：…"，按用户实际措辞路由；`compatibility` 单列一行前置条件。
+- **计数单一来源**：family / op / tool / protocol 只在 router 头部写一次；新测试禁止分片重复写（否则 catalog 一改就漂移）。
+- **test**：`skill-bundle.test.ts` 改为多技能断言 —— 每个目录都发现、name == 目录名、router 路由表必须提到每个分片、
+  每页有回执契约、计数只在 router 出现、`get(候选)` / `get(名字)` 两种调用形状都验。
+- **文档**：AGENTS §4 路由行、`skills/blender-modeling/README.md`、`docs/操作教程.md` §1.7、`llms.txt`、两个 README 同步为"router + 任务页"口径。
+
+### 2026-11-28 链接安装（profile → 仓库）自证修正 + 安装比对脚本
+
+> 现场：profile 里 `dsh-blender-plugin` 改成 `link:dsh-blender-plugin` + Node junction 指向仓库后，
+> 运行的是 3.3.1 / 275 ops，但 `/health` 的宿主层自证一直 `unknown` —— 宿主 fiber 的 `import.meta.url`
+> 是链接路径（`C:\...\node_modules\dsh-blender-plugin\lib`），Gateway 子进程是真实路径（`D:\...\lib`），
+> 两边各算一份宿主层根，清单文件名指纹对不上，于是永远查不到自己的清单。
+
+- **fix(host)**：`hostLayerRoot()` 归一化到 `realpath`（路径不存在时退回原值），链接/普通安装共用一份清单指纹；reload 后 `provenance.host.verdict=current`。
+- **test**：`tests/unit/js/host-manifest-link.test.ts` 用 junction 复现，链接根解析成目标仓库 lib，普通目录行为不变。
+- **scripts**：新增 `scripts/check-installed.mjs` —— 按 manifest + git blob 哈希判定「装进 profile 的那份」与仓库是否同一份代码（版本、来源快照、逐文件差异、catalog 计数）；安装位置是链接时直接判同并返回 0。`--verbose` 列差异文件，`--json` 供 CI 用。
+
 ### 2026-11-28 npm 发布关闭（包名冲突）：安装改走 GitHub Release / checkout
 
 > `dsh-blender-plugin` 在公共 npm registry 上由第三方用户持有（最新 3.0.6），本账号无发布权；
@@ -217,7 +257,7 @@
   （默认仍 1/2/64/8，非法值回落并记 `invalid:*` 来源）；`reservedGpu` 接上 virtual-gui 实例数，
   GUI 活着时 render 不再无脑准入；`queue_full` 文案指向真实配置键；`status` / `list` 的等待行透出
   `decision.reason` / `detail`，120 s `wait` 到点回 `still_running` 而不是观感失败。
-- **真机验收（2026-11-28，命令与回执见 [已知问题台账](docs/已知问题台账.md)）**：子代理 `attach` 得
+- **真机验收（2026-11-28，命令与回执当时记在内部台账，该台账已下线）**：子代理 `attach` 得
   `viewer=true / is_mine=false / borrowed=true` 且 `blender_inspect` 只读命令照常；主控占着 user-gui 时
   子代理 `start virtual-gui` 一次 ready、两会话并存；空闲内存充足时 virtual-gui 准入与 ready 后复测正常
   （内存压力路径仍只有单测）；worker `see` 的 `fit=object|scene|<名>` 后端 4 组参数 pass（bpy 侧对象
@@ -228,8 +268,7 @@
 - **结构拆分**：会话注册表五刀拆完（写授权 / 同意面 / 只读视图 / 实例簿 / 生命周期依次下沉，`registry`
   只剩装配）；写门跳过判据收成唯一入口（`runtime/http/write-skip.ts`）；宿主侧队列传输 / 取帧去重 /
   回执收成单入口并删除死模块；Python 域间调用改端口（`gate_run` 等），跨域 import 保持为零。
-- **文档**：新增 [已知问题台账](docs/已知问题台账.md)、[通道已知问题与待修](docs/通道已知问题与待修.md)、
-  [多代理并行分工协议](docs/多代理并行分工协议.md)；[操作教程](docs/操作教程.md) 在 §3 之后加
+- **文档**：新增 [多代理并行分工协议](docs/多代理并行分工协议.md)（当时另配两份内部台账，已于 2026-11-30 下线）；[操作教程](docs/操作教程.md) 在 §3 之后加
   「多代理并行：先读分工协议」；README 与 docs/zh/README 的安装命令版本号同步到 3.3.1。
 - **版本**：`package.json` / `package-lock.json` / `PLUGIN_VERSION`（`src/constants.ts`）→ **3.3.1**；
   addon 仍 **2.0.0 / protocol 12**，工具面仍 6 tools / 38 family / 270 op / 29 routes。

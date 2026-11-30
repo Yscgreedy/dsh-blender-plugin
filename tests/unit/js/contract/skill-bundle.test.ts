@@ -8,24 +8,77 @@ import { pkgPath } from '../../../helpers/pkg'
 // would make users believe they have the skill while the directory is missing,
 // so the asset tree, frontmatter, provider shape and registration path are all
 // asserted without starting DSH.
+//
+// v3.3.1 split: skills/ now holds a router plus task shards (one directory each).
+// The gates below keep the split honest: every directory is discovered, its
+// frontmatter name matches its directory, and the router really routes to every
+// shard — a shard nobody can reach is dead weight in the package.
 
-const SKILL_DIR = pkgPath('skills', 'blender-modeling')
+const SKILLS_DIR = pkgPath('skills')
+const SKILL_DIR = path.join(SKILLS_DIR, 'blender-modeling')
 const SKILL_FILE = path.join(SKILL_DIR, 'SKILL.md')
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const stripFrontmatter = (raw: string) => {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
   return match ? raw.slice(match[0].length) : raw
 }
+const skillDirs = () =>
+  fs
+    .readdirSync(SKILLS_DIR, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && fs.existsSync(path.join(SKILLS_DIR, e.name, 'SKILL.md')))
+    .map((e) => e.name)
 
 describe('bundled skill asset tree', () => {
-  it('ships SKILL.md with a valid frontmatter', () => {
+  it('ships a router SKILL.md with a valid frontmatter', () => {
     const raw = fs.readFileSync(SKILL_FILE, 'utf8')
     expect(raw.startsWith('---\n') || raw.startsWith('---\r\n')).toBe(true)
-    expect(raw.length).toBeGreaterThan(50 * 1024)
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
     expect(match).not.toBeNull()
     expect(raw).toContain('name: blender-modeling')
     expect(raw).toContain('description:')
+    // 分片后 router 只保留全局语义与路由表：它是"入口"，不是全本。
+    expect(raw.split(/\r?\n/).length).toBeLessThan(400)
+  })
+
+  it('ships the task shards, each with its own SKILL.md', () => {
+    const dirs = skillDirs()
+    expect(dirs).toContain('blender-modeling')
+    for (const dir of dirs) {
+      const raw = fs.readFileSync(path.join(SKILLS_DIR, dir, 'SKILL.md'), 'utf8')
+      expect(raw, dir).toContain('name: ' + dir)
+      expect(raw, dir).toContain('compatibility:')
+      expect(raw.split(/\r?\n/).length, dir).toBeGreaterThan(30)
+    }
+    // 分片数量：router + 7 个任务页。少一页意味着某一类做法没处可去。
+    expect(dirs.length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('states the surface counts once, in the router only', () => {
+    // 计数只允许出现在 router：sync_counts 与 skill-counts 也只刷那一处。
+    // 分片里重复写一遍，catalog 一改就静默漂移，而且是模型最容易被误导的地方。
+    for (const dir of skillDirs()) {
+      if (dir === 'blender-modeling') continue
+      const raw = fs.readFileSync(path.join(SKILLS_DIR, dir, 'SKILL.md'), 'utf8')
+      expect(raw, dir + ' 重复写了 family / op 计数').not.toMatch(/\d+\s*个\s*family/)
+      expect(raw, dir + ' 重复写了 tool 计数').not.toMatch(/\d+\s*个模型工具/)
+      expect(raw, dir + ' 重复写了协议版本').not.toContain('protocol ' + '12')
+    }
+  })
+
+  it('routes from the router to every shard it ships', () => {
+    const router = fs.readFileSync(SKILL_FILE, 'utf8')
+    const unreachable = skillDirs().filter(
+      (dir) => dir !== 'blender-modeling' && !router.includes(dir),
+    )
+    expect(unreachable, 'router 路由表漏掉的技能：' + unreachable.join(', ')).toEqual([])
+  })
+
+  it('keeps a receipt contract at the end of every task page', () => {
+    for (const dir of skillDirs()) {
+      if (dir === 'blender-modeling') continue
+      const raw = fs.readFileSync(path.join(SKILLS_DIR, dir, 'SKILL.md'), 'utf8')
+      expect(raw, dir + ' 缺 ## 回执契约').toContain('## 回执契约')
+    }
   })
 
   it('ships references, LICENSE, NOTICE and README without temp files', () => {
@@ -34,6 +87,7 @@ describe('bundled skill asset tree', () => {
       'multiview-calibration.md',
       '参考图通用还原SOP.md',
       '验收清单.md',
+      '踩坑对照表.md',
     ]) {
       expect(fs.existsSync(path.join(SKILL_DIR, 'references', file)), file).toBe(true)
     }
@@ -66,36 +120,66 @@ describe('bundled skill provider', () => {
   it('resolves the bundled provider contract', () => {
     expect(bs).toBeTruthy()
     expect(path.resolve(bs.dir)).toBe(path.resolve(SKILL_DIR))
+    expect(path.resolve(bs.skillsDir)).toBe(path.resolve(SKILLS_DIR))
+    expect(bs.router).toBe('blender-modeling')
     expect(NAME_RE.test(bs.provider)).toBe(true)
     expect(bs.rank).toBe(600)
     expect(bs.createProvider()).not.toBeNull()
   })
 
-  it('lists and gets the single candidate, with signal support', async () => {
+  it('discovers every skill directory, router first', () => {
+    const dirs = bs.listDirs() as string[]
+    expect(dirs[0]).toBe('blender-modeling')
+    for (const dir of skillDirs()) expect(dirs).toContain(dir)
+    const skills = bs.readAll() as { name: string }[]
+    expect(skills).toHaveLength(dirs.length)
+    expect(skills.map((s) => s.name)).toEqual(dirs)
+  })
+
+  it('lists every candidate and gets the one that was asked for', async () => {
     const provider = bs.createProvider()
     expect(provider.name).toBe(bs.provider)
-    const candidates = await provider.list({ cwd: pkgPath() })
-    expect(candidates).toHaveLength(1)
+    const candidates = (await provider.list({ cwd: pkgPath() })) as any[]
+    expect(candidates).toHaveLength(skillDirs().length)
+    expect(candidates[0].name).toBe('blender-modeling')
     const withSignal = provider.list({ cwd: pkgPath(), signal: new AbortController().signal })
     expect(typeof withSignal.then).toBe('function')
-    expect(await withSignal).toHaveLength(1)
-    const candidate = candidates[0]
-    expect(candidate.name).toBe('blender-modeling')
-    expect(candidate.invocation).toMatchObject({ modelInvocable: true, userInvocable: true })
-    expect(candidate.source).toBe('bundled')
-    expect(candidate.provider).toBe(provider.name)
-    expect(candidate.rank).toBe(600)
-    expect(candidate.resourceBase.kind).toBe('directory')
-    expect(fs.existsSync(candidate.resourceBase.path)).toBe(true)
-    expect(path.resolve(candidate.path)).toBe(path.resolve(SKILL_FILE))
-    const def = await provider.get(candidate, {})
-    expect(def.name).toBe(candidate.name)
-    expect(def.content.startsWith('---\n')).toBe(false)
-    expect(def.content.length).toBeGreaterThan(50 * 1024)
-    expect(def.content).toBe(stripFrontmatter(fs.readFileSync(SKILL_FILE, 'utf8')))
-    const withSignalGet = provider.get(candidate, { signal: new AbortController().signal })
+    expect(await withSignal).toHaveLength(candidates.length)
+    for (const candidate of candidates) {
+      expect(NAME_RE.test(candidate.name), candidate.name).toBe(true)
+      expect(candidate.invocation).toMatchObject({ modelInvocable: true, userInvocable: true })
+      expect(candidate.source).toBe('bundled')
+      expect(candidate.provider).toBe(provider.name)
+      expect(candidate.rank).toBe(600)
+      expect(candidate.resourceBase.kind).toBe('directory')
+      expect(fs.existsSync(candidate.resourceBase.path), candidate.name).toBe(true)
+      expect(path.resolve(candidate.path)).toBe(
+        path.resolve(SKILLS_DIR, candidate.name, 'SKILL.md'),
+      )
+      const def = (await provider.get(candidate, {})) as any
+      expect(def.name).toBe(candidate.name)
+      expect(def.content.startsWith('---\n')).toBe(false)
+      expect(def.content).toBe(
+        stripFrontmatter(
+          fs.readFileSync(path.join(SKILLS_DIR, candidate.name, 'SKILL.md'), 'utf8'),
+        ),
+      )
+      expect(def.content.length).toBeGreaterThan(2000)
+    }
+    const withSignalGet = provider.get(candidates[1], {
+      signal: new AbortController().signal,
+    }) as any
     expect(typeof withSignalGet.then).toBe('function')
-    expect((await withSignalGet).content).toContain('# Blender 建模流程')
+    const router = (await provider.get(candidates[0], {})) as any
+    expect(router.content).toContain('# Blender 建模流程')
+  })
+
+  it('accepts a name string as well as a candidate object', async () => {
+    const provider = bs.createProvider()
+    const byName = (await provider.get('blender-workflow', {})) as any
+    expect(byName.name).toBe('blender-workflow')
+    expect(byName.content).toContain('# 运行通道与状态机')
+    await expect(provider.get('no-such-skill', {})).rejects.toThrow(/not found/)
   })
 
   it('parses frontmatter edge cases', () => {
@@ -135,7 +219,7 @@ describe('bundled skill provider', () => {
     expect(() => bs.register(fakeCtx)).not.toThrow()
     expect(injected).toEqual(['skills'])
     expect(registered.name).toBe(bs.provider)
-    expect(await registered.list({ cwd: pkgPath() })).toHaveLength(1)
+    expect(await registered.list({ cwd: pkgPath() })).toHaveLength(skillDirs().length)
 
     let direct: any = null
     expect(() =>

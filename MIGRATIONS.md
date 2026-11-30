@@ -4,6 +4,19 @@
 > addon command **25**（+ping = 26 wire）· addon **v2.0.0**（protocol **12**）· Gateway `127.0.0.1:39877` · addon 主动连接 Gateway（无入站监听）。
 > **旧 `MCP for Blender` 自 v2.3 起不再支持**；v3.0 是工程重构 + addon 安装方式 breaking，按下文 §0/§1 迁。
 
+## 技能分片（3.3.1，非 breaking）
+
+随包 skill 从 **1 个目录** 变成 **8 个目录**：总入口 `blender-modeling`（router）+ 7 个任务页
+`blender-workflow` · `blender-mesh-craft` · `blender-refimage` · `blender-assembly` ·
+`blender-delivery` · `blender-render-anim` · `blender-parallel`。
+
+- **DSH 里不用动**：插件启动时按 `skills/*/SKILL.md` 自动发现并全部注册为 `bundled`（rank 600），重启 DSH 即可看到 8 条。
+- **只影响"按目录拷贝 / 软链"的用法**：如果你此前把单个 `skills/blender-modeling` 复制进 `~/.dsh/skills`，
+  那份副本的正文现在只有 router —— 里面的路由表指向的 7 个页面不在你目录里。重跑
+  [skills/blender-modeling/install.sh](skills/blender-modeling/install.sh)（已改为装 8 个目录），或把 7 个同级目录一起放进去。
+- **user 级 400 仍优先于 bundled 600**：名字一一对应，只装一半会出现"router 是旧的、任务页是新的"这种半新半旧组合，建议整组替换。
+- 工具面 / 计数 / addon 契约**一律不变**：6 工具 · 39 family / 275 op · addon v2.0.0 / protocol 12。
+
 ## 0. 3.1 连接模型与端口迁移
 
 > 3.1 起唯一入站端口是 Gateway `127.0.0.1:39877`；addon 改为主动连接 Gateway，**不再监听 9876**。

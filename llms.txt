@@ -26,8 +26,9 @@
 
 ## 随包 skill（v2.2.0+，无需另装）
 
-- **`blender-modeling`** —— 建模 / 装配流程与验收判据（选形决策树 · 24 条编号配方 · 六条必踩的坑 · 数值门清单 · 多 Agent 分工协议）。
-  随包在 `skills/blender-modeling/`，DSH 启动时自动注册为 `bundled` skill（rank 600；用户 `~/.dsh/skills` 的 400 副本仍优先）。
+- **`blender-modeling`**（总入口 / router）+ 7 个任务页 `blender-workflow` · `blender-mesh-craft` · `blender-refimage` · `blender-assembly` · `blender-delivery` · `blender-render-anim` · `blender-parallel`
+  —— 建模 / 装配流程与验收判据（选形决策树 · 编号配方 · 六条必踩的坑 · 数值门清单 · 多 Agent 分工协议 · 每页一张回执契约）。
+  随包在 `skills/<name>/`（一目录一技能），DSH 启动时全部自动注册为 `bundled` skill（rank 600；用户 `~/.dsh/skills` 的 400 副本仍优先）。
   独立仓库 <https://github.com/sixtysevenlf/dsh-skill-blender-modeling> 仅作非 DSH 宿主的镜像。
 
 ## 验收判据（没到就是没装好）

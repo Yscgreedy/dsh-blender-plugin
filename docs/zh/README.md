@@ -188,7 +188,7 @@ Windows 与 Linux 上 Gateway 可以为 agent 拉起一个隔离的 Blender GUI�
 - DSH 升级适配：[docs/DSH-更新适配.md](../DSH-更新适配.md)
 - 架构说明：[docs/architecture.md](../architecture.md)
 - 当前架构与公理化设计审计：[ARCHITECTURE.md](../../ARCHITECTURE.md)
-- 建模 skill：[skills/blender-modeling/](../../skills/blender-modeling/)
+- 建模 skill：[skills/blender-modeling/](../../skills/blender-modeling/)（总入口 · router）+ 7 个任务页 [skills/](../../skills/)
 - 版本说明：[GitHub Releases](https://github.com/sixtysevenlf/dsh-blender-plugin/releases) 与 [CHANGELOG.md](../../CHANGELOG.md)
 
 ## 常见问题

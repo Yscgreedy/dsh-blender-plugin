@@ -1,11 +1,11 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-11-28T08:44:29.033Z",
+  "generatedAt": "2026-11-30T00:10:12.234Z",
   "mode": "warn",
   "totals": {
-    "all": 1572,
-    "exempt": 1572,
+    "all": 1522,
+    "exempt": 1522,
     "residual": 0
   },
   "byPrefix": {},
@@ -76,11 +76,6 @@
       "exempt": 52,
       "residual": 0
     },
-    "docs/已知问题台账.md": {
-      "count": 48,
-      "exempt": 48,
-      "residual": 0
-    },
     "docs/操作教程.md": {
       "count": 1,
       "exempt": 1,
@@ -89,11 +84,6 @@
     "docs/证据分级与读图纪律.md": {
       "count": 5,
       "exempt": 5,
-      "residual": 0
-    },
-    "docs/通道已知问题与待修.md": {
-      "count": 2,
-      "exempt": 2,
       "residual": 0
     },
     "runtime/blender-detect.ts": {
@@ -286,9 +276,19 @@
       "exempt": 18,
       "residual": 0
     },
+    "skills/blender-assembly/SKILL.md": {
+      "count": 1,
+      "exempt": 1,
+      "residual": 0
+    },
+    "skills/blender-mesh-craft/SKILL.md": {
+      "count": 3,
+      "exempt": 3,
+      "residual": 0
+    },
     "skills/blender-modeling/SKILL.md": {
-      "count": 28,
-      "exempt": 28,
+      "count": 1,
+      "exempt": 1,
       "residual": 0
     },
     "skills/blender-modeling/references/参考图通用还原SOP.md": {
@@ -304,6 +304,11 @@
     "skills/blender-modeling/references/验收清单.md": {
       "count": 2,
       "exempt": 2,
+      "residual": 0
+    },
+    "skills/blender-workflow/SKILL.md": {
+      "count": 23,
+      "exempt": 23,
       "residual": 0
     },
     "src/tools/run/worker.ts": {

@@ -193,7 +193,7 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
 - Current architecture + Axiomatic Design audit: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Closed backlog (animation/toon round): [CHANGELOG.md](CHANGELOG.md) · archive snapshot [docs/archive/2026-11-20-角色动画与卡通渲染需求.md](docs/archive/2026-11-20-角色动画与卡通渲染需求.md)
 - OCCT backend plan (deferred): [docs/OCCT后端-接入计划.md](docs/OCCT后端-接入计划.md)
-- Modeling skill: [skills/blender-modeling/](skills/blender-modeling/)
+- Modeling skill: [skills/blender-modeling/](skills/blender-modeling/)（router）+ task pages [skills/](skills/)
 - Release notes: [GitHub Releases](https://github.com/sixtysevenlf/dsh-blender-plugin/releases) and [CHANGELOG.md](CHANGELOG.md)
 
 ## Troubleshooting

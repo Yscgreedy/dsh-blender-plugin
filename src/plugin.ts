@@ -17,9 +17,13 @@ import {
   BUNDLED_SKILL_DIR,
   BUNDLED_SKILL_PROVIDER,
   BUNDLED_SKILL_RANK,
+  BUNDLED_SKILL_ROUTER,
+  BUNDLED_SKILLS_DIR,
   createBundledSkillProvider,
+  listBundledSkillDirs,
   parseSkillFrontmatter,
   readBundledSkill,
+  readBundledSkills,
   registerBundledSkill,
 } from './host/skill.js'
 import { frameDedupe, resetFrameCache } from './utils/frame-cache.js'
@@ -100,10 +104,16 @@ export const __internals = {
   PLUGIN_VERSION: PLUGIN_VERSION,
   schemaResolve: schemaResolve,
   bundledSkill: {
+    /** 总入口技能目录（router）。 */
     dir: BUNDLED_SKILL_DIR,
+    /** `skills/` 根目录：一目录一技能。 */
+    skillsDir: BUNDLED_SKILLS_DIR,
+    router: BUNDLED_SKILL_ROUTER,
     provider: BUNDLED_SKILL_PROVIDER,
     rank: BUNDLED_SKILL_RANK,
     read: readBundledSkill,
+    readAll: readBundledSkills,
+    listDirs: listBundledSkillDirs,
     createProvider: createBundledSkillProvider,
     register: registerBundledSkill,
     parseFrontmatter: parseSkillFrontmatter,

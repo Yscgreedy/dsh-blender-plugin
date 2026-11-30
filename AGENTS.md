@@ -74,7 +74,7 @@ Flow: DSH host → `src/` tools → backend HTTP → engine dispatch → Blender
 | Task | Start here |
 |---|---|
 | Install, deploy, configure, troubleshoot | [docs/操作教程.md](docs/操作教程.md) → [docs/配置参考.md](docs/配置参考.md) → [MIGRATIONS.md](MIGRATIONS.md) |
-| Use the plugin or model a scene | [skills/blender-modeling/SKILL.md](skills/blender-modeling/SKILL.md) → [docs/操作教程.md](docs/操作教程.md) |
+| Use the plugin or model a scene | [skills/blender-modeling/SKILL.md](skills/blender-modeling/SKILL.md) (router: tool surface, channels, routing table) → load the matching task page under `skills/blender-*/` → [docs/操作教程.md](docs/操作教程.md) |
 | Host side (`src/`) | [src/index.ts](src/index.ts) → [tests/README.md](tests/README.md) → [architecture](docs/architecture.md) |
 | Backend (`runtime/`) | [runtime/engine.ts](runtime/engine.ts) · [runtime/gateway.ts](runtime/gateway.ts) → [tests/README.md](tests/README.md) |
 | Blender addon | [extension/README.md](extension/README.md) → [docs/宿主集成-接口契约-v2.3增补.md](docs/宿主集成-接口契约-v2.3增补.md) |
@@ -114,6 +114,4 @@ review failure.
 | Addon and host integration contract | [docs/宿主集成-接口契约-v2.3增补.md](docs/宿主集成-接口契约-v2.3增补.md) |
 | Architecture and constraints | [docs/architecture.md](docs/architecture.md) |
 | Test layers and fixtures | [tests/README.md](tests/README.md) |
-| Known issues, boundaries, and re-check actions | [docs/已知问题台账.md](docs/已知问题台账.md) |
 | Version history and migrations | [CHANGELOG.md](CHANGELOG.md) · [MIGRATIONS.md](MIGRATIONS.md) |
-| External-project comparison and gap decisions (Mixar) | [docs/Mixar-差距分析.md](docs/Mixar-差距分析.md) |
