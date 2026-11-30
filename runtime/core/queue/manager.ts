@@ -29,6 +29,14 @@ export interface QueueOptions {
   reservedGpu?: () => number
   now?: () => number
   id?: () => string
+  /**
+   * 单作业只读回退：队列里没有这个 id 时，去磁盘台账（execution/jobs 的 ledger）问一次。
+   *
+   * 为什么注入而不是 import：queue 不该认识 execution/jobs；Gateway 装配时把
+   * engine.job.status 接进来，于是"重启后按 id 查状态"只有一条路径（/job 的队列面），
+   * 而不是第二套只读引擎（审计 §4.7 / §6 的读面双源）。
+   */
+  ledgerStatus?: (id: string) => Record<string, unknown> | null
 }
 
 export class QueueError extends Error {
@@ -78,6 +86,7 @@ export class JobQueue {
   private readonly reservedGpu: () => number
   private readonly now: () => number
   private readonly newId: () => string
+  private readonly ledgerLookup: ((id: string) => Record<string, unknown> | null) | null
   private readonly jobs: JobRecord[] = []
   private readonly handles = new Map<string, JobHandle>()
 
@@ -88,6 +97,7 @@ export class JobQueue {
     this.reservedGpu = opts.reservedGpu || (() => 0)
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
+    this.ledgerLookup = opts.ledgerStatus || null
     this.restore()
   }
 
@@ -199,6 +209,16 @@ export class JobQueue {
   status(id: string): JobRecord | null {
     const job = this.find(id)
     return job ? this.view(job) : null
+  }
+
+  /** 队列里没有时的只读回退（磁盘台账恢复）；null = 两处都没有。 */
+  ledgerStatus(id: string): Record<string, unknown> | null {
+    if (!this.ledgerLookup) return null
+    try {
+      return this.ledgerLookup(id)
+    } catch {
+      return null
+    }
   }
 
   async wait(

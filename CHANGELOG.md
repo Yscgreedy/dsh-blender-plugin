@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 2026-11-30 公理化审计修复第五批（/job 读面退役，作业查询单源）
+
+- `JobQueue` 新增 `ledgerStatus` 注入（Gateway 装配时接 `engine.job.status`），队列 miss 时回退磁盘台账；
+  `JobSurface` 的 status 回执标 `source:'ledger'`。
+- `/job` 只接受 `{surface:"queue"}`：legacy 的 `status/collect/list/wait` 与 `start/kill` 全部 410
+  `legacy_job_surface_retired`。读面双源消除。
+- **契约变化**：未知 id 从 `ok:true + job.status=unknown` 收成 `ok:false + queue_unknown_job`。
+- 测试：`ledger-recover-e2e` 改走队列面（仍验证 `summary.json` / `stdout.log` 恢复）；
+  route-matrix 的 /job 三个 aspect 断言 410；新增源码门禁止 `job.ts` 再出现第二套引擎。
+
+**验证**：unit **146 / 1388**、contract **51 / 461**、integration **32 / 309**、lint / format 绿。
+
 ### 2026-11-30 公理化审计修复第四批（能力税第一刀：contracts.json 生成化）
 
 - `config/contracts.json` 的 `families` 段改为生成物：源是 `runtime/catalog/data.ts` 的

@@ -152,6 +152,12 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     // 每个 starting/ready 的 virtual-gui 占 1 个 GPU slot（Q-2）：render 在它活着时排队并
     // 得到 decision.reason='virtual_gui'，而不是挤上去把显存打爆。
     reservedGpu: () => sessionRegistry.virtualGuiCount(),
+    // 读面单源：队列 miss 时问磁盘台账（execution/jobs 的 ledger 恢复），
+    // 于是"重启后按 id 查状态"只有 /job 的队列面一条路径。
+    ledgerStatus: (id) => {
+      const snap = engine.job.status(id) as Record<string, unknown>
+      return snap && snap.status !== 'unknown' ? snap : null
+    },
   })
   jobQueueRef.current = jobQueue
   const E: HttpRouteDeps = {

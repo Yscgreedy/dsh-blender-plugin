@@ -39,6 +39,13 @@ describe('thin route ports', () => {
     expect(src).not.toContain('gateway/')
   })
 
+  it('job.ts has no legacy read path (one engine, one read surface)', () => {
+    const src = fs.readFileSync(path.join(ROUTES, 'job.ts'), 'utf8')
+    expect(src).not.toContain('engine.job')
+    expect(src).not.toContain('LEGACY_READ_OPS')
+    expect(src).toContain('legacy_job_surface_retired')
+  })
+
   it('deps.ts re-exports objArg from ports (one definition)', () => {
     const deps = fs.readFileSync(path.join(ROUTES, 'deps.ts'), 'utf8')
     expect(deps).toContain("export { objArg } from './ports.js'")

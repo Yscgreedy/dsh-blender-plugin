@@ -556,11 +556,11 @@ const NORMAL: Array<[string, () => Promise<string>]> = [
   [
     '/job',
     async () => {
-      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 200)
-      expect(j.ok).toBe(true)
-      expect(j.op).toBe('list')
-      expect(Array.isArray(j.jobs)).toBe(true)
-      return '200 application/json · 只读 list 仍读 execution/jobs（写面已收口到队列）'
+      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 410)
+      expect(j.ok).toBe(false)
+      expect(j.error).toBe('use_surface_queue')
+      expect(j.code).toBe('legacy_job_surface_retired')
+      return '410 application/json · 读面也退役（{surface:"queue"} 单源，miss 回退磁盘台账）'
     },
   ],
   [
@@ -847,9 +847,9 @@ const INVALID: Array<[string, () => Promise<string>]> = [
   [
     '/job',
     async () => {
-      expectJson(await call('/job', { method: 'POST', raw: 'not-json' }), 200)
+      expectJson(await call('/job', { method: 'POST', raw: 'not-json' }), 410)
       expectJson(await call('/job'), 404)
-      return 'malformed JSON→200 json（op 回退 list）；GET→404（非 500）'
+      return 'malformed JSON→410 json（合法拒绝，非 500）；GET→404'
     },
   ],
   [
@@ -1088,9 +1088,10 @@ const ERROR_CASES: Array<[string, () => Promise<string>]> = [
     '/job',
     async () => {
       faults.add('jobList')
-      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 200)
+      const j = expectJson(await call('/job', { method: 'POST', body: { op: 'list' } }), 410)
       expect(j.ok).toBe(false)
-      return 'engine.job.list 抛错→200 application/json ok=false'
+      expect(j.code).toBe('legacy_job_surface_retired')
+      return 'legacy /job 不触达 engine.job → 410（下游故障不再可达）'
     },
   ],
   [

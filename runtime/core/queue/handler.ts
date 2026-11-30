@@ -49,8 +49,14 @@ export class JobSurface {
         return { ok: true, op, job }
       }
       if (op === 'status') {
-        const job = this.queue.status(String(payload.id || ''))
-        return job ? { ok: true, op, job } : { ok: false, op, code: 'queue_unknown_job' }
+        const id = String(payload.id || '')
+        const job = this.queue.status(id)
+        if (job) return { ok: true, op, job }
+        // 队列里没有 → 磁盘台账（重启前的作业）。两条来源同一形状，source 标来源。
+        const fromLedger = this.queue.ledgerStatus(id)
+        return fromLedger
+          ? { ok: true, op, job: fromLedger, source: 'ledger' }
+          : { ok: false, op, code: 'queue_unknown_job' }
       }
       if (op === 'wait')
         return {

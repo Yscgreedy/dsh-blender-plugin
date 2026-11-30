@@ -506,6 +506,17 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：`gen-contracts --check` OK（39 families / 35 pythonTables）；unit **146 / 1387**；contract **51 / 460**；pytest 全绿；lint / format 绿。
 
+### 7.18 审计修复第七批（/job 读面退役，作业查询单源）
+
+| 刀 | 改动 | 效果 |
+|---|---|---|
+| 队列台账回退 | `JobQueue` 新增 `ledgerStatus` 注入（`app.ts` 接 `engine.job.status`，queue 不 import execution/jobs）；`JobSurface` 的 `status` miss → 磁盘台账，回执标 `source:'ledger'` | "重启后按 id 查状态"只有一条路径 |
+| 读面退役 | `/job` 非 `{surface:"queue"}` 一律 **410** `legacy_job_surface_retired`（写面已在 7.12 退役） | 同一 FR 从 2 个 DP 收成 1 个 |
+| 契约变化 | 未知 id：`ok:true + job.status=unknown` → `ok:false + queue_unknown_job`（与队列 miss 语义一致） | 两种"不存在"收成一种 |
+| 防回退 | `route-port-isolation.test.ts` 新增源码断言：`job.ts` 不含 `engine.job` / `LEGACY_READ_OPS` | — |
+
+**验证**：unit **146 / 1388**；contract **51 / 461**；integration **32 / 309**；`ledger-recover-e2e` 5 条仍验证 `summary.json` / `stdout.log` 恢复（改走队列面）；lint / format 绿。
+
 ---
 
 ## 8 路线图
