@@ -1,4 +1,4 @@
-import type { DiskCatalog } from '../catalog/index.js'
+import type { DiskCatalog } from '../catalog/data.js'
 
 export interface EngineSelf {
   sourcePath: string

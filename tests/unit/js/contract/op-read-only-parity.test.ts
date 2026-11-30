@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { READ_ONLY, READ_ONLY_OPS } from '../../../../src/tools/op/read-only'
-import { PLAN_READ_ONLY_OPS } from '../../../../runtime/catalog/index'
+import { PLAN_READ_ONLY_OPS } from '../../../../runtime/catalog/data.js'
 
 // The host copy must never drift from the catalog: /plan skips the lease gate
 // for these ops, and blender_op makes the same decision before asking for a

@@ -23,7 +23,7 @@ export async function prepareEvidencePayload(
   payload: unknown,
 ): Promise<unknown> {
   if (o !== 'evidence') return payload
-  await E.ensureView()
+  await E.ensure.ensureView()
   const { SESSION_NAME } = E
   const p: Record<string, unknown> =
     payload !== null && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
@@ -116,7 +116,7 @@ async function handleQcRender(
   }
   return dispatchViaKernelModule(
     E,
-    E[route.ensure],
+    E.ensure[route.ensure],
     route.api,
     routeSubOp(route, o),
     p,
@@ -136,7 +136,7 @@ async function handleMontage(
   o: string,
   payload: unknown,
 ): Promise<unknown> {
-  await E[route.ensure]()
+  await E.ensure[route.ensure]()
   // montage 族的 route 是 prefix=montage / strip=0 ⇒ 到这里 op 还是全名：montage / montage_help / montage_selftest
   const raw = (o || '').slice(route.strip) || 'montage'
   const sub = raw.indexOf('montage_') === 0 ? raw.slice('montage_'.length) : raw
@@ -169,7 +169,7 @@ async function handleModuleAlias(
   o: string,
   payload: unknown,
 ): Promise<unknown> {
-  await E[route.ensure]()
+  await E.ensure[route.ensure]()
   const name = o.slice(route.strip)
   const body = [
     'import json as _json',
@@ -194,7 +194,7 @@ async function handleView(
   o: string,
   payload: unknown,
 ): Promise<unknown> {
-  await E[route.ensure]()
+  await E.ensure[route.ensure]()
   const name = 'gui_' + o.slice(route.strip)
   const body =
     'print("LOOP " + K.' +
@@ -220,7 +220,7 @@ async function handleRender(
   o: string,
   payload: unknown,
 ): Promise<unknown> {
-  await E[route.ensure]()
+  await E.ensure[route.ensure]()
   const rest = o.slice(route.strip)
   const sub = route.subAliases[rest] || rest
   const body =
@@ -262,7 +262,7 @@ export async function handleRoute(
     default:
       return dispatchViaKernelModule(
         E,
-        E[route.ensure],
+        E.ensure[route.ensure],
         route.api,
         routeSubOp(route, o),
         payload,

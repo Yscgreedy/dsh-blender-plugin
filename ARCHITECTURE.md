@@ -429,6 +429,18 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：8 个会话相关单测文件 101 条绿；unit 138 / 1214（2 skipped，含新客户端门 4 条）、integration 串行 32 / 309、contract 50 / 436；`check-structure` 行预算 368/368 ≤600、`typecheck` / `lint` 全绿。**行为差异**：无。
 
+### 7.12 审计修复第一批（2026-11-30，见 `AXIOMATIC-AUDIT.md`）
+
+| 刀 | 改动 | 度量变化 |
+|---|---|---|
+| 写门单入口 | 新增 `runtime/http/write-gate.ts`（`writeGate(path,payload)` + `isWriteRequest`）；10 条路由改成一次调用；`HttpRouteDeps` 删 `isReadOnly` / `leaseGate` 两个孤儿字段 | 路由平均值级闭包 **17.2 → 6.9**、值级深度 **4.9 → 2.6**（路由不再经 lease → catalog） |
+| ensure 收表 | `PlanCallDeps` 的 35 个 `ensureXxx` → `ensure: Record<EnsureName, () => Promise<unknown>>`；接口 **40 → 6 字段**；6 个调用点改 `E.ensure[route.ensure]` | 新增 family 不再改接口 / 调用点 / stub，只改 `createEnsures` |
+| 删 catalog barrel | 删 `runtime/catalog/index.ts`（`export *` ×4）；13 个消费者直连 `data/tools/commands/logic`；`EXC-SINGLE-LINE-REEXPORT-CATALOG-BARREL` 从债务台账移除（15 → 14） | barrel **32 → 31**；证据链叶子从 `catalog/index` 变 `catalog/data` |
+
+**验证**：`typecheck` / `lint`（eslint + 6 个 check）/ `format:check` 全绿；unit **145 文件 / 1371 通过**（2 skipped）；integration **32 / 309**；contract **50 / 444**；`check-structure` / `check-no-shims`（2 facades）/ `check-build` / `check-import-boundaries` / `check-local-ops` / `check-routes` 全 PASS。**契约计数不变**（6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12）。
+
+**未做（下一批）**：P0-B 路由能力化（`HttpRouteDeps` 拆 4 个窄接口）、P0-D `/job` 双引擎收口（需先决定 legacy 410 还是补归属校验）、P0-A 剩余 barrel（`foundation/output/index.ts` fan-in 17、`foundation/kernel/index.ts` fan-in 15、`execution/jobs/index.ts`）。
+
 ---
 
 ## 8 路线图

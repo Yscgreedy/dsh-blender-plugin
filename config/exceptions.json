@@ -10,14 +10,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "id": "EXC-SINGLE-LINE-REEXPORT-CATALOG-BARREL",
-      "kind": "single-line-reexport",
-      "path": "runtime/catalog/index.ts",
-      "reason": "Aggregation barrel for the catalog domain (data / tools / commands / logic). runtime/engine.ts and runtime/ internal callers need one stable import path per domain; the barrel holds no logic of its own, and the public facade registry (config/facades.json) records the four exports actually consumed through it.",
-      "owner": "s2-facade",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "id": "EXC-SINGLE-LINE-REEXPORT-RUNTIME-BRIDGE",
       "kind": "single-line-reexport",
       "path": "src/host/runtime-bridge.ts",

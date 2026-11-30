@@ -33,7 +33,13 @@
       ".audit",
       "_infheartos_scan"
     ],
-    "skipFiles": ["package-lock.json", "package.json", "ARCHITECTURE.md", "P0-REFACTOR-PLAN.md"]
+    "skipFiles": [
+      "package-lock.json",
+      "package.json",
+      "ARCHITECTURE.md",
+      "AXIOMATIC-AUDIT.md",
+      "P0-REFACTOR-PLAN.md"
+    ]
   },
   "prefixes": [
     {

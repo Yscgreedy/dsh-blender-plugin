@@ -5,11 +5,13 @@ import {
   PLAN_CATALOG,
   PLAN_READ_ONLY,
   PLAN_READ_ONLY_OPS,
+  planOpNames,
+} from '../../../../runtime/catalog/data.js'
+import {
   catalogFingerprint,
   planOpCrossChannelHint,
-  planOpNames,
   planOpSuggestion,
-} from '../../../../runtime/catalog/index.js'
+} from '../../../../runtime/catalog/logic.js'
 import { catalogPayload } from '../../../../runtime/engine.js'
 import { pkgPath } from '../../../helpers/pkg'
 

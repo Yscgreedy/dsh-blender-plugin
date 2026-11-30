@@ -1,14 +1,9 @@
 // catalog 页渲染
 import type { Provenance } from '../evidence.js'
 import { engineProvenance } from '../evidence.js'
-import {
-  PLAN_CATALOG,
-  PLAN_READ_ONLY,
-  PLAN_TOOL_MAP,
-  TOOL_DETAIL,
-  planOpNames,
-  renderFamilyText,
-} from '../../catalog/index.js'
+import { PLAN_CATALOG, PLAN_READ_ONLY, PLAN_TOOL_MAP, planOpNames } from '../../catalog/data.js'
+import { TOOL_DETAIL } from '../../catalog/tools.js'
+import { renderFamilyText } from '../../catalog/logic.js'
 import { isLocalOpName } from '../../contracts/local-lane.js'
 import { MODELING_CLASS_GUIDE, renderClassText, renderHandoff } from '../../classes.js'
 

@@ -20,14 +20,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createRouter } from '../../../runtime/http/router'
 import { createRoutes, CONTRACT_ROUTES } from '../../../runtime/http/routes/index'
 import { json, streamJson, readBody, hostJson, hostErrText } from '../../../runtime/http/response'
-import {
-  LEASE,
-  leaseView,
-  releaseStaleLease,
-  leaseAcquire,
-  leaseGate,
-  isReadOnly,
-} from '../../../runtime/http/lease'
+import { LEASE, leaseView, releaseStaleLease, leaseAcquire } from '../../../runtime/http/lease'
+import { writeGate } from '../../../runtime/http/write-gate'
 import { trimJob, clampIntParam } from '../../../runtime/http/jobs'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../../../runtime/http/config'
 import { describeConfig } from '../../../runtime/config'
@@ -286,10 +280,9 @@ beforeAll(async () => {
     leaseView,
     releaseStaleLease,
     leaseAcquire,
-    // Single-arg LeaseGateFn: this harness sends no caller headers, so it wires
-    // the legacy path explicitly (the registry is null).
-    leaseGate: (p: Record<string, unknown> | null | undefined) => leaseGate(p, null),
-    isReadOnly,
+    // WriteGateFn: this harness sends no caller headers, so it wires the legacy path
+    // explicitly (the registry is null).
+    writeGate: (path: string, p?: Record<string, unknown> | null) => writeGate(path, p, null),
     trimJob,
     clampIntParam,
     describeConfig,

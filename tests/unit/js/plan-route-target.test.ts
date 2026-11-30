@@ -25,8 +25,7 @@ async function callPlan(payload: Record<string, unknown>): Promise<Harness> {
         return { ok: true }
       },
     },
-    isReadOnly: () => true,
-    leaseGate: () => null,
+    writeGate: () => null,
     readBody: async () => JSON.stringify(payload),
     json: (_res: unknown, _code: number, obj: unknown) => {
       body = obj as Record<string, unknown>

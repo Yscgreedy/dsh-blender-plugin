@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { objArg } from './deps.js'
 import type { HttpRouteDeps } from './deps.js'
-import { shouldGateWrite } from '../write-skip.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { currentCaller } from '../caller.js'
 import { gateResponse } from '../session-gate.js'
@@ -131,7 +130,7 @@ async function acquirePyGrant(
   }
 }
 export function createActRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, pushRtt, readBody, stats } = E
+  const { engine, json, writeGate, pushRtt, readBody, stats } = E
   return {
     async act(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
       const raw = await readBody(req)
@@ -142,12 +141,12 @@ export function createActRoutes(E: HttpRouteDeps) {
         payload = { code: raw }
       }
       // C-4: py 的授权与排队必须**一次**在 beginPy 里完成（它带 waitForPyLock）。
-      // 若先过 leaseGate，evaluateWriteGate 会在等待之前就回 py_busy（或被
+      // 若先过 writeGate，evaluateWriteGate 会在等待之前就回 py_busy（或被
       // scope 检查抢先回 scope_required），wait_ms 永远失效（实测 6–12 ms 返回）。
-      // 没有调用方身份的老客户端仍走 leaseGate 的 legacy 路径。
+      // 没有调用方身份的老客户端仍走写门的 legacy 路径。
       const isPy = payload.py === true
       const caller = isPy ? currentCaller() : null
-      const gate = shouldGateWrite('/act', payload) ? leaseGate(payload) : null
+      const gate = writeGate('/act', payload)
       if (gate) {
         json(res, 409, gate)
         return

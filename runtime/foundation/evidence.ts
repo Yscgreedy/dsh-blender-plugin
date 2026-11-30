@@ -2,8 +2,9 @@
 // @imports
 import fs from 'node:fs'
 import { IS_MAC, PKG_ROOT } from '../config.js'
-import { catalogFingerprint, probeDiskCatalog } from '../catalog/index.js'
-import type { CatalogFingerprint, DiskCatalog } from '../catalog/index.js'
+import { catalogFingerprint, probeDiskCatalog } from '../catalog/logic.js'
+import type { CatalogFingerprint } from '../catalog/logic.js'
+import type { DiskCatalog } from '../catalog/data.js'
 import { pyModuleFile, pyModuleNames } from '../paths.js'
 
 import path from 'node:path'

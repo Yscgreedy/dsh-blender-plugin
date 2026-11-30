@@ -16,7 +16,7 @@ import {
 } from '../../foundation/evidence.js'
 import type { ProvenanceLayers } from '../../foundation/evidence.js'
 import { wslToWin } from '../../config.js'
-import { COMMAND_CATALOG } from '../../catalog/index.js'
+import { COMMAND_CATALOG } from '../../catalog/commands.js'
 import { errorMessage } from '../../foundation/json.js'
 import type { EngineApiDeps } from './index.js'
 import { metricsView } from './metrics.js'

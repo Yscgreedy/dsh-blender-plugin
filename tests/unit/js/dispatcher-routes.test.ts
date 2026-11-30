@@ -55,7 +55,8 @@ function makeDeps() {
   const deps = {
     SESSION_NAME: 'unit-test',
     addon: { send } as unknown as PlanCallDeps['addon'],
-    ...ensures,
+    // 35 个 ensureXxx 收成一张表：stub 也只剩一个字段（新增 family 不再改 triage stub）
+    ensure: ensures,
     jobStart: vi.fn(() => ({ id: 'j1' })),
     readModuleSource: vi.fn(() => ''),
     preloadChunk: vi.fn((name: string) => '# preload ' + name),

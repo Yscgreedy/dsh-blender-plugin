@@ -15,10 +15,10 @@ export type StreamJsonFn = (
   hbMs?: number,
 ) => Promise<unknown>
 export type ReadBodyFn = (req: IncomingMessage, limit?: number) => Promise<string>
-export type LeaseGateFn = (
+export type WriteGateFn = (
+  path: string,
   payload?: Record<string, unknown> | null,
 ) => Record<string, unknown> | null
-export type IsReadOnlyFn = (path: string, op: unknown) => boolean
 export type LeaseAcquireFn = (
   holder: unknown,
   ttlMs: unknown,
@@ -41,8 +41,7 @@ export interface HttpRouteDeps {
   hostErrText: (e: unknown) => string
   streamJson: StreamJsonFn
   readBody: ReadBodyFn
-  leaseGate: LeaseGateFn
-  isReadOnly: IsReadOnlyFn
+  writeGate: WriteGateFn
   leaseView: () => LeaseView
   leaseAcquire: LeaseAcquireFn
   releaseStaleLease: (why: unknown) => string | null

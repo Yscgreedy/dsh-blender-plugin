@@ -7,14 +7,8 @@ import { createSelectionStore } from '../selectionstore.js'
 import { CFG, describeConfig } from '../config.js'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../http/config.js'
 import { json, streamJson, readBody, hostJson, hostErrText } from '../http/response.js'
-import {
-  LEASE,
-  leaseView,
-  releaseStaleLease,
-  leaseAcquire,
-  leaseGate,
-  isReadOnly,
-} from '../http/lease.js'
+import { LEASE, leaseView, releaseStaleLease, leaseAcquire } from '../http/lease.js'
+import { writeGate } from '../http/write-gate.js'
 import { trimJob, clampIntParam } from '../http/jobs.js'
 import { SessionRegistry } from '../core/sessions/registry.js'
 import { JobQueue } from '../core/queue/manager.js'
@@ -184,8 +178,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     leaseAcquire,
     // The write gate gets the registry explicitly; routes keep the single-arg
     // LeaseGateFn signature, so no route reads the registry behind the gate's back.
-    leaseGate: (p) => leaseGate(p, sessionRegistry),
-    isReadOnly,
+    writeGate: (path, p) => writeGate(path, p, sessionRegistry),
     trimJob,
     clampIntParam,
     describeConfig,

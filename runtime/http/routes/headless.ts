@@ -3,7 +3,7 @@ import type { HttpRouteDeps } from './deps.js'
 import { errorMessage, errorCode, errorField } from '../../foundation/json.js'
 // HTTP 路由 /headless：同步无头
 export function createHeadlessRoutes(E: HttpRouteDeps) {
-  const { engine, json, leaseGate, pushRtt, readBody, stats, streamJson } = E
+  const { engine, json, writeGate, pushRtt, readBody, stats, streamJson } = E
   return {
     async headless(
       req: IncomingMessage,
@@ -18,7 +18,7 @@ export function createHeadlessRoutes(E: HttpRouteDeps) {
       } catch (e) {
         payload = {}
       }
-      const gate = leaseGate(payload)
+      const gate = writeGate('/headless', payload)
       if (gate) {
         json(res, 409, gate)
         return
