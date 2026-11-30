@@ -105,6 +105,7 @@
     "setup:dev": "node scripts/setup-dev.mjs",
     "setup:ext": "node scripts/setup-ext.mjs --install",
     "check:ext": "node scripts/setup-ext.mjs --check",
+    "check:occt": "node scripts/check-occt.mjs",
     "build": "node scripts/gen-local-ops.mjs && node scripts/gen-routes.mjs && node scripts/gen-gateway-schema.mjs && node scripts/build.mjs all",
     "dsh:install": "node scripts/install-dsh.mjs --mode pack",
     "dsh:link": "node scripts/install-dsh.mjs --mode link",

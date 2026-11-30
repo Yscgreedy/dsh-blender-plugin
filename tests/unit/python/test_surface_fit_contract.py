@@ -2,7 +2,7 @@
 
 This test never imports bpy: it parses runtime/py/geometry/surface.py plus its
 surface_impl package and asserts the catalog-declared ops are implemented as the
-honest pure-numpy approximations (not the old "M3/M5 refusal" stubs).
+honest pure-numpy approximations (not the old milestone-3/5 refusal stubs).
 """
 import ast
 import json
@@ -66,3 +66,99 @@ def test_catalog_and_lock_agree_on_surface_ops():
     # The lock is the count of record; keep its total and families internally consistent
     # instead of pinning a second copy of the number (this drifted to 269 while the lock is 270).
     assert lock["ops_count"] == sum(f["ops"] for f in lock["families"])
+
+
+API = SURFACE_IMPL / "api.py"
+
+
+def _api_tree():
+    return ast.parse(API.read_text(encoding="utf-8"))
+
+
+def _api_func(tree, name):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return node
+    raise AssertionError("api.py 缺少函数 %s" % name)
+
+
+def _returned_dict(node):
+    """取函数返回的字典字面量（return {...} 或 _j({...})）。"""
+    for sub in ast.walk(node):
+        if not isinstance(sub, ast.Return):
+            continue
+        value = sub.value
+        if isinstance(value, ast.Call) and value.args and isinstance(value.args[0], ast.Dict):
+            return value.args[0]
+        if isinstance(value, ast.Dict):
+            return value
+    raise AssertionError("找不到函数返回的字典字面量")
+
+
+def _called(node, name):
+    return [
+        call
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == name
+    ]
+
+
+def test_backend_fields_helper_is_the_numpy_contract():
+    """回执字段就是 backend=numpy / numpy 版本 / 空 fallback_reason。"""
+    tree = _api_tree()
+    literal = _returned_dict(_api_func(tree, "_backend_fields"))
+    keys = [key.value for key in literal.keys if isinstance(key, ast.Constant)]
+    assert keys == ["backend", "backend_version", "fallback_reason"]
+    values = dict(zip(keys, literal.values))
+    assert isinstance(values["backend"], ast.Constant) and values["backend"].value == "numpy"
+    assert isinstance(values["fallback_reason"], ast.Constant)
+    assert values["fallback_reason"].value == ""
+    # 版本号来自 numpy.__version__（getattr 取），取不到时给空串（不虚构版本号）
+    assert isinstance(values["backend_version"], ast.Call)
+    version_fn = _api_func(tree, "_numpy_version")
+    reads = _called(version_fn, "getattr")
+    assert reads, "_numpy_version 必须用 getattr 从 numpy 取版本号"
+    assert any(
+        "__version__" in [a.value for a in call.args if isinstance(a, ast.Constant)]
+        for call in reads
+    )
+    assert "" in [n.value for n in ast.walk(version_fn) if isinstance(n, ast.Constant)]
+
+
+def test_fit_offset_blend_receipts_carry_backend_fields():
+    tree = _api_tree()
+    fit = _api_func(tree, "surface_fit")
+    offset = _api_func(tree, "surface_offset")
+    blend = _api_func(tree, "surface_blend")
+    assert _called(fit, "_backend_fields"), "surface_fit 回执必须补 backend 字段"
+    assert _called(offset, "_backend_fields"), "surface_offset 回执必须补 backend 字段"
+    # blend 的实现仍在 objects.py：api.py 的薄包装转发后补字段，不复制算法
+    assert _called(blend, "_surface_blend_impl"), "surface_blend 必须转发给 objects 的实现"
+    assert _called(blend, "_stamp_backend"), "surface_blend 回执必须补 backend 字段"
+    stamp = _api_func(tree, "_stamp_backend")
+    assert _called(stamp, "_backend_fields")
+    # 只补不抢：已有同名字段不覆盖
+    assert "setdefault" in [n.attr for n in ast.walk(stamp) if isinstance(n, ast.Attribute)]
+
+
+def test_help_documents_receipt_fields_without_inventing_exact_backend():
+    tree = _api_tree()
+    receipt = None
+    for node in ast.walk(_api_func(tree, "surface_help")):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values):
+            if isinstance(key, ast.Constant) and key.value == "receipt_fields":
+                receipt = value
+    assert isinstance(receipt, ast.Dict), "surface_help 必须声明 receipt_fields"
+    fields = {key.value for key in receipt.keys if isinstance(key, ast.Constant)}
+    assert fields == {"backend", "quality", "backend_version", "fallback_reason"}
+    text = "".join(
+        node.value
+        for node in ast.walk(receipt)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    )
+    assert "没有 BRep 后端时" in text
+    assert 'backend 恒为 "numpy"' in text
+    assert '"approximate"' in text
+
