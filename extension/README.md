@@ -51,6 +51,33 @@ The zip contains one package root (`dsh_blender_bridge/`) with `blender_manifest
 so the bytes are reproducible. The build also checks that the manifest, `gateway_schema.py` and
 `config/gateway.json` versions agree.
 
+## Versioning
+
+`blender_manifest.toml` `version` and the host plugin's `package.json` `version` are **two independent
+axes**:
+
+| Axis | Current | Bumped when |
+|---|---|---|
+| Extension manifest version (`blender_manifest.toml`) | **2.0.0** | the add-on itself changes: its behaviour or its command surface |
+| Host plugin version (`package.json`, `PLUGIN_VERSION`) | **3.3.1** | anything on the host side ships (tools, backend, docs) |
+
+The plugin went 3.1.0 → 3.3.1 while the add-on stayed at 2.0.0 / protocol 12, so the manifest version is
+not derived from the plugin version and never moves just because the plugin released. Bump it only for an
+add-on change, and move every place that hard-codes it together:
+
+- `blender_manifest.toml` `version`;
+- `config/gateway.json` `addon.version`, then regenerate `gateway_schema.py` with
+  `node scripts/gen-gateway-schema.mjs` — `npm run check:extension` fails when the manifest, the
+  generated handshake constants and the config disagree;
+- the version assertions in `tests/unit/js/contract/extension-publish.test.ts` (`readManifestVersion`, the
+  dry-run receipt, the mock server reply and the published receipt), plus the other `2.0.0` fixtures
+  (`tests/unit/js/contract/addon-pack.test.ts`, `tests/integration/js/package-contract.test.ts`).
+
+Distribution: the extension is **not listed on extensions.blender.org yet**. The only supported channel is
+the `dsh_blender_bridge.zip` asset on this repository's GitHub Releases — the release workflow builds and
+verifies that zip on every release, while the marketplace upload stays opt-in and the first version would
+still be submitted by hand.
+
 ## Install
 
 1. In Blender open `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` and choose

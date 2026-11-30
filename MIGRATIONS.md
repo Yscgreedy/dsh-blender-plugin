@@ -113,6 +113,29 @@ v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N
 计数不变：6 tools / 39 families / 275 ops / 25 registered addon commands（+ping=26 wire）/ 29 routes / protocol 12。
 没有新增工具、没有新增路由（consent 走 `/lease` 的 query-string 形式，worker ops 走已有 `/worker`）。
 
+## 2.2 从 alpha 升级到 3.3.x（3.1.0-alpha.1 / 3.2.0-alpha.1 → 3.3.1）
+
+> 版本线只有预发布：`v3.1.0-alpha.1` → `v3.2.0-alpha.1` → `v3.3.0` → `v3.3.1`（见 [CHANGELOG.md](CHANGELOG.md)），
+> **没有 3.1.0 / 3.2.0 稳定版**——alpha 用户没有"原地升到稳定版"这条路。下面四条 breaking 要一起消化，
+> 少消化一条，`doctor` 就不会回 `kind=ok`。
+
+| #   | breaking                             | 3.3.x 的样子                                                                                                                  | 没迁的后果                                                     |
+| --- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 1   | addon 只以 Blender **Extension** 安装 | `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` 装 [extension/dsh_blender_bridge.zip](extension/dsh_blender_bridge.zip)（v2.0.0） | 旧 zip 的 Add-ons 装法已删，单文件 `dsh_blender_bridge.py` 不再加载 |
+| 2   | addon 命令面                         | **25 registered / 26 wire**（18 常驻 + 7 集成门控；wire 另含 `ping`），protocol **12**                                       | 旧 addon 握手被拒（协议不匹配，不做双栈兼容）                    |
+| 3   | 13 条旧命令已删                      | 不提供别名，清单见 §0.2                                                                                                       | 回 unknown command 或 `command_removed`                        |
+| 4   | 6 工具面                             | `blender_session` / `blender_op` / `blender_py` / `blender_see` / `blender_run` / `blender_inspect`                  | 旧 15 个工具名不再注册，调用回迁移提示（对照表 §0.3）            |
+
+**alpha 用户必须重装 addon，不能原地升级**：alpha 线的 extension 包已经是 manifest **2.0.0 / protocol 12**，
+版本号与本版相同，Blender 不会提示更新；插件也没上架 extensions.blender.org（只从本仓 Releases 分发），
+没有商店更新通道；addon 本身也没有热重载。唯一可行路径是「卸载 → 从磁盘装这个 zip → 重启 Blender」。
+
+1. **卸载旧 addon**：`Edit ▸ Preferences ▸ Add-ons` 停用并移除旧条目（`MCP for Blender` / `blender_mcp` / 旧单文件 `dsh_blender_bridge.py`），再到 `Extensions` 里卸掉 alpha 的 **DSH Blender Bridge**。
+2. **装 extension zip**：`Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` → 选 [extension/dsh_blender_bridge.zip](extension/dsh_blender_bridge.zip) → 启用 **DSH Blender Bridge**。
+3. **重启 Blender**：不重启会继续跑 alpha 的旧模块，3.0.x 的 9876 listener 也不会释放；重启后 3D 视图按 `N` →「DSH Blender Bridge」→ **Connect**（addon 主动连 `127.0.0.1:39877`，不监听入站）。
+4. **升级插件**：按 [README.md](README.md) 的 Option A——checkout 里 `npm run dsh:install`，或用 Release 的 `dsh-blender-plugin-<version>.tgz`（核对 `SHA256SUMS`）装进 DSH profile；registry 上的同名包是第三方 3.0.6，不要装。装完**重启 DSH**。
+5. **验证**：`curl -sS http://127.0.0.1:39877/doctor` 或 `blender_session(action="doctor")` 回 `kind=ok`（dsh-TUI 里是 `/blender doctor`）；`blender_inspect(command="get_addon_info")` 为 `addon_version=[2,0,0]` / `protocol=12`；`blender_op(op="catalog")` 为 **39 family / 275 op**。
+
 ## 3. 配置文件清理（可选）
 
 - `addonProtocol` 配置项与 `DSH_BLENDER_ADDON_PROTOCOL` 环境变量**已删除**（只剩本仓扁平协议）。
@@ -121,8 +144,10 @@ v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N
 
 ## 4. 仓库使用方式（v3.0.0 / T15 起）
 
-- **npm 包名**：v3.0.0 起为 `dsh-blender-plugin`，不是 `@dsh-external/dsh-blender-plugin`。安装/升级命令：
-  `dsh plugin --profile <profile> add dsh-blender-plugin@3.0.0`。发布包自带 `lib/` 构建产物，装完即可用。
+- **npm 包名**：v3.0.0 起为 `dsh-blender-plugin`，不是 `@dsh-external/dsh-blender-plugin`。v3.0.x–v3.2.x 的升级命令是
+  `dsh plugin --profile <profile> add dsh-blender-plugin@3.0.0`。
+  **v3.3.1 起这条命令不再是安装路径**：公共 npm registry 上的同名包属于第三方（停在 3.0.6，且是 legacy addon 布局），
+  必须按 [README.md](README.md) 的 Option A 从本仓 checkout 或 Release tarball 安装，发布包自带 `lib/` 构建产物。
 - **从 Git 使用**需要先构建一次：`lib/` 不再入库，`git clone` 后依次跑 `npm ci --legacy-peer-deps` 和
   `npm run build`（`DSH_CHECKOUT` 只在需要链接 DSH 宿主包时可选）。`prepack` 会自动构建，
   所以 `npm pack`/发布不需要额外步骤。
