@@ -1001,6 +1001,15 @@
       "reason": "TUI selection label formatter covering every selection kind.",
       "owner": "host",
       "reviewBy": "2027-06-30"
+    },
+    {
+      "file": "runtime/py/render/qc_render_impl/help.py",
+      "name": "qc_render_help",
+      "lines": 91,
+      "classification": "formatting",
+      "reason": "QC render help text: one mode table plus the inspection quick-start block, kept as a single surface so the model reads exactly one document.",
+      "owner": "host",
+      "reviewBy": "2027-06-30"
     }
   ]
 }

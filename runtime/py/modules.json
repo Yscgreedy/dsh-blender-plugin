@@ -6,6 +6,8 @@
     "contract": "core",
     "gate": "core",
     "txn": "core",
+    "snapshots": "core",
+    "raycast_batch": "core",
     "runner": "core",
     "worker": "core",
     "planner": "core",

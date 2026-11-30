@@ -143,7 +143,7 @@ the tool rejects it in argument validation instead of letting `mkdir '//'` fail 
 `/worker` owns one long-lived `blender -b` process per name (`runtime/execution/workers/`, server in
 `runtime/py/core/worker.py`). `exec` reuses it for Python, `see`/`watch` render offscreen frames in the
 same process, and `checkpoint` / `revert` / `checkpoints` keep a file-level stack (`<dir>/NN_label.blend`
-plus `index.json`) so "change one thing, look once" costs a file write instead of a ~2 s cold start.
+plus `manifest.json` (shared with `txn`)) so "change one thing, look once" costs a file write instead of a ~2 s cold start.
 `blender_run(action="worker")` is the model-facing surface; `blender_op(action="loop",
  target="session")` still uses the same pool for its inner loop.
 
