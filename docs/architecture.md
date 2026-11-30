@@ -56,6 +56,10 @@ lib/runtime/**/*.js. Published packages contain built JavaScript, not backend Ty
 
 Layout:
 
+- runtime/config/: the backend configuration is one entry (`config.ts` → `CFG` / `PATHS`)
+  plus two seams: `runtime/config/platform.ts` (platform facts: IS_WIN / IS_MAC / WSL detection / distro) and
+  `runtime/config/env.ts` (the declarative `ENV_SCHEMA`: every `DSH_*` name, default, consumer and doc coverage;
+  reading an undeclared name fails `tsc`);
 - runtime/foundation/: the leaf helpers both other runtime layers share — `json.ts`,
   `errors.ts`, `progress.ts`, `scripts.ts`, `layers.ts`, `evidence*.ts`, and the `output/`
   (parse/render) and `kernel/` (bootstrap/api) subtrees. A foundation module imports only the runtime
@@ -293,7 +297,8 @@ lives in the sibling <name>_impl/ package. The public path, preload name, and K.
 the contract; the facade is the stable entry, not a temporary shim.
 
 Cross-domain capabilities go through kernel ports, not another domain's API object. `core/kit.py`
-owns `K.dsh_ports` with `register_port` / `port_available` / `call_port` / `port_names`.
+owns `K.dsh_ports` with `register_port` / `port_available` / `call_port` / `port_names`. Registered capabilities: `view_capture` (render), `deliver_export` / `deliver_verify` (export),
+`gate_run` (export) and `shell_ops` (assembly vehicle shells consumed by geometry `shape_*`).
 `render` registers `view_capture`, `export` registers `deliver_export` and `deliver_verify`, and
 `core` registers `gate_run`; the consumers call the port, so the source-level domain graph stays
 acyclic. Imports remain zero-cross-domain (enforced by the layout test), and `modules.json` is still

@@ -38,7 +38,8 @@ describe('declarative env schema', () => {
       expect(['config', 'blender-detect', 'diagnostic'], name).toContain(setting.owner)
       expect(setting.fallback === null || typeof setting.fallback === 'string', name).toBe(true)
       expect(setting.fileKey === null || typeof setting.fileKey === 'string', name).toBe(true)
-      expect(setting.docGap === null || setting.docGap.length >= 16, name).toBe(true)
+      const gap = (setting as { docGap: string | null }).docGap
+      expect(gap === null || gap.length >= 16, name).toBe(true)
     }
   })
 
@@ -93,11 +94,7 @@ describe('schema gates', () => {
     }
     expect(missing).toEqual([])
     // 文档缺口是显式清单：补了文档要同时删 ENV_SCHEMA 的 docGap；新增缺口必须改这里。
-    expect(gaps).toEqual([
-      'DSH_BLENDER_ADDON_PROTOCOL',
-      'DSH_BLENDER_LAUNCH_AGENT_URL',
-      'DSH_WORKER_PORT',
-    ])
+    expect(gaps).toEqual([])
   })
 })
 

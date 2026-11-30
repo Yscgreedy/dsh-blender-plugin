@@ -142,6 +142,18 @@ v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N
   旧配置里留着也不影响启动，但建议删掉，避免误以为还能切协议。
 - 其他 `DSH_BLENDER_*` 配置项不变，见 [`docs/配置参考.md`](docs/配置参考.md)。
 
+## 3.5 回滚点存储统一（3.4 起）
+
+`blender_session(action="txn", …)` 与 `blender_run(op="checkpoint"|"revert"|"checkpoints")` 现在共用一套存储：
+
+- 新格式：一个目录一份 `manifest.json`（append-only、原子写）+ `NN_label.blend`；`txn` 主目录 `<out>/snapshots`，
+  worker 主目录 `<frame>/dsh-checkpoints`，两边互为只读视图（list 都能看到对方）。
+- 旧格式只读兼容：旧的 `<label>.blend` 与旧的 `index.json` 仍能被列出并按 label 还原，不需要手工迁移。
+- 语义：同名 label 以**最新一条**为准（历史保留）；回写目标落在任一存储目录都会被拒绝。
+- **降级注意**：3.3.1 及更早版本只读自己那套清单，读不出新的 `manifest.json`。回退版本前先在旧版本里重新生成快照，
+  或保留一份 3.3.1 可读的导出。
+- 已知限制：两个进程同时写同一目录是 last-writer-wins（与旧 `index.json` 相同），严格化需要加锁，尚未做。
+
 ## 4. 仓库使用方式（v3.0.0 / T15 起）
 
 - **npm 包名**：v3.0.0 起为 `dsh-blender-plugin`，不是 `@dsh-external/dsh-blender-plugin`。v3.0.x–v3.2.x 的升级命令是
