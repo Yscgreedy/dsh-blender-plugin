@@ -483,26 +483,47 @@ def _sample_surface(tris, n):
 _RAY_DIR = Vector((0.5773502691896258, 0.5773502691896258, 0.5773502691896258))
 
 
+# 批量射线 helper 在 core 域（runtime/py/core/raycast_batch.py）：全仓唯一的 ray_cast 推进循环。
+# 为什么不 import：assembly 与 core 是两个域，跨域 import 由布局契约钉在 0
+# （tests/unit/python/test_runtime_layout.py::test_python_import_graph_has_no_cycles_or_cross_domain_edges）。
+# 沿用 _montage_api() 的同一条既有做法：共享内核 find_runtime_file 定位文件 → 现场加载 → 缓存。
+_RAYCAST_BATCH = []
+
+
+def _raycast_batch_api():
+    """共享内核的批量射线 helper（core/raycast_batch.py）；加载一次后缓存。"""
+    if _RAYCAST_BATCH:
+        return _RAYCAST_BATCH[0]
+    import importlib.util
+    path = None
+    try:
+        path = _KIT.find_runtime_file("raycast_batch.py")
+    except Exception:
+        path = None
+    if not path:
+        raise RuntimeError("assembly 需要 core/raycast_batch.py（批量射线 helper），但共享内核定位不到")
+    spec = importlib.util.spec_from_file_location("dsh_raycast_batch", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("dsh_raycast_batch", mod)
+    spec.loader.exec_module(mod)
+    _RAYCAST_BATCH.append(mod)
+    return mod
+
+
 def _is_inside(p, bvh, direction=_RAY_DIR, eps=None, max_hits=4096):
     """射线奇偶判内外（对闭合网格全局精确；方向固定使结果可复现）。
 
     关键：BVH 的数学是浮点，从表面点出发必须按**坐标量级**给推进步长 —— 固定 1e-6 在
     100+ 单位的坐标上会被浮点精度吃掉（实测大件完全包含被判成 gap、深度误报 17mm）。
+
+    循环在 core/raycast_batch.ds_ray_parity（eps=None 就是坐标量级策略，pre_advance 保留
+    "先把起点推离表面"的历史姿态）；这里只保留本 op 的姿态：单方向、奇偶即 inside。
     """
     if bvh is None:
         return None, 0
-    pp = Vector(p)
-    step = float(eps) if eps is not None else max(1e-6, 1e-5 * max(1.0, abs(pp.x), abs(pp.y), abs(pp.z)))
-    pp = pp + direction * step
-    hits = 0
-    while hits < int(max_hits):
-        loc, _nor, _idx, _dist = bvh.ray_cast(pp, direction)
-        if loc is None:
-            break
-        hits += 1
-        sc = max(1.0, abs(loc.x), abs(loc.y), abs(loc.z))
-        pp = loc + direction * max(1e-6, 1e-5 * sc)
-    return (hits % 2) == 1, hits
+    mask, _unknown, stats = _raycast_batch_api().ds_ray_parity(
+        bvh, [p], (tuple(direction),), max_steps=max_hits, eps=eps, pre_advance=True)
+    return bool(mask[0]), int(stats["max_hits"])
 
 
 _RAY_DIRS = (_RAY_DIR,
