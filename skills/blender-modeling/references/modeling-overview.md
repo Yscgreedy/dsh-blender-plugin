@@ -1,7 +1,8 @@
 > **中文导读**：本文件是 `blender-modeling` 技能的深水参考（英文原文，来自 RobLe3/cc-blender-skill，MIT）。
 > **架构优先**：默认走 SKILL.md §1–§3 的插件架构（catalog → plan op（GUI 会话）→ 回执/verdict → 门/交付）；本文件只在没有对应 op 时参考，且做完仍要回插件门验收。
-> 内容：Blender 的两套 API（`bpy.ops.mesh` 操作符 vs `bmesh` 直接改数据）与选择规则 → 8 种基本体的专业选择 → 编辑模式工具箱（挤出/内插/倒角/环切/刀/桥接）→ bmesh 精度 API → 硬表面 Bevel+SubSurf 模式（含 bevel-weight）→ 布尔工具箱 → 关键修改器 → 常见坑 → `bpy.ops.mesh` 速查。
+> 内容：Blender 的两套 API（`bpy.ops.mesh` 操作符 vs `bmesh` 直接改数据）与选择规则 → 8 种基本体的专业选择 → 编辑模式工具箱（挤出/内插/倒角/环切/刀/桥接）→ bmesh 精度 API → 硬表面 Bevel+SubSurf 模式（含 bevel-weight）→ **布尔工具箱（本节已按 Blender 5.3 实测重写，可执行细节在 `skills/blender-mesh-craft/references/boolean-topology-workflows.md`）** → 关键修改器 → 常见坑 → `bpy.ops.mesh` 速查。
 > 用法：配方不够用时再读。代码是纯 Blender API，可直接跑在 `blender_py`（GUI）或 `blender_run(kind="headless")` 里。
+> **本地修订（2026-11-30）**：布尔一节按 Blender 5.3.0 实测重写（solver 枚举只有 `FLOAT/EXACT/MANIFOLD`、自交主体会静默产出空网格、join 出来的重叠壳用自并集清理）；数字来源见该参考页 §11「证据」。
 
 ---
 # Modeling — Pro Knowledge Overview
@@ -200,6 +201,10 @@ bpy.ops.transform.edge_bevelweight(value=1.0)
 ## Boolean operations (the "cut, join, split" toolkit)
 
 Boolean modifier creates Union, Difference, or Intersection of two meshes.
+**Plugin first** (§1 铁律 A): `geo_boolean(target, cutter, op, solver, delete_cutter, verify)` for one cut;
+`geo_hole_cut(holes=[...])` / `geo_slots_cut(slots=[...])` for N holes/slots as **one** boolean (cutters are merged into a
+single mesh first). Hand-build a modifier only when it must stay non-destructive, and bake it with `geo_apply_mods`
+(evaluated mesh) instead of `bpy.ops.object.modifier_apply`.
 
 ```python
 import bpy
@@ -210,18 +215,38 @@ cutter = bpy.data.objects['GEO-hole']
 bool_mod = target.modifiers.new('Boolean', type='BOOLEAN')
 bool_mod.operation = 'DIFFERENCE'   # 'UNION', 'DIFFERENCE', 'INTERSECT'
 bool_mod.object = cutter
-bool_mod.solver = 'EXACT'           # 'FAST' (older) or 'EXACT' (better topology)
+bool_mod.solver = 'EXACT'           # Blender 5.3: 'FLOAT' | 'EXACT' | 'MANIFOLD' — there is no 'FAST' any more
+# bool_mod.use_self = True          # only for a self-intersecting body; measure the cost
 
 # Optional: hide cutter from render
 cutter.hide_render = True
 cutter.hide_viewport = True
 ```
 
+**Measured on Blender 5.3.0** (headless, factory startup; full matrix, failure triage and reproduction notes in
+`skills/blender-mesh-craft/references/boolean-topology-workflows.md`):
+
+| Case | Result |
+|---|---|
+| clean 2 m cube (8V/6F) − Ø0.6 cylinder, `EXACT` | 72V/40F, 4 n-gons (largest 29 edges), 0 non-manifold edges, bbox unchanged |
+| two overlapping 2 m cubes **joined** (16V/12F, 2 buried faces) − cylinder crossing the overlap, `EXACT` | **0V/0F — the object silently becomes empty**, `ok` stays true |
+| same input, `use_self=True` | 84V/48F |
+| same input, `solver='MANIFOLD'` | 130V/71F |
+| same input, cutter only inside the second shell | 80V/46F — same body, different cutter position "works": do not generalize from one success |
+| coplanar cutter (1×1 plane on the cube's top face) | no hole cut; faces 6→8, one 8-sided n-gon |
+| two shells joined → self-union in Edit Mode | 16V/12F → 16V/14F, 0 buried faces, 0 non-manifold edges |
+
+`FAST` is gone: assigning `solver='FAST'` raises `enum "FAST" not found in ('FLOAT','EXACT','MANIFOLD')`, and
+`geo_boolean` wraps that assignment in `try/except`, so the modifier silently keeps its default `EXACT`.
+
 **Pro pitfalls**:
 - ❌ Boolean creates n-gons — bad for SubSurf (use after applying SubSurf, or clean up topology after).
 - ❌ Bool on highly subdivided mesh = slow + bad topology. Boolean before SubSurf, or use simpler cutter geometry.
-- ❌ Cutter mesh must be *closed* (no holes); check normals.
-- ✅ "Exact" solver: cleaner results, slower. "Fast": faster, may produce artifacts.
+- ❌ Cutter mesh must be *closed* (no holes); check normals. An open cutter leaves boundary edges behind.
+- ❌ **Self-intersecting body** (primitives joined into one mesh, or several extrusions crossing) + `EXACT` = silent empty mesh. Cut on a single primitive and join afterwards, enable `use_self`, switch to `MANIFOLD`, or `fix_repair` first.
+- ❌ `join` does **not** weld: overlapping shells keep their buried faces. Merge them with a self-union (`bpy.ops.mesh.intersect_boolean(operation='UNION', use_self=True)`) or `geo_boolean(a, b, op='UNION')` — `Delete Loose` removes zero faces and `select_interior_faces` selects zero on that pair.
+- ✅ "Exact" solver: cleaner results, slower; `MANIFOLD` (5.3) also produced a result on the self-intersecting body — measure before trusting it on delivery parts.
+- ❌ A boolean does **not** prove assembly correctness: face counts and volumes are not a strength or connection verdict.
 
 ---
 
@@ -273,7 +298,7 @@ Order by **goal**, then verify with the evaluated mesh (`verts` / `faces` / `bbo
 | N-gons after Boolean | Subsurf pinches | Apply Bool, clean up to quads, then SubSurf |
 | Inverted normals | Black faces in render | `Mesh → Normals → Recalculate Outside` |
 | Symmetry breaks (left ≠ right) | Mirror modifier wasn't applied/used | Use Mirror modifier with X clipping enabled |
-| Mesh has hidden geometry (buried/internal faces) | Leftover walls from extrude/join/Boolean | **NOT `Delete Loose`** — it removes only vertices/edges with no face, **zero faces** (measured: `Removed: 0 vertices, 0 edges, 0 faces`). Overlapping joined shells → Boolean UNION; Boolean debris → `EXACT` solver or `fix_repair`. `mesh.select_interior_faces()` also selects 0 on joined shells. See `SKILL.md` §5.1 |
+| Mesh has hidden geometry (buried/internal faces) | Leftover walls from extrude/join/Boolean | **NOT `Delete Loose`** — it removes only vertices/edges with no face, **zero faces** (measured: `Removed: 0 vertices, 0 edges, 0 faces`). Overlapping joined shells → self-union (`mesh.intersect_boolean(operation='UNION', use_self=True)`, measured 16V/12F → 16V/14F, 0 buried faces) or `geo_boolean(op='UNION')`; Boolean debris → `EXACT` solver or `fix_repair`. `mesh.select_interior_faces()` also selects 0 on joined shells. See `skills/blender-mesh-craft/references/boolean-topology-workflows.md` §6 |
 | Too many vertices for game engine | Game LODs limited | Decimate modifier or manual retopology |
 
 ---
@@ -318,6 +343,6 @@ Full reference: [bpy.ops.mesh — Blender Python API](https://docs.blender.org/a
 ## Outstanding
 
 - [ ] Specific hard-surface recipes: weapons, vehicles, mechanical parts
-- [ ] Boolean cleanup workflow (n-gon to quad conversion)
+- [x] Boolean cleanup workflow — see `skills/blender-mesh-craft/references/boolean-topology-workflows.md` (self-union, n-gon handling, failure triage, 5.3 solver facts)
 - [ ] Procedural greebles + panel lines via Geometry Nodes
 - [ ] Topology surgery: merging meshes, joining loops, fixing flow
