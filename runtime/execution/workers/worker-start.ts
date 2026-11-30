@@ -13,7 +13,7 @@ import {
   WIN_TMP,
   WORKER_PATH,
 } from '../../paths.js'
-import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/index.js'
+import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { errorMessage } from '../../foundation/json.js'
 import type { WorkerRecord, WorkersCtx } from './api.js'
 import {

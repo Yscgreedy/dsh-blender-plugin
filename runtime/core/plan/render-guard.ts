@@ -1,5 +1,5 @@
-import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/index.js'
-import { extractLoop } from '../../foundation/output/index.js'
+import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
+import { extractLoop } from '../../foundation/output/parse.js'
 import { wslToWin } from '../../config.js'
 import { errorMessage } from '../../foundation/json.js'
 import type { AddonClient } from '../../transport/probes.js'

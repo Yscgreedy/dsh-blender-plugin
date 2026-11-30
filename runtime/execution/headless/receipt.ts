@@ -1,4 +1,4 @@
-import { clipMiddle } from '../../foundation/output/index.js'
+import { clipMiddle } from '../../foundation/output/parse.js'
 import type {
   ArtifactCollection,
   ExpectEval,

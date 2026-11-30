@@ -45,7 +45,7 @@ import {
   VISUALREPORT_PATH,
   KIT_HASH,
 } from '../../paths.js'
-import { slipFixPath } from '../output/index.js'
+import { slipFixPath } from '../output/parse.js'
 import { winToWsl, wslToWin } from '../../config.js'
 import { KERNEL_BOOTSTRAP } from './bootstrap.js'
 import type { AddonClient } from '../../transport/probes.js'

@@ -459,6 +459,16 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **未做**：`act / commands / health / plan / worker` 五条路由仍吃 `HttpRouteDeps`（它们需要 `SessionRegistry` / `EngineSurface` 的子类型化，下一刀）。
 
+### 7.14 审计修复第三批（删 engine / kernel / output 三个 barrel）
+
+| 刀 | 改动 | 度量 |
+|---|---|---|
+| engine barrel | `core/engine/index.ts` 拆成 `types.ts`（纯形状）+ `createEngine` 移入 `assemble.ts`；`gateway/app.ts`、`http/host/index.ts`、`routes/deps.ts` 的 `EngineSurface` 改指 `types.ts`；facade `runtime/engine.ts` 直接 re-export `assemble.js` | 值级最深 **18 → 15**；路由平均类型闭包 **63.8 → 29.0** |
+| kernel barrel | 删 `foundation/kernel/index.ts`；14 个消费者的 `KERNEL_BOOTSTRAP` 直连 `bootstrap.ts`，`createKernel` → `createKernelInternals`（`api.ts`） | -1 跳 |
+| output barrel | 删 `foundation/output/index.ts`；`createDumpResult` 拆到 `dump.ts`；15 个消费者直连 `parse/render/dump` | -1 跳；barrel **28 → 25** |
+
+**验证**：typecheck 绿；unit **146 / 1381**；contract **51 / 454**；integration 32 / 309（gateway-lifecycle 并发 flake 单跑 5/5 绿）；lint / format 随后复跑。
+
 ---
 
 ## 8 路线图

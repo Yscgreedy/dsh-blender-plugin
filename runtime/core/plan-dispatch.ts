@@ -1,5 +1,6 @@
-import { catalogPayload, extractLoop } from '../foundation/output/index.js'
-import { KERNEL_BOOTSTRAP } from '../foundation/kernel/index.js'
+import { catalogPayload } from '../foundation/output/render.js'
+import { extractLoop } from '../foundation/output/parse.js'
+import { KERNEL_BOOTSTRAP } from '../foundation/kernel/bootstrap.js'
 import { planOpSuggestion } from '../catalog/logic.js'
 import { extCheckOp } from './plan/ext-check.js'
 import { createRenderGuardOp } from './plan/render-guard.js'

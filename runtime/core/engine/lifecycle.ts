@@ -2,7 +2,7 @@
 import { gatewayInstances } from '../../transport/addon-ws.js'
 import { currentInstanceId } from '../../transport/instance-target.js'
 import { errorMessage } from '../../foundation/json.js'
-import type { EngineMetrics } from './index.js'
+import type { EngineMetrics } from './types.js'
 import type { AddonClient as AddonClientType } from '../../transport/probes.js'
 
 export interface RenderFlagView {

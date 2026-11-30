@@ -1,7 +1,7 @@
 // plan/qc/audit 前缀路由（由 config/routing.json 生成表驱动）
 import { WIN_TMP, blenderJoin } from '../../paths.js'
-import { extractLoop } from '../../foundation/output/index.js'
-import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/index.js'
+import { extractLoop } from '../../foundation/output/parse.js'
+import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { normalizeSelftestReceipt } from '../selftest.js'
 import type { PlanCallDeps } from './index.js'
 import { MAIN_ROUTES, MODULE_ROUTES } from '../../contracts/routes.generated.js'

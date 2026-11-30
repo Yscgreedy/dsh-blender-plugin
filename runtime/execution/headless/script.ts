@@ -5,10 +5,10 @@ import {
   shotsBlock,
   workdirBlock,
 } from '../../foundation/scripts.js'
-import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/index.js'
+import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { hardExitSyncTail } from '../../hard_exit.js'
 import { writeHeadlessScript } from '../../staging.js'
-import { slipFixPath } from '../../foundation/output/index.js'
+import { slipFixPath } from '../../foundation/output/parse.js'
 import { wslToWin } from '../../config.js'
 import type { PreparedHeadless } from './types.js'
 

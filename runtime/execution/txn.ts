@@ -1,7 +1,7 @@
 // 事务 API 调用
 // @imports
-import { extractLoop } from '../foundation/output/index.js'
-import { KERNEL_BOOTSTRAP } from '../foundation/kernel/index.js'
+import { extractLoop } from '../foundation/output/parse.js'
+import { KERNEL_BOOTSTRAP } from '../foundation/kernel/bootstrap.js'
 
 export interface TxnDeps {
   addon: import('../transport/probes.js').AddonClient

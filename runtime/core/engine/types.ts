@@ -1,8 +1,8 @@
-// engine 装配入口：类型定义 + createEngine 薄装配。
-// createEngine 只把各工厂接到同一个 deps 对象上；业务实现位于 core/*、execution/*、transport/*。
-// 对外 surface 覆盖工具 / 路由 / 指标 / 租约相关回执。
-// job / worker 视图在此用结构化签名声明（6 + 13 个方法），不再用 ReturnType<typeof createXxxApi>：
-// 那会把作业层与 worker 层整棵子树的类型闭包拖进每个 import EngineSurface 的路由。
+// engine 的类型面：装配入口在 ./assemble.js 的 createEngine，这里只有形状。
+//
+// 单独成文件的原因：import EngineSurface 的模块（路由、HTTP host 视图、Gateway 装配）
+// 不该顺带把装配链（assemble → jobs → kernel → output）拖进类型闭包。
+// job / worker 视图用结构化签名声明（6 + 13 个方法），不用 ReturnType<typeof createXxxApi>。
 import type { AddonClient as AddonClientType } from '../../transport/probes.js'
 
 /** 通道侧指标：谁在写 / 忙不忙 / 队列多深（供 /status、/who 用） */
@@ -103,18 +103,4 @@ export interface EngineSurface {
   frame: (maxSize?: number) => Promise<unknown>
   view: (spec?: Record<string, unknown>) => Promise<unknown>
   hostSceneItems: (spec?: Record<string, unknown>) => Promise<unknown>
-}
-
-import { assembleEngine, createEngineContext } from './assemble.js'
-
-/**
- * 装配引擎。参数只有 opts.address（addon 地址覆盖）。
- * 这里不实现任何业务；只负责把各个工厂接到同一个 deps 对象上，
- * 保证闭包共享同一份 addon / metrics / ledger / jobs。
- */
-
-export function createEngine(opts: EngineOptions = {}): EngineSurface {
-  const ctx = createEngineContext(opts)
-  const { surface, trajectory } = assembleEngine(ctx)
-  return trajectory.withTrajectory(surface) as EngineSurface
 }

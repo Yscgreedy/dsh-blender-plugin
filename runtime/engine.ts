@@ -23,7 +23,7 @@ export {
   renderHandoff,
   MODEL_FACING_TOOLS,
 } from './classes.js'
-export { catalogPayload } from './foundation/output/index.js'
+export { catalogPayload } from './foundation/output/render.js'
 export { GATE_FLAGS, FLAGS_CODE } from './core/flags.js'
 export { PATH_GUARD } from './foundation/scripts.js'
-export { createEngine } from './core/engine/index.js'
+export { createEngine } from './core/engine/assemble.js'

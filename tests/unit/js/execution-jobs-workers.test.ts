@@ -93,7 +93,7 @@ vi.mock('../../../runtime/foundation/evidence.js', () => ({
   sceneHygieneAudit: vi.fn(() => []),
 }))
 
-vi.mock('../../../runtime/foundation/output/index.js', () => ({
+vi.mock('../../../runtime/foundation/output/parse.js', () => ({
   slipFixPath: (p: unknown) => String(p),
 }))
 
@@ -106,7 +106,7 @@ vi.mock('../../../runtime/foundation/scripts.js', () => ({
   workdirBlock: (p: string) => '# workdir ' + p,
 }))
 
-vi.mock('../../../runtime/foundation/kernel/index.js', () => ({
+vi.mock('../../../runtime/foundation/kernel/bootstrap.js', () => ({
   KERNEL_BOOTSTRAP: '# kernel bootstrap',
 }))
 
