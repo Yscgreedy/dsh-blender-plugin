@@ -9,8 +9,10 @@ Upgrade older versions first.
 
 Please **do not** report security issues in public issues. Use GitHub's private channel instead:
 
-1. <https://github.com/sixtysevenlf/dsh-blender-plugin/security/advisories/new>
+1. <https://github.com/Yscgreedy/dsh-blender-plugin/security/advisories/new>
    (repository -> **Security** -> **Advisories** -> *Report a vulnerability*).
+   This repository is a fork; if security advisories are not enabled on it, use an issue or the maintainer
+   email address shown on the maintainer's GitHub profile instead.
 2. If that channel is unavailable, open an issue containing **only** the sentence
    "I would like to report a security issue; please provide a private contact." Do **not** include details.
 

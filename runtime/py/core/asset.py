@@ -33,7 +33,7 @@ import urllib.request
 
 ASSET_VERSION = 1
 POLYHAVEN_API = "https://api.polyhaven.com"
-USER_AGENT = "dsh-blender-plugin/3.2 (+https://github.com/sixtysevenlf/dsh-blender-plugin)"
+USER_AGENT = "dsh-blender-plugin/3.2 (+https://github.com/Yscgreedy/dsh-blender-plugin)"
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 MODEL_FORMAT_ORDER = ("gltf", "glb")
 TIMEOUT_API = 30

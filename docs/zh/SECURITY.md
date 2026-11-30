@@ -8,8 +8,9 @@
 
 请**不要**用公开 issue 报安全问题，走 GitHub 的私密通道：
 
-1. <https://github.com/sixtysevenlf/dsh-blender-plugin/security/advisories/new>
+1. <https://github.com/Yscgreedy/dsh-blender-plugin/security/advisories/new>
    （仓库 -> **Security** -> **Advisories** -> *Report a vulnerability*）。
+   本仓是 fork：若本仓未启用 advisories，改用 issue 或维护者 GitHub 资料页上的邮箱。
 2. 若该通道不可用，可以开一个 issue **只写**「我想上报一个安全问题，请给私密联系方式」，
    **不要附细节**。
 

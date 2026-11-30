@@ -65,7 +65,7 @@ ln -s "$PLUGIN/skills/blender-modeling" ~/.dsh/skills/blender-modeling   # 或�
   [RobLe3/cc-blender-skill](https://github.com/RobLe3/cc-blender-skill) ·
   [arjun988/blender-skills](https://github.com/arjun988/blender-skills)。
 - 完整归属与本地改动见 [NOTICE.md](NOTICE.md)。
-- 独立分发镜像（历史仓库，内容与本目录同步）：<https://github.com/sixtysevenlf/dsh-skill-blender-modeling>。
+- 非 DSH 宿主装技能：跑本目录的 [`install.sh`](install.sh)；历史上那个独立分发仓库已停更，本目录是唯一真源。
 
 ---
 

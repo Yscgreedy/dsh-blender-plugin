@@ -18,18 +18,18 @@
 
 ## 安装（先读，别猜）
 
-- [README（中文）](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/zh/README.md): §2 前置条件（5 条）· §3 安装（5 步）· §7 常见故障 —— **安装前必读**
-- [README (English)](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/README.md)
-- [AI 安装提示词](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/AI-安装提示词.md): 可直接粘贴给 AI 助手
-- [AGENTS.md](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/AGENTS.md): 助手自动加载的仓库约定
-- [配置参考](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/配置参考.md): 配置文件 / 环境变量 / 路径映射 / 自动探测
+- [README（中文）](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/zh/README.md): §2 前置条件（5 条）· §3 安装（5 步）· §7 常见故障 —— **安装前必读**
+- [README (English)](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/README.md)
+- [AI 安装提示词](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/AI-安装提示词.md): 可直接粘贴给 AI 助手
+- [AGENTS.md](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/AGENTS.md): 助手自动加载的仓库约定
+- [配置参考](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/配置参考.md): 配置文件 / 环境变量 / 路径映射 / 自动探测
 
 ## 随包 skill（v2.2.0+，无需另装）
 
 - **`blender-modeling`**（总入口 / router）+ 7 个任务页 `blender-workflow` · `blender-mesh-craft` · `blender-refimage` · `blender-assembly` · `blender-delivery` · `blender-render-anim` · `blender-parallel`
   —— 建模 / 装配流程与验收判据（选形决策树 · 编号配方 · 六条必踩的坑 · 数值门清单 · 多 Agent 分工协议 · 每页一张回执契约）。
   随包在 `skills/<name>/`（一目录一技能），DSH 启动时全部自动注册为 `bundled` skill（rank 600；用户 `~/.dsh/skills` 的 400 副本仍优先）。
-  独立仓库 <https://github.com/sixtysevenlf/dsh-skill-blender-modeling> 仅作非 DSH 宿主的镜像。
+  非 DSH 宿主直接跑本仓 `skills/blender-modeling/install.sh`；历史上那个独立分发仓库已停更，本仓 `skills/` 是唯一真源。
 
 ## 验收判据（没到就是没装好）
 
@@ -38,7 +38,7 @@
 
 ## 文档
 
-- [操作教程](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/操作教程.md): 从零上手 → 连通 → 工具 → 配方 → 排错
-- [假设驱动建模 cookbook](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/docs/假设驱动建模-cookbook.md): 假设 / 区间 / 证据 / 三态判定
-- [CHANGELOG](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/CHANGELOG.md): 逐版实测数据
-- [当前架构与公理化设计审计](https://raw.githubusercontent.com/sixtysevenlf/dsh-blender-plugin/main/ARCHITECTURE.md): 模块布局 / 耦合环现状 / 演进与路线图
+- [操作教程](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/操作教程.md): 从零上手 → 连通 → 工具 → 配方 → 排错
+- [假设驱动建模 cookbook](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/假设驱动建模-cookbook.md): 假设 / 区间 / 证据 / 三态判定
+- [CHANGELOG](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/CHANGELOG.md): 逐版实测数据
+- [当前架构与公理化设计审计](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/ARCHITECTURE.md): 模块布局 / 耦合环现状 / 演进与路线图

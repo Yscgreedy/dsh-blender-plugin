@@ -8,6 +8,9 @@ Request 中英文都欢迎。
 动手之前请先读 [中文 README](./README.md)（或 [English README](../../README.md)）和 [AGENTS.md](../../AGENTS.md)。
 AGENTS.md 说明各层怎么拼在一起、什么算“装好了”，以及命令的唯一事实源在哪里。
 
+**本仓是 `sixtysevenlf/dsh-blender-plugin` 的 fork。** Issue 与 PR 请提到本仓
+（`Yscgreedy/dsh-blender-plugin`）；上游仅保留历史。
+
 ## 可以怎么贡献
 
 - **Bug 报告**：附上复现步骤、`package.json` 里的确切版本，以及 `doctor` 端点的返回。
@@ -39,7 +42,7 @@ AGENTS.md 说明各层怎么拼在一起、什么算“装好了”，以及命�
 
 克隆后用一条命令配好开发环境：
 
-    git clone https://github.com/sixtysevenlf/dsh-blender-plugin.git
+    git clone https://github.com/Yscgreedy/dsh-blender-plugin.git
     cd dsh-blender-plugin
     npm run setup:dev
 
