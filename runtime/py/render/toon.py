@@ -28,14 +28,11 @@ EEVEE 限制（写进每条回执的 warnings，别让模型以为 Cycles 也这
 """
 import json
 import math
-import sys
+from dsh_kernel_boot import require_kit
 
 TOON_VERSION = 1
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("toon.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("toon")
 _j = _KIT.j
 
 DEFAULT_BANDS = 3

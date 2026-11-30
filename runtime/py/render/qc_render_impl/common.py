@@ -1,3 +1,4 @@
+from dsh_kernel_boot import kernel_or_none, require_kit
 # -*- coding: utf-8 -*-
 """DSH 内置渲染 harness（v0.9.1：93 反馈 A1/A2/E1/B1-B2 —— 未知名硬失败 / QC 默认 Standard / 渲染锁 / 可调用 API）
 —— 一次调用出多视角 QC 图。
@@ -224,10 +225,8 @@ DEFAULT_VIEWS_FALLBACK = ["iso", "front", "right", "top"]
 
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("qc_render 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+
+_KIT = require_kit("qc_render")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
@@ -361,9 +360,7 @@ def qc_render_view_catalog():
                              "要按目录投影传 catalog_ortho=true"})
 
 
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _win(path):

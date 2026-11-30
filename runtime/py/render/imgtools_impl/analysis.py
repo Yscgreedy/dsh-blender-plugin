@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Split from imgtools.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
+from dsh_kernel_boot import kernel_or_none
 
 
 # ══════════════════ v2：量具升级（digest / probe / measure / calib）══════════════════
@@ -16,8 +17,7 @@ PALETTE = [[1.0, 0.2, 0.2], [0.2, 1.0, 0.35], [0.35, 0.55, 1.0], [1.0, 0.85, 0.1
            [1.0, 0.2, 1.0], [0.1, 0.95, 0.95]]
 
 
-def _kernel_mod():
-    return __import__("sys").modules.get("dsh_rt_kernel")
+_kernel_mod = kernel_or_none
 
 
 def _rnd(v, n=4):

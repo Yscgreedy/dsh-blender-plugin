@@ -28,26 +28,22 @@ API 挂 K.dsh_shapesolve_api：solve / selftest / help（模块尾部 _KIT.regis
 import json
 import math
 import os
-import sys
 import time
 
 import bpy
 import numpy as np
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 SHAPESOLVE_VERSION = 1
 MASK_MODES = ("auto", "alpha", "otsu", "luma")
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("shapesolve.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("shapesolve")
 
 _j = _KIT.j
 
 
 # ────────────────────────────── 基础 helper ──────────────────────────────
-def _kernel():
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _win(p):

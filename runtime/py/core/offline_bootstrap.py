@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """离线逃生口—— 后端挂了也能用插件能力（官方化，替代手搓 15 行）。
 
-现场：后端一挂，headless/job/do 全废；用户只能在 blender.exe -b 里手搓 dsh_rt_kernel 模块、
+现场：后端一挂，headless/job/do 全废；用户只能在 blender.exe -b 里手搓内核模块（sys.modules 里那个）、
 再 import runtime/py/assembly/vehicle.py + runtime/py/core/audit.py 才恢复能力。这个文件就是那 15 行的官方版。
 
 两种用法（都不需要后端、不需要 KERNEL_BOOTSTRAP）：
@@ -22,7 +22,9 @@
 import json
 import os
 import sys
-import types
+# dsh_kernel_boot 是 kit 在注入期登记的 sys.modules 别名（运行时模块被 exec 进独立命名空间，
+# 没有包上下文可 import）；静态分析看不到它，只对这一行关掉导入解析。
+from dsh_kernel_boot import ensure_kernel  # pyright: ignore[reportMissingImports]
 
 # 领域包布局（与 runtime/py/<domain>/ 一致）
 _DOMAINS = ("core", "geometry", "assembly", "render", "export")
@@ -151,10 +153,7 @@ def boot(modules=(), runtime_dir=None):
     runtime_dir 可传 runtime 根、py/core，或旧布局的 runtime 目录。
     """
     rt = runtime_dir or RT
-    K = sys.modules.get("dsh_rt_kernel")
-    if K is None:
-        K = types.ModuleType("dsh_rt_kernel")
-        sys.modules["dsh_rt_kernel"] = K
+    K = ensure_kernel()
     _install_kernel_getattr(K)
     # kit.find_runtime_file 依赖 K.runtime_dir；old bootstrap 没设过。
     setattr(K, "runtime_dir", _runtime_root(rt))

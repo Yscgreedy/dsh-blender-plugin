@@ -24,14 +24,11 @@ ops（走 blender_op；模块尾部注册 K.dsh_anim_api）：
 """
 import json
 import math
-import sys
+from dsh_kernel_boot import require_kit
 
 ANIM_VERSION = 1
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("anim.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("anim")
 _j = _KIT.j
 
 POSE_CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "scale")

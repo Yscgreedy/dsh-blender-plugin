@@ -32,10 +32,8 @@ PRESETS = ("metal_brushed", "metal_paint", "rust", "plastic", "glass", "fabric",
 BAKE_TYPES = ("DIFFUSE", "ROUGHNESS", "NORMAL", "AO", "EMIT", "COMBINED")
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("material 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("material")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -692,8 +690,8 @@ def material_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_material_api = _DshApi({"version": MAT_VERSION, "dispatch": material_dispatch,
                                    "scan": material_scan, "build": material_build, "apply": material_apply,

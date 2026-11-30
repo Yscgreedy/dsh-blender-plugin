@@ -21,16 +21,12 @@ import time
 PRESET_VERSION = 1
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("presets 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("presets")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _dir():
@@ -384,8 +380,8 @@ def p_dispatch(op, args=None):
         return _j({"ok": False, "error": "参数不匹配: %s" % e, "op": op, "given": sorted(args or {}), "sig": p_help()})
 
 
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 def p_selftest():
     # 配方自检：存 -> 取 -> 套到真对象上 -> 值确实生效 -> 删
     import json
@@ -444,8 +440,8 @@ if _K is not None:
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。
 # 注意：dict 是静态类型，不能对已有实例做 __class__ 赋值（实测 TypeError），所以换成一个新实例。
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys_api
-_K_api = _sys_api.modules.get("dsh_rt_kernel")
+
+_K_api = kernel_or_none()
 if _K_api is not None and isinstance(getattr(_K_api, "dsh_presets_api", None), dict) \
         and not isinstance(getattr(_K_api, "dsh_presets_api", None), _DshApi):
     _K_api.dsh_presets_api = _DshApi(_K_api.dsh_presets_api)

@@ -43,19 +43,16 @@ _DV_BOUNDARY = ("导出的是**求值后**的三角面（修改器/形态键已�
             "不做 UV / 自定义法线 / 平滑组；坐标轴为 Blender 世界系 Z-up **原样写出**（未做 Y-up 转换）")
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("deliver 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+
+_KIT = require_kit("deliver")  # 实现包的公共 kit（`from .common import *` 的兄弟模块用）
 
 
 def _dv_j(o):
     return json.dumps(o, ensure_ascii=False, default=str)
 
 
-def _dv_kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_dv_kernel = kernel_or_none
 
 
 def _dv_store():

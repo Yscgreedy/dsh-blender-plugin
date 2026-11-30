@@ -59,22 +59,16 @@ import ast as ast
 import hashlib
 import json as json
 import os as os
-import sys
 import time as time
 
 import bpy as bpy
 
 
-
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("gate 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("gate")
 
 
-def _kernel():
-    """模块命名空间里没有 K（K 在 dsh_rt_kernel 模块上）—— 与 sculpt.py / uv_tools.py 同一套取法。"""
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 GATE_VERSION = 3   # 3（v0.9.6 最终集成）：**任一 skipped/degraded ⇒ 顶层 degraded**（旧口径 pass+skipped=pass
                    #   被 Lead 否决）+ gate.degrade_if / gate.echo（不可信分辨率 ⇒ degraded，不许假通过）；

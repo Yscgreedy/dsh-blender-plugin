@@ -39,18 +39,18 @@
   直接调函数（K.dsh_geo_api["box"](...)）不会做换算：老调用方行为不变；换算只在 dispatch（JSON）边界发生。
 """
 import math
-import sys
 
 import bpy
 import bmesh
 from mathutils import Vector, Matrix
+from dsh_kernel_boot import require_kit, kernel_or_none
+
+# 内核模块本身（K.out_dir / K.dsh_* 存储）：模块级接缝，可能与 kit 不同时在场。
+_K = kernel_or_none()
 
 GEO_VERSION = 2  # v2：unit="mm" 口径 + units 回执 + join 烘 matrix_world（2026-11-17）
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("geo.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("geo")
 _j = _KIT.j
 _err = _KIT.err
 _receipt = _KIT.receipt

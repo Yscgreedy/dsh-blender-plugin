@@ -5,6 +5,10 @@ from .common import *  # noqa: F401,F403
 from .templates import _parse_res
 from .geometry import _bbox_bu, _configure_workbench, _tan_half
 from .ops import _find_model_objects
+from dsh_kernel_boot import kernel_or_none
+
+# 内核模块本体（K.action_fcurves / K.dsh_kit 的上一级）：present 自己的取用接缝，测试可 monkeypatch。
+_K = kernel_or_none()
 
 
 # ────────────────────────────── 场景呈现（turntable / refsheet 共用）──────────────────────────────

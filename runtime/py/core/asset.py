@@ -26,10 +26,10 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import urllib.parse
 import urllib.request
+from dsh_kernel_boot import kernel_or_none
 
 ASSET_VERSION = 1
 POLYHAVEN_API = "https://api.polyhaven.com"
@@ -39,7 +39,7 @@ MODEL_FORMAT_ORDER = ("gltf", "glb")
 TIMEOUT_API = 30
 TIMEOUT_FILE = 120
 
-_K = sys.modules.get("dsh_rt_kernel")
+_K = kernel_or_none()
 _KIT = getattr(_K, "dsh_kit", None) if _K is not None else None
 
 

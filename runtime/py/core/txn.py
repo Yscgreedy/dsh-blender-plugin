@@ -78,10 +78,8 @@ _TXN_REVERT_FLOOR = 2
 _TXN_CHECK_KINDS = ("audit", "qc", "measure", "render", "read", "compare", "other")
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("txn 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+from dsh_kernel_boot import kernel_or_none, require_kit
+_KIT = require_kit("txn")
 
 
 def _snapshots():
@@ -112,9 +110,7 @@ def _txn_j(o):
     return json.dumps(o, ensure_ascii=False, default=str)
 
 
-def _txn_kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_txn_kernel = kernel_or_none
 
 
 def _txn_store():
@@ -825,8 +821,8 @@ def t_ops():
             "edit_revert": t_edit_revert, "edit_status": t_edit_status}
 
 
-import sys as _sys
-_txn_K = _sys.modules.get("dsh_rt_kernel")
+
+_txn_K = kernel_or_none()
 def t_selftest():
     # 事务自检：mark -> 真改对象 -> revert 必须把变换还原
     import json
@@ -902,8 +898,8 @@ if _txn_K is not None:
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。
 # 注意：dict 是静态类型，不能对已有实例做 __class__ 赋值（实测 TypeError），所以换成一个新实例。
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys_api
-_K_api = _sys_api.modules.get("dsh_rt_kernel")
+
+_K_api = kernel_or_none()
 if _K_api is not None and isinstance(getattr(_K_api, "dsh_txn_api", None), dict) \
         and not isinstance(getattr(_K_api, "dsh_txn_api", None), _DshApi):
     _K_api.dsh_txn_api = _DshApi(_K_api.dsh_txn_api)

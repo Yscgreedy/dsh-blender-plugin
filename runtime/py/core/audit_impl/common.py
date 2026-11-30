@@ -31,14 +31,12 @@ import json as json
 import bmesh as bmesh
 import bpy
 from mathutils import Vector
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 AUDIT_VERSION = 3
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("audit 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("audit")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
@@ -47,9 +45,7 @@ _j = _KIT.j  # 共享内核（原自带实现已删）
 from ..raycast_batch import ON_SURFACE_COUNT, ds_ray_parity  # noqa: E402
 
 
-def _kernel():
-    import sys
-    return sys.modules.get("dsh_rt_kernel")
+_kernel = kernel_or_none
 
 
 def _tris(me):

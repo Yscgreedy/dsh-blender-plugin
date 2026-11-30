@@ -23,6 +23,7 @@ vehicle_* 提供并在其模块尾部 register_port("shell_ops", …)；本域�
 不适用：没有外轮廓的（布料/毛发/流体/烟）、靠内部结构定义的（多孔晶格/拓扑优化件）。
 """
 import json
+from dsh_kernel_boot import kernel_or_none, require_kit
 
 SHAPE_VERSION = 2  # v2：新增 S0 草稿评估（shape_draft / shape_draft_check）
 
@@ -137,10 +138,8 @@ STEPS = [
 ]
 
 
-import sys as _sys_kit
-_KIT = getattr(_sys_kit.modules.get("dsh_rt_kernel"), "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("shapegen 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+
+_KIT = require_kit("shapegen")
 
 
 _j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
@@ -682,8 +681,8 @@ def shape_dispatch(op, args_json):
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
-import sys as _sys
-_K = _sys.modules.get("dsh_rt_kernel")
+
+_K = kernel_or_none()
 if _K is not None:
     _K.dsh_shape_api = _DshApi({"version": SHAPE_VERSION, "dispatch": shape_dispatch,
                                 "draft": shape_draft, "draft_check": shape_draft_check,

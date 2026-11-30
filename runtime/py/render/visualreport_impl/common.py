@@ -52,20 +52,20 @@ import json as json
 import math
 import os
 import re
-import sys
 import time
 
 import bpy as bpy
 
 import numpy as np  # noqa: F401  # re-exported to the split visualreport modules
+from dsh_kernel_boot import require_kit, kernel_or_none
+
+# 内核模块本身（K.out_dir / K.dsh_* 存储）：模块级接缝，可能与 kit 不同时在场。
+_K = kernel_or_none()
 
 
 VISUALREPORT_VERSION = 1
 
-_K = sys.modules.get("dsh_rt_kernel")
-_KIT = getattr(_K, "dsh_kit", None)
-if _KIT is None:
-    raise RuntimeError("visualreport.py 需要共享内核 K.dsh_kit（由 KERNEL_BOOTSTRAP 注入）")
+_KIT = require_kit("visualreport")
 _j = _KIT.j
 _api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 
