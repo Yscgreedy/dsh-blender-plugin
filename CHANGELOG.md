@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
+
+- **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1
+  Release，并新增 Provenance（本仓是 `sixtysevenlf/dsh-blender-plugin` 的 fork；上游停在 v3.0.6 的 legacy addon 包）。
+- **升级路径**：MIGRATIONS 新增 alpha→3.3.x（4 条 breaking + 四步操作）；extension README 说明 addon 与插件是两条独立版本轴
+  （manifest 2.0.0 vs 插件 3.3.1）。
+- **addon**：5 类失败回执统一走 `availability_failure`（保留 status/message/code 旧字段）；回执构造拆到
+  `extension/dsh_blender_bridge/receipts.py`（server.py 628 → 528 行）；协议仍 12、命令仍 25 registered / 26 wire。
+- **回滚点**：`txn` 与 `worker.checkpoint` 合并到同一存储层（`manifest.json` + `NN_label.blend`，旧 `index.json` 只读兼容，
+  同名 label 取最新）；见 MIGRATIONS。
+- **写门与调用者**：只读表与 `isReadOnly` 单点化到 `runtime/http/write-skip.ts`（lease 只管租约）；`/job` 缺身份头返回
+  400 `caller_identity_required`，不再伪造成 `unknown-*` 放行。
+- **能力**：`qc_render_views mode="inspection"`（中性灰 #767676 + 单侧 SUN + 正/侧双机位）；surface 三个近似 op 的回执加
+  `backend` / `backend_version` / `fallback_reason` 并新增 `npm run check:occt`；`ds_raycast_batch` 收敛三份重复射线循环
+  （单次配合检查原先可达 1.2 万–7 万次 ray_cast）。
+- **配置**：新增 `runtime/config/platform.ts`（平台事实层）与 `runtime/config/env.ts`（19 键声明式 env 表，未声明的
+  `DSH_*` 读取会 tsc 报错）；`runtime/config.ts` 583 → 537 行，50+ 调用点零改动。
+- **Python 域**：geometry 的 5 个 `shape_*` 壳层改走 `shell_ops` 端口，不再按名字取 vehicle 私有 API。
+- **文档**：`docs/待办收益审计-2026-11-30.md`（53 条待办按用户/开发者收益分桶）、`docs/Wave3-剩余三项-决策备忘.md`、
+  `skills/blender-mesh-craft/references/boolean-topology-workflows.md`（含 Blender 5.3 headless 布尔实测）、
+  `docs/发布后跟进-3.x.md`；openspec `gateway-topology-3-1` 已归档并合并 7 份 spec。
+- **门**：修 4 处仍在找已删产物的门（catalog barrel → data/commands、`src/plugin-surfaces.ts`）；
+  `runtime/py/core/kit.py` 1027 行登记 file-budget 例外（拆分留 Wave 3 后续）。
+
+
 ### 2026-11-30 文档清理（归档 P0 计划，清掉临时审计产物）
 
 - **归档**：`P0-REFACTOR-PLAN.md`（2026-11-28 的 P0–P2 解耦计划）移入 [docs/archive](docs/archive/)，

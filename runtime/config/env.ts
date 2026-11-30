@@ -65,7 +65,7 @@ export const ENV_SCHEMA = {
     fileKey: null,
     fallback: null,
     owner: 'diagnostic',
-    docGap: '只进 describeConfig().env 快照（排错时确认 addon 协议版本），不是配置输入',
+    docGap: null,
   },
   DSH_BLENDER_CONFIG: {
     fileKey: null,
@@ -101,7 +101,7 @@ export const ENV_SCHEMA = {
     fileKey: 'launchAgentUrl',
     fallback: 'http://127.0.0.1:9878',
     owner: 'config',
-    docGap: 'WSL 启动代理（microsoft/WSL#41173 规避）还没有写进 docs/配置参考.md 的变量表',
+    docGap: null,
   },
   DSH_BLENDER_LEASE_TTL_MS: {
     fileKey: 'leaseTtlMs',
@@ -149,7 +149,7 @@ export const ENV_SCHEMA = {
     fileKey: 'workerPort',
     fallback: '9879',
     owner: 'config',
-    docGap: 'DSH_BLENDER_WORKER_PORT 的早期别名（3.2 之前的写法）；文档只写正式名',
+    docGap: null,
   },
 } as const satisfies Record<string, EnvSetting>
 
