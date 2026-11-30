@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### 2026-11-30 公理化审计修复第一批（写门 / ensure 表 / barrel / 路由契约 / 双引擎）
+
+> 依据 [AXIOMATIC-AUDIT.md](AXIOMATIC-AUDIT.md)：包级解耦成立，但"解耦"已退化为"加一层"（入口 18 跳、单路由类型闭包 55%、能力税 29 文件）。本批只做报告里"必需 vs 反噬"判定为反噬、且风险可控的五项。
+
+- **写门单入口**：新增 `runtime/http/write-gate.ts`（`writeGate(path,payload)` / `isWriteRequest`）。10 条路由从
+  `shouldGateWrite(...) ? leaseGate(...) : null` 改为一次调用；`HttpRouteDeps` 删 `isReadOnly` / `leaseGate` 两个孤儿字段。
+- **路由契约收紧**：`HttpRouteDeps` 删 `[k: string]: unknown` 索引签名，补声明 `HOST` / `gatewayOwner` / `gatewayControl`，
+  删 3 个死字段（`bump` / `trimJob` / `clampIntParam`）。未声明字段从"静默合法"变编译错误。
+- **ensure 收表**：`PlanCallDeps` 的 35 个 `ensureXxx` → `ensure: Record<EnsureName, () => Promise<unknown>>`（40 → 6 字段）。
+- **删 catalog barrel**：`runtime/catalog/index.ts`（`export *` ×4）删除，13 个消费者直连 `data/tools/commands/logic`；
+  债务台账 15 → 14 条。
+- **`/job` 写面收口**：legacy 的 `start` / `kill` 返回 **410** `use_surface_queue`（那套 `engine.job.start/kill`
+  是 0 处归属校验的第二引擎）；只读的 `status` / `collect` / `list` / `wait` 暂留（`execution/jobs` 持有 ledger
+  恢复，接进 `JobQueue` 后再一并退役）。宿主与本地无头车道本就带 surface，`/host/jobs` 自省视图不变。
+
+**度量**：路由平均值级闭包 **17.2 → 6.9**、值级深度 **4.9 → 2.6**、barrel **32 → 31**、`HttpRouteDeps` **29 → 23**、
+`PlanCallDeps` **40 → 6**。**契约计数不变**：6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12。
+**验证**：typecheck / lint / format:check 全绿；unit 145·1373、integration 32·309、contract 50·444。
+
 ### 2026-11-30 下线三份内部工作文档（引用与门禁同步收口）
 
 > 三份文档记的是当时的过程态（外部项目差距分析 / 已知问题台账 / 外部回执问题清单），继续维护只会与

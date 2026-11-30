@@ -440,7 +440,11 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 **验证**：`typecheck` / `lint`（eslint + 6 个 check）/ `format:check` 全绿；unit **145 文件 / 1371 通过**（2 skipped）；integration **32 / 309**；contract **50 / 444**；`check-structure` / `check-no-shims`（2 facades）/ `check-build` / `check-import-boundaries` / `check-local-ops` / `check-routes` 全 PASS。**契约计数不变**（6 工具 / 39 family / 275 op / 46 路由行 / 45 模块 / 29 HTTP 路由 / protocol 12）。
 
-**未做（下一批）**：P0-B 路由能力化（`HttpRouteDeps` 拆 4 个窄接口）、P0-D `/job` 双引擎收口（需先决定 legacy 410 还是补归属校验）、P0-A 剩余 barrel（`foundation/output/index.ts` fan-in 17、`foundation/kernel/index.ts` fan-in 15、`execution/jobs/index.ts`）。
+| `/job` 写面收口 | legacy 的**写 op**（`start` / `kill`）返回 **410** `use_surface_queue`：那套 `engine.job.start/kill` 是 0 处归属校验的第二引擎；**只读 op**（`status` / `collect` / `list` / `wait`）暂留 `execution/jobs`（它持有 ledger 恢复） | 危险面（无归属启停）归零；读面双源记为下一刀（需把 ledger 恢复接进 `JobQueue`） |
+
+**验证（第二批追加）**：`/job` 的 3 个矩阵 aspect 与 lease 语义改为断言 410；`job-queue-api`（归属拒绝）与 `backend-routes`（29 路由）全绿。
+
+**未做（下一批）**：P0-B 路由能力化（`HttpRouteDeps` 拆 4 个窄接口）、`/job` 读面双源（把 `execution/jobs` 的 ledger 恢复接进 `JobQueue.status` 后可让 legacy 读 op 一并 410）、P0-A 剩余 barrel（`foundation/output/index.ts` fan-in 17、`foundation/kernel/index.ts` fan-in 15、`execution/jobs/index.ts`）。
 
 ---
 

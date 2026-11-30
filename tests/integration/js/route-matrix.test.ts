@@ -560,7 +560,7 @@ const NORMAL: Array<[string, () => Promise<string>]> = [
       expect(j.ok).toBe(true)
       expect(j.op).toBe('list')
       expect(Array.isArray(j.jobs)).toBe(true)
-      return '200 application/json · ok=true op=list jobs 数组'
+      return '200 application/json · 只读 list 仍读 execution/jobs（写面已收口到队列）'
     },
   ],
   [
@@ -849,7 +849,7 @@ const INVALID: Array<[string, () => Promise<string>]> = [
     async () => {
       expectJson(await call('/job', { method: 'POST', raw: 'not-json' }), 200)
       expectJson(await call('/job'), 404)
-      return 'malformed JSON→200 json；GET→404（非 500）'
+      return 'malformed JSON→200 json（op 回退 list）；GET→404（非 500）'
     },
   ],
   [
@@ -1180,7 +1180,8 @@ const LEASE_SPECS: Record<string, LeaseSpec> = {
   '/worker': { kind: 'gated', write: { op: 'exec', code: 'x = 1' }, read: { op: 'status' } },
   '/txn': { kind: 'gated', write: { op: 'snapshot' }, read: { op: 'list' } },
   '/preset': { kind: 'gated', write: { op: 'save' }, read: { op: 'list' } },
-  '/job': { kind: 'gated', write: { op: 'start' }, read: { op: 'list' } },
+  // 写面已收口：legacy start 不再走 lease，而是 410；读面 list 仍 200
+  '/job': { kind: 'exempt', method: 'POST', body: { op: 'start' }, expected: 410 },
   '/host/scene-items': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/jobs': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/jobs/log': { kind: 'exempt', method: 'GET', expected: 200 },

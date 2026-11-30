@@ -44,6 +44,7 @@ afterAll(async () => {
   await backend.stop()
 })
 
+// 只读 status 仍由 execution/jobs 回答（它持有 ledger 恢复）；写面已收口到队列
 const status = async (id: string) => {
   const response = await backend.post('/job', { op: 'status', id })
   expect(response.status).toBe(200)
