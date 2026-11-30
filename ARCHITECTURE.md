@@ -54,9 +54,9 @@
 | Python import / 跨域 import | **940 / 0** | 守卫：`tests/unit/python/test_runtime_layout.py` |
 | Python 源码层 SCC | **5 个单点**（import + API 字面） | §7.2 |
 | 模块 fan-in 前 5 | config **57**、foundation/json **53**、contracts/dynamic **50**、paths **32**、src/constants **27** | 直接 import |
-| `DSH_*` 环境变量 | **46**（config.ts 独占 24 处读取） | 排除 vendored |
-| 契约规模 | 6 / 38 / 270 / 45 / 44 / 25 / 29 / 12 | 见 §2.8 |
-| 债务台账 | 函数预算 **110**、路径例外 **15**（file-budget 4 / py-private-import 8 / reexport 3） | `config/*.json` |
+| `DSH_*` 环境变量 | 唯一 **88** / 出现 **312 次**（config.ts 内 30 处） | `grep -rhoE "DSH_[A-Z0-9_]+"` |
+| 契约规模 | 6 / 39 / 275 / 46 / 45 / 25 / 29 / 12 | 见 §2.8 |
+| 债务台账 | 函数预算 **110**、路径例外 **14**（file-budget 4 / py-private-import 8 / reexport 2） | `config/*.json` |
 | 测试面 | **312** 文件（ts/mjs/py） | `tests/**` |
 
 ### 1.3 未做与 `[待核实]`
@@ -445,6 +445,19 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 **验证（第二批追加）**：`/job` 的 3 个矩阵 aspect 与 lease 语义改为断言 410；`job-queue-api`（归属拒绝）与 `backend-routes`（29 路由）全绿。
 
 **未做（下一批）**：P0-B 路由能力化（`HttpRouteDeps` 拆 4 个窄接口）、`/job` 读面双源（把 `execution/jobs` 的 ledger 恢复接进 `JobQueue.status` 后可让 legacy 读 op 一并 410）、P0-A 剩余 barrel（`foundation/output/index.ts` fan-in 17、`foundation/kernel/index.ts` fan-in 15、`execution/jobs/index.ts`）。
+
+### 7.13 审计修复第二批（系统性并行：barrel / 契约门 / Python API 名 / 薄路由 port）
+
+| 线 | 改动 | 度量 |
+|---|---|---|
+| execution barrel | 删 `runtime/execution/jobs/{index,script/index,start/index}.ts`；消费者直连具体模块；`core/engine/index.ts` 的 `JobView` / `WorkerView` 改为显式本地签名，不再用 `ReturnType<typeof createJobsApi>` | barrel **32 → 28**；import `EngineSurface` 的路由不再拖入 execution/jobs + workers 子树 |
+| 契约门 | `capability.lock` 从手写副本改为生成物：`scripts/gen-capability-lock.mjs`（`--check` 进 `npm run lint` 链尾） | 一个事实两个可写真源的缺口关闭；lock 可复现 |
+| Python API 名 | `kit.API_NAMES`（10 个逻辑名）+ `api_name()`（未知键 KeyError）；8 个模块的 `api("…")` 收成 `_api(_api_name("…"))`；新增 `test_api_names.py` 门 | 跨域字符串调用从"只存在于实参里"变成**可查表 + 有门** |
+| 薄路由 port | 新增 `runtime/http/routes/ports.ts`（不依赖 core / execution / gateway）；`frame/view/headless/loop/perf/opt/preset/txn/job` 改用最小 port；`objArg` 移入 ports 单点定义 | 路由平均**类型闭包 167.6 → 63.8**（-62%），类型深度 **22 → 10.5** |
+
+**验证**：`typecheck` / `lint` / `format:check` 全绿；unit **146 / 1381**、contract **51 / 454**、integration **32 / 309**；pytest 全绿（含新增 `test_api_names.py` 4 条）。
+
+**未做**：`act / commands / health / plan / worker` 五条路由仍吃 `HttpRouteDeps`（它们需要 `SessionRegistry` / `EngineSurface` 的子类型化，下一刀）。
 
 ---
 

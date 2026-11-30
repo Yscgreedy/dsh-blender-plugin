@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { PerfRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 // HTTP 路由 /perf：性能诊断
-export function createPerfRoutes(E: HttpRouteDeps) {
+export function createPerfRoutes(E: PerfRouteDeps) {
   const { engine, json, writeGate, readBody, stats } = E
   return {
     async perf(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

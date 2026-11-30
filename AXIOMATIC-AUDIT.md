@@ -1,5 +1,7 @@
 # AXIOMATIC-AUDIT.md — 第二版公理化设计审计：解耦是否反噬
 
+> **状态**：本报告的 P0 反噬已落地两批（7 个提交：`8d076be` / `052d580` / `f6c74a2` / `45eb2bc` / `9fe1180` / `13d9924` + 薄路由 port，见 [CHANGELOG](CHANGELOG.md) 与 [ARCHITECTURE §7.12–7.13](ARCHITECTURE.md)）。**D2 路由类型闭包 169 → 63.8（-62%）、D3 barrel 32 → 28、D4 注入宽度 40 → 6**；**D1 值级最深仍 18 跳**——删掉 catalog/jobs 四个 barrel 后链条换了末端（`→ blender-detect → foundation/json`），剩下 `engine/index`、`kernel/index`、`output/index` 三个 barrel 是下一刀。报告正文保留**修复前**的度量作为基线。
+>
 > **对象**：dsh-blender-plugin @ `67a2c95`（2026-11-30）。上一版审计见 [ARCHITECTURE.md](ARCHITECTURE.md)（基线 `5476cb3`，2026-11-28），本报告**不复述**它，只做三件事：复算它、反驳它、补它没问的那个问题。
 > **方法**：Nam P. Suh 公理化设计（Axiomatic Design）——FR–DP 映射、独立公理（耦合矩阵 + 三角化）、信息公理（I 最小）、之字形分解。
 > **本报告独有视角**：**解耦反噬（decoupling backfire）**——为了消除耦合而引入的间接层，是否把"耦合"换成了"链条"。

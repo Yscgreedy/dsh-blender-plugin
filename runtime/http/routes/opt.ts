@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { OptRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 // HTTP 路由 /opt：优化
-export function createOptRoutes(E: HttpRouteDeps) {
+export function createOptRoutes(E: OptRouteDeps) {
   const { engine, json, writeGate, readBody, stats } = E
   return {
     async opt(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

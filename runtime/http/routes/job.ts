@@ -1,5 +1,23 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { HttpRouteDeps } from './deps.js'
+import type { JobQueue } from '../../core/queue/manager.js'
+import type { ReadBodyFn, RouteKitPort, StreamJsonFn } from './ports.js'
+
+/** 这条路由能看见的引擎作业面（不引用 EngineSurface，闭包限制在 queue 子树）。 */
+interface JobViewPort {
+  start: (opts: Record<string, unknown>) => Record<string, unknown>
+  status: (id: unknown) => Record<string, unknown>
+  collect: (id: unknown, tail?: number) => Record<string, unknown>
+  kill: (id: unknown) => Record<string, unknown>
+  list: () => Array<Record<string, unknown>>
+  wait: (id: unknown, timeoutMs?: number) => Promise<Record<string, unknown>>
+}
+
+interface JobRouteDeps extends RouteKitPort {
+  engine: { job: JobViewPort }
+  jobQueue: JobQueue
+  readBody: ReadBodyFn
+  streamJson: StreamJsonFn
+}
 import { errorCode, errorMessage, errorField } from '../../foundation/json.js'
 import { JobSurface, callerFromHeaders } from '../../core/queue/handler.js'
 
@@ -10,7 +28,7 @@ import { JobSurface, callerFromHeaders } from '../../core/queue/handler.js'
  * lease: a job belongs to a caller, not to whoever holds the GUI lease.
  */
 async function handleQueueSurface(
-  E: HttpRouteDeps,
+  E: JobRouteDeps,
   req: IncomingMessage,
   res: ServerResponse,
   payload: Record<string, unknown>,
@@ -43,7 +61,7 @@ function jobFailure(e: unknown, op: string, lastError: string): Record<string, u
 }
 
 // HTTP 路由 /job：作业层
-export function createJobRoutes(E: HttpRouteDeps) {
+export function createJobRoutes(E: JobRouteDeps) {
   const { engine, json, pushRtt, readBody, stats, streamJson } = E
   return {
     async job(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

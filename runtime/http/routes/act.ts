@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
+import { objArg } from './ports.js'
 import type { HttpRouteDeps } from './deps.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { currentCaller } from '../caller.js'

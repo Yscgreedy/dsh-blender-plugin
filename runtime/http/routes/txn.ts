@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { TxnRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 // HTTP 路由 /txn：事务
-export function createTxnRoutes(E: HttpRouteDeps) {
+export function createTxnRoutes(E: TxnRouteDeps) {
   const { engine, json, writeGate, readBody, stats, streamJson } = E
   return {
     async txn(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

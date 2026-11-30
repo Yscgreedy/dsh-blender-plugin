@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { FrameRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 // HTTP 路由 /frame：单帧 PNG
-export function createFrameRoutes(E: HttpRouteDeps) {
+export function createFrameRoutes(E: FrameRouteDeps) {
   const { engine, json, pushRtt, stats } = E
   return {
     async frame(req: IncomingMessage, res: ServerResponse, url: URL, _p: string): Promise<void> {

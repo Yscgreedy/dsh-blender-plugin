@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { objArg } from './deps.js'
-import type { HttpRouteDeps } from './deps.js'
+import { objArg } from './ports.js'
+import type { ViewRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 // HTTP 路由 /view：自定义视角
-export function createViewRoutes(E: HttpRouteDeps) {
+export function createViewRoutes(E: ViewRouteDeps) {
   const { engine, json, pushRtt, readBody, stats } = E
   return {
     async view(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {

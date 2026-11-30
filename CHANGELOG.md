@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 2026-11-30 公理化审计修复第二批（并行：barrel / 契约门 / Python API 名 / 薄路由 port）
+
+> 四项互不依赖的收口并行落地；每项都有对应门，避免"改完就回退"。
+
+- **execution barrel 收敛**：删 `jobs/{index,script/index,start/index}.ts`，消费者直连具体模块；
+  `core/engine/index.ts` 的 `JobView`/`WorkerView` 改显式本地签名，不再 `ReturnType<typeof createJobsApi>`。
+  barrel **32 → 28**，`EngineSurface` 不再拖入 execution/jobs+workers 子树。
+- **capability.lock 生成化**：新增 `scripts/gen-capability-lock.mjs`（`--check` 进 `npm run lint` 链尾），
+  lock 从"手写冻结副本"变派生值，两个可写真源的缺口关闭。
+- **Python API 名收口**：`kit.API_NAMES`（10 个逻辑名）+ `api_name()`（未知键 KeyError）；
+  8 个模块的 `api("…")` 改为 `_api(_api_name("…"))`；新增 `tests/unit/python/test_api_names.py` 门。
+- **薄路由 port 化**：新增 `runtime/http/routes/ports.ts`（不含 core/execution/gateway 依赖），
+  `frame/view/headless/loop/perf/opt/preset/txn/job` 九条路由改用最小 port；
+  路由平均**类型闭包 167.6 → 63.8**、类型深度 **22 → 10.5**；新增 `route-port-isolation.test.ts` 防回退。
+
+**验证**：typecheck / lint / format 全绿；unit **146 / 1381**、contract **51 / 454**、integration **32 / 309**、pytest 全绿。
+
 ### 2026-11-30 公理化审计修复第一批（写门 / ensure 表 / barrel / 路由契约 / 双引擎）
 
 > 依据 [AXIOMATIC-AUDIT.md](AXIOMATIC-AUDIT.md)：包级解耦成立，但"解耦"已退化为"加一层"（入口 18 跳、单路由类型闭包 55%、能力税 29 文件）。本批只做报告里"必需 vs 反噬"判定为反噬、且风险可控的五项。
