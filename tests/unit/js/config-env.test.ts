@@ -38,7 +38,8 @@ describe('declarative env schema', () => {
       expect(['config', 'blender-detect', 'diagnostic'], name).toContain(setting.owner)
       expect(setting.fallback === null || typeof setting.fallback === 'string', name).toBe(true)
       expect(setting.fileKey === null || typeof setting.fileKey === 'string', name).toBe(true)
-      expect(setting.docGap === null || setting.docGap.length >= 16, name).toBe(true)
+      const gap = (setting as { docGap: string | null }).docGap
+      expect(gap === null || gap.length >= 16, name).toBe(true)
     }
   })
 
