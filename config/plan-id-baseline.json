@@ -1,11 +1,11 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-11-30T03:51:01.583Z",
+  "generatedAt": "2026-11-30T04:18:29.081Z",
   "mode": "warn",
   "totals": {
-    "all": 1766,
-    "exempt": 1766,
+    "all": 1776,
+    "exempt": 1776,
     "residual": 0
   },
   "byPrefix": {},
@@ -82,8 +82,8 @@
       "residual": 0
     },
     "docs/待办收益审计-2026-11-30.md": {
-      "count": 159,
-      "exempt": 159,
+      "count": 169,
+      "exempt": 169,
       "residual": 0
     },
     "docs/操作教程.md": {
