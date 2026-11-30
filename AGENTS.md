@@ -116,3 +116,4 @@ review failure.
 | Test layers and fixtures | [tests/README.md](tests/README.md) |
 | Version history and migrations | [CHANGELOG.md](CHANGELOG.md) · [MIGRATIONS.md](MIGRATIONS.md) |
 | Open work items and their benefit ranking (user vs developer) | [docs/待办收益审计-2026-11-30.md](docs/待办收益审计-2026-11-30.md) |
+| 3.3.x post-release follow-ups (hidden-desktop GL/parity, Linux preview, extension review, upgrade reports) | [docs/发布后跟进-3.x.md](docs/发布后跟进-3.x.md) |
