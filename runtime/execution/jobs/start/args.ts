@@ -8,8 +8,8 @@ import { workdirStagingWarning } from '../../../proc_env.js'
 import { errorMessage } from '../../../foundation/json.js'
 import { jobArtifacts } from '../snapshot.js'
 import type { JobRecord } from '../types.js'
-import type { PreparedJob } from '../script/index.js'
-import type { JobStartDeps } from './index.js'
+import type { PreparedJob } from '../script/build.js'
+import type { JobStartDeps } from './start.js'
 
 export function buildJobRecord(p: PreparedJob): JobRecord {
   const j: JobRecord = {

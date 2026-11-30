@@ -65,7 +65,7 @@
       "lines": 100,
       "branches": 100
     },
-    "runtime/execution/jobs/index.ts": {
+    "runtime/execution/jobs/create.ts": {
       "lines": 100,
       "branches": 66.66
     },

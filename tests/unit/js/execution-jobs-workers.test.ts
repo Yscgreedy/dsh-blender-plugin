@@ -147,7 +147,7 @@ vi.mock('../../../runtime/execution/ledger/index.js', () => ({
   createLedger: vi.fn(),
 }))
 
-import { createJobsApi } from '../../../runtime/execution/jobs/index.js'
+import { createJobsApi } from '../../../runtime/execution/jobs/create.js'
 import { createWorkersApi } from '../../../runtime/execution/workers/index.js'
 
 const TMP_DIRS: string[] = []

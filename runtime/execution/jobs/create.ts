@@ -1,16 +1,14 @@
-// 作业层入口（拆分）：start/status/collect/wait/kill/list
+// 作业层装配（原 barrel 删除后的实体落点）：start/status/collect/wait/kill/list 共用一个 ctx。
 import { createLedger } from '../ledger/index.js'
-import type { JobsDeps } from './types.js'
-import { jobDir, jobArtifacts, jobSnapshot, tailFile } from './snapshot.js'
-import { jobStart, jobStatus, jobCollect, jobWait, jobList } from './api.js'
+import type { JobRecord, JobsDeps } from './types.js'
+import { jobArtifacts, jobDir, jobSnapshot, tailFile } from './snapshot.js'
+import { jobCollect, jobList, jobStart, jobStatus, jobWait } from './api.js'
 import type { JobsCtx } from './api.js'
 import { jobKill } from './kill.js'
 
-export type { JobsDeps, JobRecord } from './types.js'
-
 export function createJobsApi(E: JobsDeps) {
   const ledger = E.ledger || createLedger(E)
-  const jobs = new Map<string, import('./types.js').JobRecord>()
+  const jobs = new Map<string, JobRecord>()
   const ctx: JobsCtx = { E, jobs, ledger }
   return {
     jobs,
