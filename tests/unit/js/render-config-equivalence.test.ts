@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { buildJobArgs } from '../../../runtime/core/queue/job-args.js'
 import type { JobRecord } from '../../../runtime/core/queue/types.js'
 import {
+  RenderConfigError,
   buildRenderConfig,
   renderConfigPrelude,
   type RenderConfig,
@@ -27,6 +28,16 @@ import { PKG_ROOT, pkgPath } from '../../helpers/pkg'
  */
 const PY = process.env.PYTHON || 'python'
 const PROBE = pkgPath('tests', 'helpers', 'prelude_probe.py')
+const EXEC_HELPER = pkgPath('tests', 'helpers', 'prelude_exec.py')
+/**
+ * 19b 有意改变的两条输入路径（其余用例必须与旧实现等价）：
+ *   · device-unknown：未知 device 从「静默 auto」改成起进程前 fail-closed；
+ *   · camera-true：场景没有相机时从「静默 no-op」改成失败（fixture 的 fake 场景没有相机）。
+ */
+const CHANGED_IN_19B: Record<string, 'invalid' | 'apply_failed'> = {
+  'device-unknown': 'invalid',
+  'camera-true': 'apply_failed',
+}
 
 interface LegacyCase {
   name: string
@@ -111,6 +122,27 @@ function runPrelude(prelude: string, spec: Record<string, unknown>, dir: string)
   return JSON.parse(line) as ProbeResult
 }
 
+/** 19b 的失败路径会 os._exit(1)：用子进程拿真实退出码与 stdout。 */
+function runWithExit(
+  prelude: string,
+  spec: Record<string, unknown>,
+  dir: string,
+): { exit: number; stdout: string } {
+  const preludePath = path.join(dir, 'prelude-exit.py')
+  fs.writeFileSync(preludePath, prelude)
+  const specPath = path.join(dir, 'spec-exit.json')
+  fs.writeFileSync(specPath, JSON.stringify(spec))
+  const run = spawnSync(PY, [EXEC_HELPER, preludePath, specPath], {
+    cwd: PKG_ROOT,
+    encoding: 'utf8',
+    timeout: 120000,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+  })
+  const line = (run.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop()
+  if (!line) throw new Error('prelude_exec 无输出：' + (run.stderr || ''))
+  return JSON.parse(line) as { exit: number; stdout: string }
+}
+
 /** 与 fixture 的差异（空数组 = 等价）。mutation 用例直接断言它非空。 */
 function differences(item: LegacyCase, probe: ProbeResult, dir: string): string[] {
   const problems: string[] = []
@@ -118,10 +150,20 @@ function differences(item: LegacyCase, probe: ProbeResult, dir: string): string[
   if (probe.exit !== item.exit) problems.push('exit: ' + probe.exit + ' != ' + item.exit)
   if (JSON.stringify(normalize(probe.state, dir)) !== JSON.stringify(normalize(item.state, dir)))
     problems.push('state drift: ' + JSON.stringify(normalize(probe.state, dir)))
+  // 19b 给 applied 追加了 ok/field/failures/resolution/format/output/camera；
+  // 这里只比对旧回执里出现过的字段（旧字段必须逐字不变，新字段由 fail-closed 单测覆盖）。
+  const legacyReceipt = item.receipt
+    ? Object.fromEntries(
+        Object.keys(item.receipt).map((key) => [
+          key,
+          (probe.receipt as Record<string, unknown> | null)?.[key] ?? null,
+        ]),
+      )
+    : null
   if (
-    JSON.stringify(normalize(probe.receipt, dir)) !== JSON.stringify(normalize(item.receipt, dir))
+    JSON.stringify(normalize(legacyReceipt, dir)) !== JSON.stringify(normalize(item.receipt, dir))
   )
-    problems.push('receipt drift: ' + JSON.stringify(normalize(probe.receipt, dir)))
+    problems.push('receipt drift: ' + JSON.stringify(normalize(legacyReceipt, dir)))
   if (
     item.ok === false &&
     item.errorKind &&
@@ -155,8 +197,30 @@ describe('#19 render prelude equivalence (legacy vs structured payload)', () => 
         const params = substitute(item.params, dir)
         params.file = blend
         params.outdir = path.join(dir, 'outdir')
+        const changed = CHANGED_IN_19B[item.name]
+        if (changed === 'invalid') {
+          let thrown: unknown
+          try {
+            buildJobArgs(recordFor(params, 'job-' + item.name), dir)
+          } catch (error) {
+            thrown = error
+          }
+          expect(thrown).toBeInstanceOf(RenderConfigError)
+          expect((thrown as RenderConfigError).field).toBe('device')
+          return
+        }
         const built = buildJobArgs(recordFor(params, 'job-' + item.name), dir)
         const prelude = built.args[built.args.indexOf('--python-expr') + 1]
+        if (!item.ok || changed === 'apply_failed') {
+          // 失败路径：19b 打印 DSH_RENDER_ERROR 后硬退出；比较退出码与结构化标记。
+          const probe = runWithExit(prelude, item.spec, dir)
+          expect(probe.exit).toBe(1)
+          expect(probe.stdout).toContain('DSH_RENDER_ERROR ')
+          expect(probe.stdout).toContain(
+            changed === 'apply_failed' ? '"field": "camera"' : '"field": "engine"',
+          )
+          return
+        }
         const probe = runPrelude(prelude, item.spec, dir)
         expect(differences(item, probe, dir)).toEqual([])
       } finally {

@@ -678,12 +678,15 @@ describe('3.1 render pre_script runs before the prelude (Q-5)', () => {
     const base = { file: blend, resolution: [16, 16], frames: [1, 1] }
 
     const built = buildJobArgs(jobRecord('render', { ...base, pre_script: PRE }), dir)
-    // 顺序：-b --factory-startup -P pre.py --python-expr <prelude>：pre_script 在 prelude **之前**。
+    // 顺序：-b --factory-startup --python-exit-code 1 -P pre.py --python-expr <prelude>：
+    // pre_script 在 prelude **之前**；--python-exit-code 让前置脚本异常变成非零退出（#19b）。
     expect(built.args[1]).toBe('-b')
     expect(built.args[2]).toBe('--factory-startup')
-    expect(built.args[3]).toBe('-P')
-    expect(String(built.args[4]).endsWith('pre.py')).toBe(true)
-    expect(built.args[5]).toBe('--python-expr')
+    expect(built.args[3]).toBe('--python-exit-code')
+    expect(built.args[4]).toBe('1')
+    expect(built.args[5]).toBe('-P')
+    expect(String(built.args[6]).endsWith('pre.py')).toBe(true)
+    expect(built.args[7]).toBe('--python-expr')
     // 内容只落临时文件，不进 argv / argsTail（回执里也就没有脚本正文）。
     expect(fs.readdirSync(dir)).toContain('pre.py')
     expect(fs.readFileSync(path.join(dir, 'pre.py'), 'utf8')).toContain('PRE_SECRET')
@@ -694,7 +697,7 @@ describe('3.1 render pre_script runs before the prelude (Q-5)', () => {
     expect(plain.args).not.toContain('-P')
     expect(plain.args[1]).toBe('-b')
     expect(plain.args[2]).toBe('--factory-startup')
-    expect(plain.args[3]).toBe('--python-expr')
+    expect(plain.args[plain.args.indexOf('--python-expr') - 1]).toBe('1')
     expect(plain.args.filter((a) => a === '--python-expr')).toHaveLength(1)
     fs.rmSync(dir, { recursive: true, force: true })
   })
