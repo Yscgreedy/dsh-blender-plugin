@@ -202,7 +202,7 @@ function validate(action: string, args: Record<string, unknown>): string | null 
   }
   if (NEED_SESSION.includes(action) && !present(args.session_id)) return action + ' 需要 session_id'
   if (action === 'grant' && parseScopes(args.scopes ?? args.scope) === undefined)
-    return 'grant 需要 scopes（exclusive | collection:名 | prefix:名 | object:名）'
+    return 'grant 需要 scopes（exclusive | collection:名 | prefix:名 | object:名 | aspect:名 | frames:START-END）'
   if (action === 'revoke' && !present(args.grant_id)) return 'revoke 需要 grant_id'
   if (action === 'lock' && !present(args.scopes ?? args.scope))
     return 'lock 需要 scopes（object:名 | collection:名；整场冻结用人类 pause）'

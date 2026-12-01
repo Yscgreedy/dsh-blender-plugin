@@ -10,6 +10,8 @@ import {
   markHumanRead,
   releaseHumanLocks,
 } from './human-edits.js'
+import { parseScopeTokens } from './scopes.js'
+import { invalidScopeFailure } from './scope-errors.js'
 import type { HumanEditInput, HumanLockView } from './human-edits.js'
 import { presenceRows, setSelection, setView } from './presence.js'
 import { pyTimeoutFailure, waitForPyLock } from './py-lock.js'
@@ -508,7 +510,11 @@ export class SessionRegistry {
     scopes: unknown,
   ): SessionResult<{ cleared: number }> {
     this.prune()
-    return markHumanRead(this.sessions, c, sessionId, scopes)
+    // mark_read is a scope declaration too: a typo must not silently clear 0
+    // (issue #34 — 非法 aspect 在每条声明路径上都是 invalid_params).
+    const tokens = parseScopeTokens(scopes)
+    if (tokens.invalid.length) return invalidScopeFailure(tokens, 'mark_read', sessionId)
+    return markHumanRead(this.sessions, c, sessionId, tokens.scopes)
   }
 
   /**

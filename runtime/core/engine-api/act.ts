@@ -3,6 +3,10 @@ import { ACT_WRAPPER } from '../../paths.js'
 import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { enrichError } from '../../foundation/errors.js'
 import { planOpCrossChannelHint } from '../../catalog/logic.js'
+import { auditAspectDatablocks } from '../sessions/aspect-audit.js'
+import { formatScopeViolation } from '../sessions/scope-receipt.js'
+import { aspectAuditTable } from '../sessions/scopes.js'
+import type { ScopeSpec } from '../sessions/scopes.js'
 import type { EngineApiDeps } from './index.js'
 
 /** The wrapper prints exactly one DSH_ACT_OK / DSH_ACT_ERR marker line. */
@@ -27,8 +31,14 @@ function parseActMarker(raw: string): {
 }
 
 /** Diagnostics → scope failure fields (kept out of actOutcome's budget). */
-function scopeOutcome(diag: Record<string, unknown>): {
+function scopeOutcome(
+  diag: Record<string, unknown>,
+  scopes: readonly ScopeSpec[],
+): {
   attempted: string[]
+  datablocks: string[]
+  changedDatablocks: string[]
+  datablockTruncated: boolean
   rolledBack: string[]
   unrolled: string[]
   purgedMeshes: string[]
@@ -36,25 +46,35 @@ function scopeOutcome(diag: Record<string, unknown>): {
   reason: string | null
 } {
   const attempted = Array.isArray(diag.scope_violations) ? diag.scope_violations.map(String) : []
+  // issue #34: the Python side reports the datablock paths it changed; whether they
+  // are inside the declared aspects is decided here, with the same ASPECTS table.
+  const audit = auditAspectDatablocks(diag.datablock_changes, scopes)
+  const datablocks = audit.violations.map((v) => v.path)
   const rolledBack = Array.isArray(diag.rolled_back) ? diag.rolled_back.map(String) : []
   const unrolled = Array.isArray(diag.unrolled) ? diag.unrolled.map(String) : []
   const purgedMeshes = Array.isArray(diag.purged_meshes) ? diag.purged_meshes.map(String) : []
   const purgedMaterials = Array.isArray(diag.purged_materials)
     ? diag.purged_materials.map(String)
     : []
-  const reason = attempted.length
-    ? 'scope_violation: ' +
-      String(attempted.length) +
-      ' 个改动对象不在 grant 声明的写作用域内' +
-      (rolledBack.length ? '；已回滚新建对象: ' + rolledBack.slice(0, 8).join(', ') : '') +
-      (purgedMeshes.length ? '；已清 datablock: ' + purgedMeshes.slice(0, 8).join(', ') : '') +
-      (unrolled.length
-        ? '；未回滚（已存在对象被改）: ' +
-          unrolled.slice(0, 8).join(', ') +
-          ' → 用 session txn restore 或手工清理'
-        : '')
-    : null
-  return { attempted, rolledBack, unrolled, purgedMeshes, purgedMaterials, reason }
+  const reason = formatScopeViolation({
+    objects: attempted,
+    datablocks,
+    rolledBack,
+    purgedMeshes,
+    unrolled,
+  })
+  return {
+    attempted,
+    datablocks,
+    // Judgement uses the full list above; only the receipt's change list is capped.
+    changedDatablocks: audit.changed.slice(0, 50),
+    datablockTruncated: audit.changed.length > 50,
+    rolledBack,
+    unrolled,
+    purgedMeshes,
+    purgedMaterials,
+    reason,
+  }
 }
 /**
  * 反馈 4: FINISHED is not success. A bpy.ops call that changed nothing (empty
@@ -78,11 +98,23 @@ function crossCallFields(
   }
 }
 
+/** Datablock-audit fields of the receipt (issue #34): kept out of actOutcome's budget. */
+function datablockOutcome(scope: ReturnType<typeof scopeOutcome>): Record<string, unknown> {
+  return {
+    datablockChanges: scope.changedDatablocks,
+    datablockChangesTruncated: scope.datablockTruncated,
+    datablockViolations: scope.datablocks,
+    // 材质指纹只看节点数与 Principled 输入：标记成 partial，别让回执显得全知。
+    materialAudit: 'partial',
+  }
+}
+
 function actOutcome(
   p: Record<string, unknown>,
   errLine: string | null,
   ms: number,
   file: unknown,
+  scopes: readonly ScopeSpec[],
 ): Record<string, unknown> {
   const diag =
     p.diagnostics && typeof p.diagnostics === 'object'
@@ -91,7 +123,7 @@ function actOutcome(
   const cancelled = Number(diag.cancelled_ops || 0) > 0
   const noEffect = diag.no_effect === true
   const uvFailed = diag.uv_failed === true
-  const scope = scopeOutcome(diag)
+  const scope = scopeOutcome(diag, scopes)
   const scopeReason = scope.reason
   const reason =
     scopeReason ??
@@ -143,6 +175,11 @@ function actOutcome(
     hasOps: diag.has_ops === true,
     fileOps: diag.file_ops === true,
     scopeViolations: scope.attempted,
+    ...datablockOutcome(scope),
+    changedObjectTypes:
+      diag.changed_object_types && typeof diag.changed_object_types === 'object'
+        ? (diag.changed_object_types as Record<string, unknown>)
+        : {},
     rolledBack: scope.rolledBack,
     unrolled: scope.unrolled,
     purgedMeshes: scope.purgedMeshes,
@@ -167,7 +204,13 @@ export function createActApi(E: EngineApiDeps) {
         'import json as _dsh_scope_json\n_dsh_write_scope = _dsh_scope_json.loads(' +
         JSON.stringify(JSON.stringify(scope ?? null)) +
         ')\n'
-      const wrapped = KERNEL_BOOTSTRAP + '\n' + scopeInit + ACT_WRAPPER(src)
+      // The aspect table travels with the call so Python can decide object-type
+      // ownership inside the rollback guard without a second copy of the table.
+      const aspectInit =
+        'import json as _dsh_aspect_json\n_dsh_aspect_table = _dsh_aspect_json.loads(' +
+        JSON.stringify(JSON.stringify(aspectAuditTable())) +
+        ')\n'
+      const wrapped = KERNEL_BOOTSTRAP + '\n' + scopeInit + aspectInit + ACT_WRAPPER(src)
       const t0 = Date.now()
       const res = await addon.send('execute_code', { code: wrapped }, timeoutMs)
       const resRec =
@@ -175,7 +218,7 @@ export function createActApi(E: EngineApiDeps) {
       const raw = resRec && typeof resRec.result === 'string' ? resRec.result : ''
       const ms = Date.now() - t0
       const { p, errLine } = parseActMarker(raw)
-      if (p) return actOutcome(p, errLine, ms, file)
+      if (p) return actOutcome(p, errLine, ms, file, Array.isArray(scope) ? scope : [])
       return {
         ok: true,
         executed: true,

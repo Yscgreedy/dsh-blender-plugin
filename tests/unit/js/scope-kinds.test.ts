@@ -7,11 +7,11 @@
  *  2) 既有 grants 冲突判决不变 —— 新 kind 只在同名/区间相交时才是冲突，
  *     exclusive 仍然与一切重叠。
  *
- * 不变式：aspect/frames 是**静态 op 的声明式写作用域**；写后对象校验
- * （scopeCoversObject）对它们一律返回 false，py 必须声明 object/collection/prefix。
+ * issue #34 起：aspect 是闭集（见 scopes.ts ASPECTS），py 可以声明 aspect —— 写后由
+ * datablock 表审计；frames 仍是纯静态 op 作用域，py 声明它会 fail-closed。
+ * scopeCoversObject 对 aspect 只认该面拥有的对象类型（LIGHT / CAMERA），对 frames 一律 false。
  *
- * task-8 收口：human-edits 不再按对象名把 aspect/frames 当 prefix 比对；py 声明这两个
- * kind 直接 fail-closed（invalid_params），静态 op 照旧放行。
+ * task-8 收口：human-edits 不再按对象名把 aspect/frames 当 prefix 比对。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -45,11 +45,15 @@ describe('parseScope / parseScopes: aspect and frames', () => {
     }
   })
 
-  it('parses any other non-empty aspect value (only the same name overlaps)', () => {
-    expect(parseScope('aspect:  background  ')).toEqual({ kind: 'aspect', value: 'background' })
-    expect(parseScope('aspect:World')).toEqual({ kind: 'aspect', value: 'World' })
-    // case-sensitive, like collection/object values
-    expect(parseScope('aspect:World')).not.toEqual(parseScope('aspect:world'))
+  it('refuses any aspect outside the closed enum (issue #34)', () => {
+    // 旧行为是"任意非空值都算一个私有面"：aspect:light 与 aspect:lights 互不重叠，
+    // 等于各写各的。现在拼错在解析层就失败，由写门回 invalid_params。
+    expect(parseScope('aspect:  background  ')).toBeNull()
+    expect(parseScope('aspect:World')).toBeNull()
+    expect(parseScope('aspect:light')).toBeNull()
+    expect(parseScope('aspect:scene-settings')).toBeNull()
+    // 白名单内的名字大小写敏感地按表拼写收下（见 scope-aspect-audit.test.ts）。
+    expect(parseScope('aspect:lights')).toEqual({ kind: 'aspect', value: 'lights' })
   })
 
   it('rejects an aspect with no value', () => {
@@ -438,18 +442,17 @@ describe('py fail-closed: aspect/frames are static-op scopes only (task-8)', () 
     return { registry, sessionId: String(ok.session.id) }
   }
 
-  it('refuses a py write declared as aspect/frames with invalid_params', async () => {
+  it('refuses a py write declared as frames with invalid_params', async () => {
     const { registry, sessionId } = owned()
-    for (const declared of ['aspect:world', 'frames:1-48', ['frames:7-12']]) {
+    for (const declared of ['frames:1-48', ['frames:7-12']]) {
       const denied = registry.authorizeWrite(main(), sessionId, declared, { py: true })
       expect(denied.ok, JSON.stringify(declared)).toBe(false)
       if (denied.ok) return
       expect(denied.code).toBe('invalid_params')
-      expect(denied.fix).toContain('object/collection/prefix')
-      expect(denied.fix).toContain('static-op')
+      expect(denied.fix).toContain('object/collection/prefix/aspect')
     }
     // The evidence names what was refused, and the whole declaration stays visible.
-    const mixed = registry.authorizeWrite(main(), sessionId, 'collection:COL_A, aspect:world', {
+    const mixed = registry.authorizeWrite(main(), sessionId, 'collection:COL_A, frames:1-48', {
       py: true,
     })
     expect(mixed.ok).toBe(false)
@@ -459,12 +462,12 @@ describe('py fail-closed: aspect/frames are static-op scopes only (task-8)', () 
     expect(evidence.py).toBe(true)
     expect(evidence.requested).toEqual([
       { kind: 'collection', value: 'COL_A' },
-      { kind: 'aspect', value: 'world' },
+      { kind: 'frames', value: '1-48' },
     ])
-    expect(evidence.offending).toEqual([{ kind: 'aspect', value: 'world' }])
+    expect(evidence.offending).toEqual([{ kind: 'frames', value: '1-48' }])
 
     // beginPy goes through the same gate and never takes the py lock.
-    const begun = await registry.beginPy(main(), sessionId, 0, ['aspect:world'])
+    const begun = await registry.beginPy(main(), sessionId, 0, ['frames:1-48'])
     expect(begun.ok).toBe(false)
     if (!begun.ok) expect(begun.code).toBe('invalid_params')
     expect(registry.endPy(main(), sessionId).ok).toBe(true)
@@ -478,6 +481,9 @@ describe('py fail-closed: aspect/frames are static-op scopes only (task-8)', () 
     expect(registry.authorizeWrite(main(), sessionId, 'aspect:lights, frames:1-48').ok).toBe(true)
     // py keeps working with a real object identity.
     expect(registry.authorizeWrite(main(), sessionId, 'object:Cube', { py: true }).ok).toBe(true)
+    // issue #34: aspect is authorized for py too (datablock-level post-write audit);
+    // the grant-coverage case lives in scope-aspect-audit.test.ts.
+    expect(registry.authorizeWrite(main(), sessionId, 'aspect:lights', { py: true }).ok).toBe(true)
     expect(
       registry.authorizeWrite(main(), sessionId, 'collection:COL_A, prefix:LGT-', { py: true }).ok,
     ).toBe(true)

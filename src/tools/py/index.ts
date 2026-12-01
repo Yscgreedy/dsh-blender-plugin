@@ -25,7 +25,7 @@ function buildPyTool(ctx: HostContext, port: number) {
       write_scope: {
         type: 'json',
         description:
-          '写作用域：exclusive（默认）| collection:COL | prefix:LGT- | object:uid；aspect:名 / frames:START-END 只对静态 op 生效，py 的写后对象校验认不出它们（会记 scope_violation），请声明 object/collection/prefix；须与父 grant 覆盖一致',
+          '写作用域：exclusive（默认）| collection:COL | prefix:LGT- | object:uid | aspect:world/render/camera/lights/materials/compositor/scene_settings；aspect 会做 datablock 级写后审计（灯光/材质/合成面可与 prefix 建模并行；越界对象名或 datablock 路径记 scope_violation）；frames:START-END 只对静态 op 生效；拼错或未知 kind 回 invalid_params；须与父 grant 覆盖一致',
       },
       checkpoint: {
         type: 'string',
