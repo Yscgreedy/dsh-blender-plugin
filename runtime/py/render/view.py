@@ -36,6 +36,21 @@ EMPTY_PNG_BYTES = 8000
 # path = 配置里的工作目录，这里只是兜底）。
 WIN_DEFAULT = os.path.join(tempfile.gettempdir(), "dsh_view_capture.png")
 
+# ---------------------------------------------------------------- 读回自检探针（#14 看得到）
+# 现场（上游 #98）：某些驱动/GPU 组合下 GPUOffScreen.texture_color.read() 整体失效 ——
+# 接口照旧回 ok:true，画面却是固定条纹/黑白噪点，模型"看不到"真实场景且无从察觉。
+# 做法：首次捕获前跑一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于 G/B，结果按进程缓存；
+# 判不可信就直接走 render.opengl（不再先画一张花屏再降级）。
+# 判定 / 缓存 / 降级决策都是纯函数或可注入依赖，所以没有真 GPU 也能单测
+# （tests/unit/python/test_view_readback_probe.py）；真机画质属 E2E 未覆盖项。
+PROBE_SIZE = 8                   # 探针分辨率（8×8 足够判通道，读回 ~256 B）
+PROBE_MIN_RED = 96.0             # R 均值下限（纯红 clear 应接近 255）
+PROBE_MIN_MARGIN = 32.0          # R 至少要比 max(G,B) 高这么多才算"颜色通道活着"
+PROBE_GREY_TOL = 2               # 每像素 |R-G|、|G-B| 都 ≤ 这个数算灰度像素
+PROBE_GREY_RATIO = 0.98          # 灰度像素占比 ≥ 这个数 → 颜色通道塌陷
+PROBE_NOISE_STEP = 24.0          # 相邻像素通道平均跳变 ≥ 这个数 → 噪点/花屏
+_READBACK_CACHE = {}             # {"verdict": {...}}：进程级缓存（探针只在首次真跑）
+
 
 from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("view")
@@ -240,6 +255,143 @@ def targets():
     return _j({"ok": True, "count": len(out), "targets": out})
 
 
+# ---------------------------------------------------------------- 读回探针：判定 / 缓存 / 降级决策
+
+def readback_verdict(rgba, w, h):
+    """纯函数：判一次离屏读回是否可信 → {ok, code, why, stats}。
+
+    code 的口径（按严重度依次判，命中即返回）：
+      buffer_size      字节数不是 w*h*4（float 读回 / 截断读回都不是 8bit RGBA）
+      blank            全图同一个值（FBO 没真正绘制）
+      channel_collapse 每像素 R≈G≈B（颜色通道失效，画面只剩亮度：灰度/黑白噪点）
+      noise            相邻像素狂跳（彩色噪点/花屏）
+      not_red          画面有内容但 clear 的纯红不在（固定条纹/异色）
+      ok               R 显著高于 G/B，读回可信
+    只做像素统计，不碰 bpy/gpu —— 所以真机与单测走同一条判据。
+    """
+    w = int(w or 0); h = int(h or 0)
+    buf = rgba if isinstance(rgba, (bytes, bytearray)) else bytearray(rgba or b"")
+    need = w * h * 4
+    stats = {"w": w, "h": h, "bytes": len(buf), "expected_bytes": need}
+    if w <= 0 or h <= 0 or len(buf) != need:
+        return {"ok": False, "code": "buffer_size",
+                "why": "读回字节数 %d != w*h*4 = %d（%d×%d RGBA8）：读回来的不是 8bit RGBA"
+                       % (len(buf), need, w, h), "stats": stats}
+    n = w * h
+    sr = sg = sb = 0
+    grey = 0
+    step_sum = 0
+    step_n = 0
+    lo, hi = 255, 0
+    for i in range(n):
+        j = i * 4
+        r = buf[j]; g = buf[j + 1]; b = buf[j + 2]
+        sr += r; sg += g; sb += b
+        lo = min(lo, r, g, b); hi = max(hi, r, g, b)
+        if abs(r - g) <= PROBE_GREY_TOL and abs(g - b) <= PROBE_GREY_TOL:
+            grey += 1
+        if i % w:                                  # 同一行内的相邻像素
+            k = j - 4
+            step_sum += abs(r - buf[k]) + abs(g - buf[k + 1]) + abs(b - buf[k + 2])
+            step_n += 3
+    mean_r = sr / float(n); mean_g = sg / float(n); mean_b = sb / float(n)
+    margin = mean_r - max(mean_g, mean_b)
+    grey_ratio = grey / float(n)
+    step = (step_sum / float(step_n)) if step_n else 0.0
+    stats.update({"mean_r": round(mean_r, 3), "mean_g": round(mean_g, 3), "mean_b": round(mean_b, 3),
+                  "red_margin": round(margin, 3), "grey_ratio": round(grey_ratio, 4),
+                  "step": round(step, 3), "min_byte": lo, "max_byte": hi})
+    if hi - lo <= 2:
+        return {"ok": False, "code": "blank",
+                "why": "读回 %d×%d 全是同一个值（min=max=%d）：FBO 没真正绘制/读回" % (w, h, lo),
+                "stats": stats}
+    if grey_ratio >= PROBE_GREY_RATIO:
+        return {"ok": False, "code": "channel_collapse",
+                "why": "读回 RGB 三通道相同（灰度像素 %.1f%%），颜色通道失效：mean=(%.0f,%.0f,%.0f)"
+                       % (grey_ratio * 100.0, mean_r, mean_g, mean_b), "stats": stats}
+    if step >= PROBE_NOISE_STEP:
+        return {"ok": False, "code": "noise",
+                "why": "读回相邻像素平均跳变 %.1f（≥ %.0f）：噪点/花屏，不是 clear 的纯红"
+                       % (step, PROBE_NOISE_STEP), "stats": stats}
+    if mean_r >= PROBE_MIN_RED and margin >= PROBE_MIN_MARGIN:
+        return {"ok": True, "code": "ok",
+                "why": "纯红 clear 读回 R 均值 %.0f，比 G/B 高 %.0f" % (mean_r, margin), "stats": stats}
+    return {"ok": False, "code": "not_red",
+            "why": "读回不是 clear 的纯红：mean=(%.0f,%.0f,%.0f)，R 只高 %.0f（< %.0f）"
+                   % (mean_r, mean_g, mean_b, margin, PROBE_MIN_MARGIN), "stats": stats}
+
+
+def _probe_gpu(size=PROBE_SIZE):
+    """真跑一次「清屏 → clear 纯红 → 读回」（唯一碰 gpu 的地方；抛错由 readback_probe 收成 probe_error）。
+
+    清屏+读回的写法与 _capture_viewport / selftest 完全一致：selftest 已在真机上钉死
+    "clear(25,153,51) → first_px == [25,153,51,255]"，所以探针失败就是真失败，不是探针自己在乱报。
+    """
+    import gpu
+    try:
+        gpu.init()
+    except Exception:
+        pass
+    off = gpu.types.GPUOffScreen(size, size)
+    try:
+        with off.bind():
+            fb = gpu.state.active_framebuffer_get()
+            fb.clear(color=(1.0, 0.0, 0.0, 1.0), depth=1.0)
+            rgba = bytes(memoryview(off.texture_color.read()))
+    finally:
+        try:
+            off.free()
+        except Exception:
+            pass
+    return rgba, size, size
+
+
+def readback_probe(run=None, cache=None, force=False):
+    """首次真跑一次探针，结果按进程缓存 → {ok, code, why, stats, ms, cached}。
+
+    run / cache 可注入（单测用）：run() → (rgba, w, h)，默认 _probe_gpu。
+    probe_error（探针自己跑不起来，例如还没有 GL 上下文）**不缓存** —— 那是"未知"而不是
+"读回坏了"，把整个进程钉死会误伤等一下就能用的 GUI；重试成本是 8×8 一次读写。
+    """
+    store = _READBACK_CACHE if cache is None else cache
+    hit = store.get("verdict")
+    if hit is not None and not force:
+        out = dict(hit)
+        out["cached"] = True
+        return out
+    t0 = time.perf_counter()
+    try:
+        rgba, w, h = (run or _probe_gpu)()
+    except Exception as e:
+        verdict = {"ok": False, "code": "probe_error",
+                   "why": "读回探针自身抛错：%s: %s" % (type(e).__name__, e), "stats": None}
+    else:
+        verdict = readback_verdict(rgba, w, h)
+    out = dict(verdict)
+    out["ms"] = int((time.perf_counter() - t0) * 1000)
+    out["cached"] = False
+    if out.get("code") != "probe_error":
+        store["verdict"] = dict(out)
+    return out
+
+
+def fallback_for(mode, probe=None, err=None):
+    """纯函数：该不该降级到 render.opengl，以及降级原因（写进回执 fallback_from）。
+
+    err 非空 = 离屏路径抛了异常（老行为，保下来）；probe 不可信 = 静默花屏（#14 新增）。
+    mode=render 是兜底终点，无论如何都不再降级（防环）；语义错误（PANO/没相机）由
+    调用方先判掉，不进这里。
+    """
+    name = str(mode or "").lower()
+    if name == "render":
+        return {"fallback": False, "reason": None}
+    if err:
+        return {"fallback": True, "reason": "%s_error: %s" % (name, err)}
+    if probe is not None and not probe.get("ok", True):
+        return {"fallback": True, "reason": "readback_probe:%s — %s" % (probe.get("code"), probe.get("why"))}
+    return {"fallback": False, "reason": None}
+
+
 # ---------------------------------------------------------------- 捕获
 
 def _capture_viewport(s, vm=None, pm=None, width=None, height=None):
@@ -340,10 +492,133 @@ def _camera_matrices(s, scene, cam):
     s["from"] = [float(loc.x), float(loc.y), float(loc.z)]
     s["look_at"] = [float(loc.x + fwd.x), float(loc.y + fwd.y), float(loc.z + fwd.z)]
     s["lens"] = float(ce.data.lens)
+    # 兜底时 render.opengl 要复刻同一台相机：sensor/fit 跟着真相机走，否则反解出来的
+    # lens 会在 VERTICAL/HORIZONTAL 传感器贴合下差一个 aspect。
+    s["sensor"] = float(getattr(ce.data, "sensor_width", 36.0) or 36.0)
+    s["sensor_fit"] = str(getattr(ce.data, "sensor_fit", "AUTO") or "AUTO")
     return ce.matrix_world.inverted(), ce.calc_matrix_camera(dg, x=w, y=h), w, h, {
         "camera": str(cam.name), "frame": int(scene.frame_current), "pixel_aspect": round(float(ax), 6),
         "preview_only": True, "dof_ignored": bool(getattr(cam.data.dof, "use_dof", False)),
         "motion_blur_ignored": bool(getattr(r, "use_motion_blur", False))}
+
+
+# ---------------------------------------------------------------- 反解：vm/pm → 临时相机
+
+def _rows(m):
+    """mathutils.Matrix / 嵌套序列 → 4×4 行列表（纯 Python，单测不需要 mathutils）。"""
+    rows = [[float(v) for v in row] for row in m]
+    if len(rows) < 4 or any(len(r) < 4 for r in rows[:4]):
+        raise ValueError("需要 4×4 矩阵，拿到 %d 行" % len(rows))
+    return [r[:4] for r in rows[:4]]
+
+
+def camera_from_matrices(vm, pm, w, h, sensor=36.0, sensor_fit="AUTO"):
+    """view/projection 矩阵 → 临时相机参数（current 模式没有 from/look_at，兜底只能靠它）。
+
+    视图矩阵是刚体（旋转+平移），逆 = [Rᵀ | -Rᵀb]，所以 from = -Aᵀ·b、视线 = -A 的第三行；
+    投影按 p00=lens/hx、p11=lens/hy（正交是 2/x_extent）反解 lens / ortho_scale / shift。
+    与 make_view_matrix / make_proj_matrix 互为逆运算（单测用独立实现重算矩阵对拍）。
+    """
+    V = _rows(vm); P = _rows(pm)
+    b = [V[0][3], V[1][3], V[2][3]]
+    frm = [-sum(V[i][k] * b[i] for i in range(3)) for k in range(3)]
+    fwd = [-V[2][0], -V[2][1], -V[2][2]]
+    if sum(v * v for v in fwd) < 1e-12:
+        raise ValueError("view 矩阵退化：视线方向长度为 0")
+    fit = ("H" if w >= h else "V") if str(sensor_fit).upper().startswith("AUTO") else str(sensor_fit)[0].upper()
+    p00, p11 = (P[0][0], P[1][1]) if fit == "H" else (P[1][1], P[0][0])
+    if p00 == 0.0:
+        raise ValueError("projection 矩阵退化：主对角元为 0")
+    ortho = abs(P[3][3]) > 0.5
+    lens = None if ortho else p00 * float(sensor) * 0.5
+    scale = (2.0 / p00) if ortho else None
+    return {"from": [round(v, 6) for v in frm],
+            "look_at": [round(frm[i] + fwd[i], 6) for i in range(3)],
+            "lens": None if lens is None else round(float(lens), 6),
+            "ortho": ortho,
+            "ortho_scale": None if scale is None else round(float(scale), 6),
+            "shift_x": round(P[0][2] / 2.0, 6), "shift_y": round(P[1][2] / 2.0, 6),
+            "sensor": float(sensor), "sensor_fit": "AUTO"}
+
+
+def _frame_from_matrices(s, vm, pm, w, h):
+    """把 vm/pm 反解回临时相机参数并写回 spec（回执里记 framing_inverse，失败不改 spec）。"""
+    if vm is None or pm is None:
+        return {"framing_inverse": "skipped: no matrices"}
+    try:
+        inv = camera_from_matrices(vm, pm, int(w or s["width"]), int(h or s["height"]),
+                                   sensor=s["sensor"], sensor_fit=s["sensor_fit"])
+    except Exception as e:
+        return {"framing_inverse": "%s: %s" % (type(e).__name__, e)}
+    s["from"] = inv["from"]; s["look_at"] = inv["look_at"]
+    if inv["lens"]:
+        s["lens"] = inv["lens"]
+    s["ortho"] = inv["ortho"]
+    if inv["ortho_scale"]:
+        s["ortho_scale"] = inv["ortho_scale"]
+    s["shift_x"] = inv["shift_x"]; s["shift_y"] = inv["shift_y"]
+    return {"framing_inverse": "ok"}
+
+
+class _HardCaptureError(RuntimeError):
+    """语义错误（PANO / 没有相机 / 名字对不上）：不许静默换成别的机位，直接回 ok:false。"""
+
+
+def _resolve_camera(s):
+    """mode=camera 的相机解析（错误信息与 3.x 保持一致，宿主按 unsupported 分派提示）。"""
+    raw = s.get("camera")
+    wanted = str(raw).strip() if raw is not None else ""
+    if wanted and wanted.lower() != "true":
+        cam = bpy.data.objects.get(wanted)
+        if cam is None or getattr(cam, "type", "") != "CAMERA":
+            raise _HardCaptureError("unsupported: 没有名为 %s 的相机对象" % wanted)
+        return cam
+    cam = bpy.context.scene.camera
+    if cam is None:
+        raise _HardCaptureError("unsupported: 场景没有活动相机（scene.camera 为空）")
+    return cam
+
+
+def _offscreen_frame(s, mode, probe):
+    """viewport / current / camera 的统一离屏尝试 → (rgba, meta, err, hard, extra, (vm, pm))。
+
+    err 非空 = 该走 render.opengl 兜底（探针不可信 / 绘制抛异常）；
+    hard 非空 = 语义错误，调用方直接回 ok:false（不换机位、不吞错）。
+    探针不可信时**先**反解机位再返回 err —— current 模式的 from/look_at 是默认值，
+    不反解就会用错机位出一张"对但不对"的图。
+    """
+    vm = pm = w = h = None
+    extra = {}
+    try:
+        if mode == "camera":
+            vm, pm, w, h, cam_extra = _camera_matrices(s, bpy.context.scene, _resolve_camera(s))
+            extra.update(cam_extra or {})
+            s["width"], s["height"] = w, h
+        elif mode == "current":
+            _win, _area, reg, space = _find_view3d(s.get("area"))
+            vm, pm = _current_matrices(space, reg, s["width"], s["height"], float(s.get("clip_start") or 0.1))
+        fb = fallback_for(mode, probe)
+        if fb["fallback"]:
+            extra.update(_frame_from_matrices(s, vm, pm, w, h))
+            return None, {}, fb["reason"], None, extra, (vm, pm)
+        if mode == "camera":
+            rgba, meta = _capture_viewport(s, vm, pm, w, h)
+        elif mode == "current":
+            rgba, meta = _capture_viewport(s, vm, pm)
+        else:
+            rgba, meta = _capture_viewport(s)
+        return rgba, meta or {}, None, None, extra, (vm, pm)
+    except _HardCaptureError as e:
+        return None, {}, None, str(e), extra, (vm, pm)
+    except Exception as e:
+        msg = "%s: %s" % (type(e).__name__, e)
+        if "unsupported:" in msg:
+            return None, {}, None, msg, extra, (vm, pm)
+        fb = fallback_for(mode, probe, msg)
+        if not fb["fallback"]:
+            return None, {}, None, msg, extra, (vm, pm)
+        extra.update(_frame_from_matrices(s, vm, pm, w, h))
+        return None, {}, fb["reason"], None, extra, (vm, pm)
 
 
 def _capture_render(s):
@@ -981,62 +1256,44 @@ def capture(spec_json):
         except Exception as e:
             return _j({"ok": False, "mode": mode, "error": "%s: %s" % (type(e).__name__, e),
                        "hint": "fit=object|scene 或 fit=<对象名>；也可以显式给 from/look_at"})
-    if mode == "camera":
-        raw_cam = s.get("camera")
-        wanted = str(raw_cam).strip() if raw_cam is not None else ""
-        if wanted and wanted.lower() != "true":
-            cam = bpy.data.objects.get(wanted)
-            if cam is None or getattr(cam, "type", "") != "CAMERA":
-                return _j({"ok": False, "mode": mode,
-                           "error": "unsupported: 没有名为 %s 的相机对象" % wanted})
-        else:
-            cam = bpy.context.scene.camera
-        if cam is None:
-            return _j({"ok": False, "mode": mode, "error": "unsupported: 场景没有活动相机（scene.camera 为空）"})
-        try:
-            vm, pm, w, h, cam_extra = _camera_matrices(s, bpy.context.scene, cam)
-            extra.update(cam_extra or {})
-            s["width"], s["height"] = w, h
-            rgba, meta = _capture_viewport(s, vm, pm, w, h)
-        except Exception as e:
-            return _j({"ok": False, "mode": mode, "error": "%s: %s" % (type(e).__name__, e)})
-    elif mode == "current":
-        try:
-            win, area, reg, space = _find_view3d(s.get("area"))
-            vm, pm = _current_matrices(space, reg, s["width"], s["height"], float(s.get("clip_start") or 0.1))
-            rgba, meta = _capture_viewport(s, vm, pm)
-        except Exception as e:
-            return _j({"ok": False, "mode": mode, "error": "%s: %s" % (type(e).__name__, e)})
-    elif mode == "viewport":
-        try:
-            rgba, meta = _capture_viewport(s)
-        except Exception as e:
-            err = "%s: %s" % (type(e).__name__, e)
-            mode = "render"  # 自动降级（例如没有 3D 视口可用）
+    # 读回自检（#14）：首次真跑一次 8×8 纯红探针，之后读缓存；判定不可信就三种模式统一下沉到
+    # render.opengl —— 静默花屏（ok:true 但画面是噪点/条纹）不该再被当成"看得到"。
+    probe = readback_probe()
+    if mode in ("viewport", "current", "camera"):
+        rgba, meta, err, hard, extra2, (vm, pm) = _offscreen_frame(s, mode, probe)
+        extra.update(extra2)
+        if hard:
+            return _j({"ok": False, "mode": mode, "error": hard})
+        if err:
+            mode = "render"          # 自动降级：探针不可信 / 没有 3D 视口 / 绘制抛异常
+    meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
     if rgba is None:
         rgba, meta2 = _capture_render(s)
         meta.update(meta2 or {})
         if not os.path.isfile(path):
-            return _j({"ok": False, "error": err or "出图失败（viewport 与 render 两条路都没产出）", "mode": mode})
+            return _j({"ok": False, "error": err or "出图失败（viewport 与 render 两条路都没产出）", "mode": mode,
+                       "meta": meta})
         size = os.path.getsize(path)
         bbox_r = _scene_bbox()
         metrics_r = _frame_metrics(s, bbox_r)
         # 近空帧/显式 diagnostics 才补跑逐对象投影（403 物体 ~18 ms×2）。
         need_diag_r = bool(s.get("diagnostics")) or int(size) < EMPTY_PNG_BYTES
         warn_r = _near_clip_note(s, bbox_r, 0.0) if need_diag_r else None
-        return _j({"ok": True, "mode": mode, "path": path, "bytes": size,
-                   "width": s["width"], "height": s["height"], "fallback_from": err,
-                   "diagnostics": need_diag_r,
-                   "coverage_estimate": None, "scene_bbox": bbox_r,
-                   "warning": (warn_r or (None if bbox_r else (_empty_frame_note(0.0, None, s) if need_diag_r else None))),
-                   "px_per_mm": metrics_r["px_per_mm"],
-                   "visible_threshold_mm": metrics_r["visible_threshold_mm"],
-                   "clip_start": s["clip_start"], "frame_metrics": metrics_r,
-                   "matrix": {"view": [[round(v, 6) for v in r] for r in make_view_matrix(s["from"], s["look_at"])],
-                              "proj": [[round(v, 6) for v in r] for r in make_proj_matrix(
-                                  s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
-                                  s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])]},
-                   "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s})
+        out_r = {"ok": True, "mode": mode, "path": path, "bytes": size,
+                 "width": s["width"], "height": s["height"], "fallback_from": err,
+                 "diagnostics": need_diag_r,
+                 "coverage_estimate": None, "scene_bbox": bbox_r,
+                 "warning": (warn_r or (None if bbox_r else (_empty_frame_note(0.0, None, s) if need_diag_r else None))),
+                 "px_per_mm": metrics_r["px_per_mm"],
+                 "visible_threshold_mm": metrics_r["visible_threshold_mm"],
+                 "clip_start": s["clip_start"], "frame_metrics": metrics_r,
+                 "matrix": {"view": [[round(v, 6) for v in r] for r in make_view_matrix(s["from"], s["look_at"])],
+                            "proj": [[round(v, 6) for v in r] for r in make_proj_matrix(
+                                s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
+                                s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])]},
+                 "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
+        out_r.update(extra)          # fit / framing_inverse 在兜底分支也要带出去
+        return _j(out_r)
     n = write_png(path, s["width"], s["height"], rgba)
     # 反馈 6：覆盖率与 px/mm 变成**每次都有**的标定（不再只在近空帧时才算）。
     cov = _coverage(rgba, s["width"], s["height"], None)   # 底色取众数（background=true 时世界底色也算像素）
@@ -1079,6 +1336,11 @@ def selftest():
         out["gpu_init"] = "ok"
     except Exception as e:
         out["gpu_init"] = "ERR " + str(e)[:120]
+    # 读回探针（#14）：真机上这是"这台机器的颜色读回到底能不能用"的机械判据。
+    # 单独一项，不并进 out["ok"] —— 探针不可信时 capture 会自己降级到 render.opengl，
+    # 那是可用的交付路径；这里只负责把事实说清楚。
+    out["readback_probe"] = readback_probe(force=True)
+    out["readback_ok"] = bool(out["readback_probe"].get("ok"))
     from mathutils import Vector
     cam_data = bpy.data.cameras.new("st")
     cam = bpy.data.objects.new("st", cam_data)
@@ -1159,6 +1421,16 @@ def help():
                     "实测省 45 ms（空场景）～488 ms（2240×1260）/次" % EMPTY_PNG_BYTES,
         },
         "notes": "viewport 模式完全不改场景（物体/相机/选择都不动）；render 模式临时加相机，结束即删并逐项还原渲染设置",
+        "readback_v4": {
+            "probe": "首次捕获前做一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于 G/B（约 1 ms，按进程缓存）",
+            "codes": "ok / blank / channel_collapse / noise / not_red / buffer_size / probe_error"
+                     "（probe_error 不缓存：那是'还不知道'，不是'读回坏了'）",
+            "fallback": "探针不可信或离屏绘制抛异常 → viewport / current / camera 统一下沉 render.opengl；"
+                        "回执 fallback_from = readback_probe:<code> — <why> 或 <mode>_error: …",
+            "evidence": "回执 meta.readback_probe 带 ok/code/why/stats/ms/cached，禁止静默花屏",
+            "framing": "current / camera 兜底时从 vm/pm 反解临时相机（framing_inverse=ok），机位与视野不变",
+            "selftest": "selftest() 里 readback_probe / readback_ok 可当无 GUI 回归脚本用",
+        },
     })
 
 

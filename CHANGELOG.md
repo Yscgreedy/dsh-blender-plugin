@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### 2026-12-01 #14 看得到：离屏读回自检 + `render.opengl` 自动兜底
+
+- **静默花屏止血**：`runtime/py/render/view.py` 在首次取帧前跑一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于
+  G/B（约 1 ms，按进程缓存）。判成 `blank` / `channel_collapse` / `noise` / `not_red` / `buffer_size` 即视为
+  离屏读回不可信 —— 此前这些情况一律回 `ok:true`，模型拿到固定条纹/黑白噪点却毫不知情。
+- **三模式统一兜底**：`viewport` / `current` / `camera` 都下沉到临时相机 + `bpy.ops.render.opengl(view_context=False)`。
+  `current` 没有 `from/look_at`，兜底前从 `vm/pm` 反解回临时相机（`framing_inverse=ok`），保证机位与视野一致；
+  原来"只有 viewport 抛异常才降级、current/camera 直接 ok:false"的缺口一并补上。
+- **回执自证**：`fallback_from` 带机器可读原因（`readback_probe:<code> — <why>` / `<mode>_error: …`），
+  另加 `meta.readback_probe`（`ok/code/why/stats/ms/cached`）与 `framing_inverse`。PANO / 没有相机这类
+  语义错误仍是 `ok:false`，不会被"兜底"成另一个机位；`probe_error`（探针自己跑不起来）不缓存，避免把
+  "还没有 GL 上下文"钉成"读回坏了"。
+- **可测性**：判定 / 缓存 / 降级决策 / 矩阵反解抽成纯函数或可注入依赖，`tests/unit/python/test_view_readback_probe.py`
+  26 项在伪 bpy 下断言三种模式的调用顺序与回执；`selftest()` 增 `readback_probe` / `readback_ok` 作无 GUI 回归脚本。
+- **未覆盖**：真机（有 GPU 的 Blender）画质与驱动差异 —— 本机没有 Blender GUI/GPU，见 PR 的 Test evidence。
+
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 
 - **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1
