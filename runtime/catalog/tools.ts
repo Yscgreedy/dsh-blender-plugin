@@ -11,7 +11,9 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     '动作：list | status | doctor | attach | claim | detach | release | grant | revoke | grants |' +
     LF +
-    '  pause | resume | mark_read | presence | heartbeat | start | stop | consent_request | consent_status |' +
+    '  pause | resume | mark_read | lock | unlock | locks | presence | heartbeat | start | stop |' +
+    LF +
+    '  consent_request | consent_status |' +
     LF +
     '  txn | help' +
     LF +
@@ -32,6 +34,12 @@ export const TOOL_DETAIL: Record<string, string> = {
     '写到别的 agent 的场景区域需要 grant scope：exclusive | collection:名 | prefix:名 | object:名；' +
     LF +
     'pause/resume 只有人类能操作（agent 调用返回 human_action_required）；mark_read 清 human_modified。' +
+    LF +
+    'lock/unlock/locks 是对象/集合级协作锁：人精修 A 时锁住 A，AI 对 A 的写回 human_locked，其余照写；' +
+    LF +
+    '  锁是显式声明，mark_read 不会替人拆锁，agent 也拆不掉人类建的锁（human_action_required）；' +
+    LF +
+    '  exclusive 写会撞任何锁，aspect:/frames: 无对象身份、不受锁影响（整场停写用人类 pause）。' +
     LF +
     'txn 子面：op=snapshot|restore|list|prune|mark|revert|marks|drop|help；restore/mark/revert 属写操作，' +
     LF +

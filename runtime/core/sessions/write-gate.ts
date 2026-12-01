@@ -2,8 +2,41 @@ import type { CallerIdentity, GrantRecord, SessionRecord, SessionResult } from '
 import { callerKey, callerMatchesHolder, fail } from './types.js'
 import { parseScopeTokens, scopesCover } from './scopes.js'
 import { invalidScopeFailure } from './scope-errors.js'
-import { conflictingHumanEdits } from './human-edits.js'
+import { conflictingHumanEdits, conflictingHumanLocks } from './human-edits.js'
 import type { ScopeSpec } from './scopes.js'
+
+/** "object:Cube, collection:COL_A" — the names a refusal has to carry (#27). */
+function describeScopes(items: { kind: string; name: string }[]): string {
+  return items.map((item) => item.kind + ':' + item.name).join(', ')
+}
+
+/**
+ * The human lock fence (#27), answered before the human_modified hint.
+ *
+ * A lock is a declaration the human made on purpose ("I am refining this"), so it
+ * refuses instead of asking for a re-read, and it names every locked identity the
+ * requested scope could touch. Lock state is session state; the matching rules
+ * live in human-edits.ts next to the membership map they share with human_modified.
+ */
+function lockFailure(
+  session: SessionRecord,
+  writes: ScopeSpec[],
+): SessionResult<{ effective: ScopeSpec[] }> | null {
+  const locks = conflictingHumanLocks(session, writes)
+  if (!locks.length) return null
+  return fail(
+    'human_locked',
+    'session',
+    'the human locked these objects for their own edits: ' + describeScopes(locks),
+    'write a part that is not locked, or ask the human to release it and call ' +
+      'blender_session action=unlock scopes=[…] before retrying',
+    {
+      sessionId: session.id,
+      locked: locks.map((lock) => ({ kind: lock.kind, name: lock.name })),
+      requested: writes,
+    },
+  )
+}
 
 /** frames: stays static-op only; aspect: is authorized and audited after the write. */
 function framesForPyFailure(sessionId: string, writes: ScopeSpec[], offending: ScopeSpec[]) {
@@ -38,6 +71,8 @@ export function evaluateWriteGate(
   const parsed = parseScopeTokens(scopes)
   if (parsed.invalid.length) return invalidScopeFailure(parsed, 'write', session.id)
   const writes = parsed.scopes
+  const locked = lockFailure(session, writes)
+  if (locked) return locked
   // frames: 仍是静态 op 的声明式写作用域，Python 没有帧区间可审计，继续 fail-closed。
   // aspect: 已放行：/act 的写后守卫按 ASPECTS 的 datablock 表 + 对象类型判定越界。
   if (opts.py) {
@@ -49,7 +84,7 @@ export function evaluateWriteGate(
     return fail(
       'human_modified',
       'session',
-      'the human changed objects covered by this write scope',
+      'the human changed objects covered by this write scope: ' + describeScopes(humanEdits),
       're-read the changed objects, then call blender_session mark_read with the same scope before writing',
       {
         sessionId: session.id,

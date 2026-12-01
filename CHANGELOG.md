@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### 2026-12-01 协作安全：human_modified 的粒度与对象级协作锁（issue #27）
+
+- **观察态不再误报**：addon 的 depsgraph 记账把「纯观察」（切可见性——对象与集合、
+  `display_type`、视图层与排除集合、`scene.camera`）与「实质数据修改」分开，**数据标志
+  （geometry / transform / shading）永远优先**：同一次更新里既切可见性又改数据按数据改动记。
+  观察态只更新"人还在"的在场信号，不进脏集合；首批快照只建基线不记账，超出跟踪上限的判定带
+  `degraded=coverage_truncated`。视口旋转/缩放不产生 depsgraph 更新（addon 没有导航/绘制回调），
+  因此不可观测、无需分类。
+- **addon 报事实、Gateway 决策**：每条记录带 `evidence`（数据标志 / 变化的指纹 / 是否截断），
+  观察态走独立的 `views` 数组；host 的纯函数 `decideHumanEvent` 复算，标错能被提升回数据改动。
+  agent 命令窗口内的更新不再丢弃，记进可见但不拦写的 `humanObserved`。
+- **脏集合细化到对象身份**：addon 随记录上报成员关系（对象的 `users_collection`、集合的
+  `objects`），写门按交集判定 —— 人改了 A 里面的 Cube，写 `collection:A` 被拦、写同集合的
+  Sphere 照写；人改了整个集合，写它的成员对象被拦、写兄弟对象不被拦。拒绝回执点名冲突对象。
+- **对象 / 集合级协作锁**：`blender_session` 新增 `lock / unlock / locks`（写 `object:名` /
+  `collection:名`，可带 `note`）。锁住的区域任何覆盖写返回 `human_locked`（先于
+  `human_modified`），其余照常；`exclusive` 撞任何锁，`aspect:` / `frames:` 没有对象身份、
+  不受锁影响（整场停写还是人类 pause）。锁带 `origin`：agent 拆不掉人类建的锁
+  （`human_action_required`），agent 自建的锁可自解；`mark_read` 不拆锁，`release` 时清空。
+- **协议不变**：addon 仍是 2.0.0 / protocol 12、25 registered / 26 wire 命令；human_edit 事件只在
+  既有 object/collection 条目里追加 `collections` / `objects` 字段，旧 Gateway 忽略即可。
+- **测试**：`tests/unit/js/human-edit-granularity.test.ts`、`tests/unit/js/session-locks.test.ts`、
+  `tests/integration/js/session-human-collab.test.ts` 新增；`tests/unit/python/test_addon_human_edits.py`
+  扩到 10 项（观察态 / 数据标志 / 成员关系 / 上限）。真机 GUI E2E 未覆盖（本机无 GUI/GPU）。
+
 ### 2026-12-01 aspect 强枚举与 blender_py datablock 级写后审计（#34）
 
 - **scope 校验**：`aspect:` 改为白名单闭集（world / render / camera / lights / materials / compositor /
