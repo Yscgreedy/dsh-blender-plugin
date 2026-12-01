@@ -220,3 +220,24 @@ if _K is not None:
                                 "overlap": audit_overlap, "interference": audit_interference,
                                 "selftest": audit_selftest, "gate_selftest": audit_gate_selftest,
                                 "help": audit_help})
+
+# ── 跨域端口（provider 端口倒置 · AGENTS §3）────────────────────────────────────
+# geometry 的 fix_quads 要在**同一调用内**复检，但几何域不许直接拿 core 的 K.dsh_audit_api。
+# 这里把 audit_mesh 登记成端口：消费方只认端口名，不认本模块与子 op。
+AUDIT_PORT_VERSION = 1
+_AUDIT_PORT_KEYS = ("objects", "scope", "eps_area", "self_intersect", "max_issues", "summary_only")
+
+
+def _port_audit_mesh(payload):
+    """端口体：只接白名单参数，回执是 JSON 文本（call_port 解析成对象）。"""
+    args = dict(payload or {}) if isinstance(payload, dict) else {}
+    unknown = sorted(set(args) - set(_AUDIT_PORT_KEYS))
+    if unknown:
+        return _j({"ok": False, "state": "error",
+                   "error": "audit_mesh 端口不认识的参数 %s" % unknown,
+                   "allowed": list(_AUDIT_PORT_KEYS)})
+    return audit_mesh(**args)
+
+
+_KIT.register_port("audit_mesh", _port_audit_mesh, AUDIT_PORT_VERSION)
+

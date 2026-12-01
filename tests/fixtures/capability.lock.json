@@ -1,6 +1,6 @@
 {
   "families_count": 39,
-  "ops_count": 281,
+  "ops_count": 283,
   "tools_count": 6,
   "tools": [
     "blender_inspect",
@@ -61,7 +61,7 @@
     },
     {
       "f": "fix",
-      "ops": 4
+      "ops": 6
     },
     {
       "f": "gate",

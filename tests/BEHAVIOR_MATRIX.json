@@ -1,6 +1,6 @@
 {
   "schema": "dsh-behavior-matrix/1",
-  "generatedAt": "2026-12-01T01:34:05.269Z",
+  "generatedAt": "2026-12-01T01:43:02.753Z",
   "node": "v26.14.0",
   "pluginVersion": "3.3.1",
   "generatedBy": "node scripts/check-behavior-matrix.mjs --generate",
@@ -131,13 +131,13 @@
         "tool": "blender_session",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: 后端不可用（127.0.0.1:57540）"
+        "evidence": "resolve: 后端不可用（127.0.0.1:60898）"
       },
       {
         "tool": "blender_op",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:57542）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:60901）"
       },
       {
         "tool": "blender_py",
@@ -155,13 +155,13 @@
         "tool": "blender_run",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:57549）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:60908）"
       },
       {
         "tool": "blender_inspect",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:57551）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:60910）"
       },
       {
         "tool": "blender_session",
@@ -385,7 +385,7 @@
         "route": "/health",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true lease.active=false backend.pid=46168"
+        "evidence": "200 application/json · ok=true lease.active=false backend.pid=15852"
       },
       {
         "route": "/status",
@@ -397,7 +397,7 @@
         "route": "/doctor",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true config.http=127.0.0.1:57587"
+        "evidence": "200 application/json · ok=true config.http=127.0.0.1:60923"
       },
       {
         "route": "/launch",
@@ -1602,8 +1602,8 @@
     ]
   },
   "behaviorMatrix": {
-    "total": 377,
-    "covered": 375,
+    "total": 379,
+    "covered": 377,
     "planned": 0,
     "exempt": 2
   }

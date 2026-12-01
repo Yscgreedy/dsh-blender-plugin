@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 2026-12 布尔后四边化清理链（issue #23b，stacked on #39）
+
+- **能力（39 families / 275 → 283 ops，随 23a 的 281 + 2）**：`fix` 族新增 `fix_quads`（去退化面 → 有限溶解 →
+  三角面并四边面）与单步 `fix_tris_to_quads`，把「apply → dissolve / tris_to_quads → **audit_mesh**」串成一次调用。
+- **复检同调用**：`audit=true`（默认）时在**同一次回执**里跑 `audit_mesh` —— 几何域不直取 core 的
+  `K.dsh_audit_api`，而是走 `K.dsh_ports` 的 `audit_mesh` 端口（AGENTS §3）。回执带 `audit_state` / `audit.totals`，
+  `ok` 只在「已复检且 `audit_state=pass`」且每个对象都清动时成立；`audit=false` 只能用来跳过复检，
+  回执标 `degraded` + 「没复检不算清干净」。
+- **判据同源**：清理判据与 `audit_mesh` 的 `_mesh_summary_state` 同一口径（`nonmanifold = link_faces != 2`，含开边），
+  不再用「nonmanifold − boundary」第二套口径；开放壳想放过必须显式 `allow_open_shell=true`，回执记
+  `audit_open_shell_opt_out`。
+- **多对象**：逐对象 try/except，失败不吞前序已生效对象的 before/after（`applied_objects` / `failed_objects` / `partial`）。
+- **校验**：`num/int/flag/sum_stats` 改用 `geo_impl/shared.py` 的唯一实现（mesh_fix 按真实 `__file__` + `_dsh_win_path` 加载）；
+  `nonmanifold` 等缺陷计数保持与 audit 同源。
+- **计数与文档**：capability.lock / AGENTS §1§5 / docs 与 docs/zh / 行为矩阵（+2 行，379 行）同步；
+  `docs/操作教程.md` 增「布尔后四边化清理」一节；`blender-mesh-craft` 工具表与「布尔产生 n-gon」补对应做法。
+
 ### 2026-12 编辑模式基础拓扑契约 op（issue #23a，PR #39）
 
 - **能力（39 families / 275 → 281 ops）**：`geo` 族新增六个编辑模式拓扑契约 op —— `geo_extrude` / `geo_inset` /
