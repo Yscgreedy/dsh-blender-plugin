@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### 2026-12 编辑模式基础拓扑契约 op（issue #23a，PR #39）
+### 2026-12 编辑模式基础拓扑契约 op（PR #39）
 
 - **能力（39 families / 275 → 281 ops）**：`geo` 族新增六个编辑模式拓扑契约 op —— `geo_extrude` / `geo_inset` /
   `geo_bevel_edges` / `geo_loopcut` / `geo_knife_cut` / `geo_bridge_loops`，实现放在
@@ -18,6 +18,103 @@
   每次 `execute_code` 的载荷不随它增长；`topo-ops` 契约测试加了载荷预算断言。
 - **计数与文档**：`capability.lock.json` / `AGENTS.md` §1§5 / docs 与 docs/zh / 行为矩阵（+6 行，377 行）同步；
   `docs/操作教程.md` 新增「编辑模式拓扑」一节；`skills/blender-mesh-craft` 工具表补一行。
+
+### 2026-12-01 协作安全：human_modified 的粒度与对象级协作锁（issue #27）
+
+- **观察态不再误报**：addon 的 depsgraph 记账把「纯观察」（切可见性——对象与集合、
+  `display_type`、视图层与排除集合、`scene.camera`）与「实质数据修改」分开，**数据标志
+  （geometry / transform / shading）永远优先**：同一次更新里既切可见性又改数据按数据改动记。
+  观察态只更新"人还在"的在场信号，不进脏集合；首批快照只建基线不记账，超出跟踪上限的判定带
+  `degraded=coverage_truncated`。视口旋转/缩放不产生 depsgraph 更新（addon 没有导航/绘制回调），
+  因此不可观测、无需分类。
+- **addon 报事实、Gateway 决策**：每条记录带 `evidence`（数据标志 / 变化的指纹 / 是否截断），
+  观察态走独立的 `views` 数组；host 的纯函数 `decideHumanEvent` 复算，标错能被提升回数据改动。
+  agent 命令窗口内的更新不再丢弃，记进可见但不拦写的 `humanObserved`。
+- **脏集合细化到对象身份**：addon 随记录上报成员关系（对象的 `users_collection`、集合的
+  `objects`），写门按交集判定 —— 人改了 A 里面的 Cube，写 `collection:A` 被拦、写同集合的
+  Sphere 照写；人改了整个集合，写它的成员对象被拦、写兄弟对象不被拦。拒绝回执点名冲突对象。
+- **对象 / 集合级协作锁**：`blender_session` 新增 `lock / unlock / locks`（写 `object:名` /
+  `collection:名`，可带 `note`）。锁住的区域任何覆盖写返回 `human_locked`（先于
+  `human_modified`），其余照常；`exclusive` 撞任何锁，`aspect:` / `frames:` 没有对象身份、
+  不受锁影响（整场停写还是人类 pause）。锁带 `origin`：agent 拆不掉人类建的锁
+  （`human_action_required`），agent 自建的锁可自解；`mark_read` 不拆锁，`release` 时清空。
+- **协议不变**：addon 仍是 2.0.0 / protocol 12、25 registered / 26 wire 命令；human_edit 事件只在
+  既有 object/collection 条目里追加 `collections` / `objects` 字段，旧 Gateway 忽略即可。
+- **测试**：`tests/unit/js/human-edit-granularity.test.ts`、`tests/unit/js/session-locks.test.ts`、
+  `tests/integration/js/session-human-collab.test.ts` 新增；`tests/unit/python/test_addon_human_edits.py`
+  扩到 10 项（观察态 / 数据标志 / 成员关系 / 上限）。真机 GUI E2E 未覆盖（本机无 GUI/GPU）。
+
+### 2026-12-01 aspect 强枚举与 blender_py datablock 级写后审计（#34）
+
+- **scope 校验**：`aspect:` 改为白名单闭集（world / render / camera / lights / materials / compositor /
+  scene_settings）；拼错、未知 kind、坏 frames 区间在写门与 `grant` 都回 `invalid_params`（回执带
+  `invalid` / `valid_kinds` / `valid_aspects`），不再被静默丢弃后退化成 `exclusive`。
+- **blender_py**：可声明 `aspect:*`；写后守卫按 `ASPECTS` 单一表做 datablock 级指纹比对（lights / cameras /
+  worlds / materials / `scene.node_tree` / `scene.render` / `scene.unit_settings` / `scene.gravity` /
+  `scene.world` / `scene.camera` / 场景帧窗口），越界精确报对象名与 datablock 路径。`frames:` 仍只用于静态 op。
+- **单一表**：`runtime/core/sessions/scopes.ts` 的 `ASPECTS` 同时驱动互斥名字空间、对象类型归属
+  （LIGHT / CAMERA）与 `auditAspectDatablocks`；Python 侧只拿投影表并采集指纹（`kit.aspect_probe`），
+  不复制 membership。
+- **文档**：多代理并行分工协议 §0/§2/§4/§8/§9 与操作教程同步；`blender_py` / `blender_op` / `grant`
+  的参数说明按新枚举更新。
+
+### 2026-12-01 渲染前置参数失败不再静默（#19）
+
+- **fail-closed**：render 前导任一字段落地失败 → 打印 `DSH_RENDER_ERROR {ok:false,code,field,failures}`
+  并硬退出；队列执行器把该标记当权威结论（作业 `failed`），不再出现「Blender exit=0 + 参数静默丢失 +
+  作业 completed」。错误码分层：`render_config_invalid`（入参非法，起进程前）/
+  `render_config_apply_failed`（落地失败，含 Python 模块加载失败）。
+- **前置脚本**：render argv 增加 `--python-exit-code 1`，`-P pre.py` 与 `--python-expr` 的 Python
+  异常都会让作业失败（以前被吞）。`pre_script` 的调用方会看到行为变化。
+- **参数校验**：resolution / samples / engine / device / compute_device_type / format / output / camera
+  非法值在起进程之前拒绝（结构化错误码 + 失败字段），不再悄悄改成默认值。
+- **语义补齐**：`samples` 在无采样引擎上显式请求即失败（不再只 warning）；`camera=true` 但场景无相机、
+  相机名不存在都算失败；`compute_device_type=NONE` 四层同口径（TS 白名单 / 校验 / Python / presenter）。
+  设备绑不上 GPU 仍是 degraded（warning + `fell_back_to_cpu`），不是失败。
+- **测试**：真执行生成的前导（子进程 + 伪 bpy）断言退出码 1 + `DSH_RENDER_ERROR` 内容；同一段 stdout
+  回放给队列执行器断言作业终态 `failed`；结构化 `failures` 保留在 `evidence.failures`，rootCause 只是摘要。
+- **验证**：`npm run test:unit` / `pytest tests/unit/python` / typecheck / lint / contract 全绿；
+  真机 Blender E2E 未覆盖（本机无 GUI/GPU）。
+
+### 2026-12-01 渲染参数注入改为结构化 JSON（#19，行为不变）
+
+- **渲染前导**：`renderPrelude` 不再逐行拼 Python 赋值，engine / resolution / samples / device /
+  format / output / camera 收成**一个 JSON payload**（`runtime/execution/render-config.ts`），落地在
+  `runtime/py/render/config_impl/apply.py`（`apply_render_config`）。字段顺序与归一化（含 output 尾
+  分隔符、camera 三态、samples 最小 1 截断）逐条对齐旧实现；`DSH_RENDER` 回执字段不变，headless
+  设备前导不动。
+- **行为不变的证明**：`tests/fixtures/render-prelude-legacy.json` 由 origin/main 的旧前导在伪 bpy 下
+  真实执行得到；`tests/unit/js/render-config-equivalence.test.ts` 用同一组参数跑新前导，逐字段比对
+  「落到 bpy 的设置集合 + DSH_RENDER 回执 + 退出码」。失败显性化（非零退出 / 结构化错误码）留给后续切片。
+- **通道词表单源**：`runtime/execution/render-channels.ts` 与 `runtime/py/render/channels_impl/metrics.py`
+  都读 `runtime/py/render/channels_impl/channels.json`；宿主允许列表由契约测试对拍，不再维护三份字面量。
+- **验证**：`npm run test:unit`、`pytest tests/unit/python`、`npm run typecheck`、`npm run lint`、
+  `format:check`、`check:structure`、`check:build` 全绿；真机 Blender E2E 未覆盖（本机无 GUI/GPU）。
+
+### 2026-12-01 #14 看得到：离屏读回自检 + `render.opengl` 自动兜底
+
+- **静默花屏止血**：`runtime/py/render/view.py` 在首次取帧前跑一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于
+  G/B（按进程缓存）。判成 `blank` / `channel_collapse` / `noise` / `not_red` / `buffer_size` 即视为离屏读回
+  不可信 —— 此前这些情况一律回 `ok:true`，模型拿到固定条纹/黑白噪点却毫不知情。
+- **三模式统一兜底**：`viewport` / `current` / `camera` 都下沉到临时相机 + `bpy.ops.render.opengl(view_context=False)`；
+  `current` 没有 `from/look_at`，兜底前从 `vm/pm` 反解回临时相机，保证机位与视野一致。
+- **fail-closed（current / camera）**：反解不出可信机位时不再"猜一个" —— 回 `ok:false` +
+  `error: framing_unavailable: <原因>` + `meta.framing_inverse` + `hint`，不用 spec 默认机位冒充用户机位。
+  `viewport` 仍按 spec 的 `from/look_at` 兜底（它本来就是 spec 驱动）。
+- **回执自证 + 三态**：`meta.fallback_from` 带机器可读原因（`readback_probe:<code> — <why>` / `<mode>_error: …`），
+  `meta.readback_probe` 给证据（`ok/code/why/stats/ms/cached`），`meta.framing_inverse` 记反解状态；顶层新增
+  `verdict`（`pass` / `degraded` / `fail`）与 `verdict_reason`，降级帧不再只给 `ok:true`。消费点同步改：
+  `runtime/http/routes/view.ts`（从 `meta.meta` 取 `fallback_from`，露出 `verdict` / `framing_inverse`）与
+  `src/tools/see/presenter.ts`（`degraded` / `framing=` 摘要）。PANO / 没有相机这类语义错误仍是 `ok:false`，
+  不会被"兜底"成另一个机位；`probe_error`（探针自己跑不起来）不缓存。
+- **修 fit 回执丢失（真 bug）**：`render.opengl` 兜底分支此前把 `extra` 丢掉 —— `blender_see(fit=…)` 一降级就
+  看不到 `fit` 字段。现在两条分支都 `out.update(extra)`，回归 `test_fit_receipt_survives_the_fallback`。
+- **可测性**：探针判定 / 缓存（`readback_cache_get` / `readback_cache_clear`）/ 降级决策 / 矩阵反解都是纯函数或
+  可注入依赖；`capture(spec, probe=…)` 可注入探针结论，`selftest()` 用独立缓存（不污染取帧路径）。
+  `tests/unit/python/test_view_readback_probe.py` 33 项在伪 bpy 下断言三模式调用顺序、产物来自 render 分支、
+  `meta` 证据与 fail-closed；其中两项直接驱动 `selftest()`（CI 无 GPU 也能跑；selftest 本身不是独立测试层，
+  见 `tests/README.md`）。
+- **未覆盖**：真机（有 GPU 的 Blender）画质与驱动差异 —— 本机没有 Blender GUI/GPU，见 PR 的 Test evidence。
 
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 

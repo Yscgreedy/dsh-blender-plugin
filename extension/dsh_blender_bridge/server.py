@@ -42,6 +42,7 @@ from .command_registry import (
     command_requires_network,
     command_mixins,
     drain_human_edits,
+    drain_view_observations,
     end_agent_command,
     gate_property,
     start_runtime_handlers,
@@ -341,12 +342,18 @@ class DSHBlenderBridgeServer(*command_mixins()):
         The Gateway turns this into a write-gate conflict so an agent re-reads
         the scene instead of overwriting a human edit. Records are only kept in
         memory and drained on the next main-thread tick.
+
+        Every record carries the evidence that classified it (data flags, changed
+        view fingerprints, truncation), and observation records ride the separate
+        `views` array, so the Gateway can recompute and promote/demote instead of
+        trusting the addon's label.
         """
         try:
             edits = drain_human_edits()
+            views = drain_view_observations()
         except Exception:
             return
-        if not edits:
+        if not edits and not views:
             return
         with self._connection_lock:
             connection = self._connection
@@ -359,6 +366,8 @@ class DSHBlenderBridgeServer(*command_mixins()):
                 "instanceId": _INSTANCE_ID,
                 "objects": [e for e in edits if e.get("kind") == "object"],
                 "collections": [e for e in edits if e.get("kind") == "collection"],
+                # 观察态只报事实：是否成记录由 Gateway 的纯函数复算（#27：证据可由 host 复核）。
+                "views": views,
             }, ensure_ascii=False))
         except Exception as exc:
             print("DSH Blender Bridge: failed to report human edits: %s" % str(exc))

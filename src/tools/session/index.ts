@@ -20,6 +20,9 @@ const ACTIONS = [
   'pause',
   'resume',
   'mark_read',
+  'lock',
+  'unlock',
+  'locks',
   'presence',
   'heartbeat',
   'start',
@@ -37,6 +40,7 @@ function buildSessionTool(ctx: HostContext, port: number) {
     description:
       '【会话 / 归属 / 权限】管理 GUI 会话：list/status/doctor 看状态；attach 附着到已打开的 Blender；grant/revoke 把写 scope（exclusive | collection:名 | prefix:名）授予子 agent；pause/resume 只有人类能操作。' +
       'start/stop 只作用 virtual-gui：manual 下 start 落待批准请求，人在会话面板点批准即让这次 start 成功（默认等 20 s、wait_ms 可调）；超时回 state=pending，再 start 一次即消费。无人值守设 DSH_BLENDER_VIRTUAL_GUI_CONSENT=allow。' +
+      'lock/unlock/locks：对象/集合协作锁（回 human_locked）。' +
       'txn：snapshot/restore/list/prune/mark/revert/marks/drop（写要 exclusive）。' +
       'reload：一步式热更（宿主层写 profile patch 触发 HMR，运行时层重拉 Gateway），回执 mode/pid/verdict/needsRestart（dry_run 只诊断）。' +
       '旧 blender_viewport 动作用这里。',

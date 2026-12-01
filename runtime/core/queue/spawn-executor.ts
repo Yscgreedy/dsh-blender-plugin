@@ -10,7 +10,14 @@ import path from 'node:path'
 import { IS_WIN } from '../../config.js'
 import { BLENDER_EXE } from '../../paths.js'
 import { isRecord } from '../../foundation/json.js'
+import { availabilityFailure } from '../availability.js'
+import type { AvailabilityFailure } from '../availability.js'
 import { channelReceiptFor } from '../../execution/render-channels.js'
+import {
+  parseRenderConfigError,
+  RenderConfigError,
+  type RenderConfigFailure,
+} from '../../execution/render-config.js'
 import { parseRenderDeviceMarker } from '../../execution/render-device.js'
 import { buildJobArgs, ensureDir, workRoot } from './job-args.js'
 import type { Prepared } from './job-args.js'
@@ -55,20 +62,48 @@ function prepare(job: JobRecord, spawnOptions: SpawnExecutorOptions): Prepared {
   const tempRoot = spawnOptions.tempRoot || path.join(workRoot(), 'tmp')
   ensureDir(tempRoot)
   const tempDir = fs.mkdtempSync(path.join(tempRoot, 'dsh-job-'))
-  const built = buildJobArgs(job, tempDir)
-  return { ...built, tempDir }
+  try {
+    const built = buildJobArgs(job, tempDir)
+    return { ...built, tempDir }
+  } catch (e) {
+    // 入参校验失败（render_config_invalid）发生在写临时脚本之前：别留下半个作业目录。
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    } catch {
+      /* best effort, same as finish() */
+    }
+    throw e
+  }
 }
 
 function prepareFailure(
   e: unknown,
   blenderExe: string | null,
-  code: 'blender_exe_missing' | 'job_prepare_failed' = 'blender_exe_missing',
+  code:
+    'blender_exe_missing' | 'job_prepare_failed' | 'render_config_invalid' = 'blender_exe_missing',
 ): JobExecutionResult {
   const reason = e instanceof Error ? e.message : String(e)
   // input_missing 的 tried / bases 是"到底按哪些根找过"的唯一证据，不能在这里丢掉。
   const rawEvidence = (e as { evidence?: unknown } | null | undefined)?.evidence
   const detail = isRecord(rawEvidence) ? rawEvidence : {}
   const evidence = Object.keys(detail).length ? { blenderExe, ...detail } : { blenderExe }
+  // issue #19：render 入参在起进程之前就被拒（不存在"半套参数出图"），失败字段进 evidence。
+  if (code === 'render_config_invalid')
+    return {
+      exitCode: null,
+      signal: null,
+      stdout: '',
+      stderr: reason,
+      error: {
+        ok: false,
+        code,
+        stage: 'render',
+        root_cause: 'Render parameters were rejected before Blender started: ' + reason,
+        fix: 'Fix the reported field (engine / resolution / samples / device / compute_device_type / format / output / camera), then resubmit.',
+        fallback: { kind: 'unavailable', summary: 'fix the reported render field and resubmit' },
+        evidence,
+      },
+    }
   if (code === 'job_prepare_failed')
     return {
       exitCode: null,
@@ -187,6 +222,32 @@ function armTimeout(child: ChildProcess, timeoutMs: number, onTimeout: () => voi
   return timer
 }
 
+/**
+ * issue #19：前置渲染参数脚本的结构化失败（DSH_RENDER_ERROR）。
+ *
+ * 不能只看退出码：Blender 对 --python-expr 的 Python 异常历史上仍可能 exit=0，
+ * 队列按 "process exited 0" 记 completed。标记优先，且保留结构化 failures；
+ * root_cause 只做一句摘要，完整列表在 evidence.failures。
+ */
+function renderConfigFailure(
+  failure: RenderConfigFailure,
+  exitCode: number | null,
+): AvailabilityFailure {
+  const first = failure.failures[0]
+  const summary = first ? failure.field + ': ' + first.message.slice(0, 200) : failure.code
+  return availabilityFailure({
+    stage: 'render',
+    code: failure.code,
+    rootCause: 'Render parameters could not be applied — ' + summary,
+    fix:
+      'Fix the reported field (' +
+      failure.field +
+      ') and resubmit; the structured failures are in evidence.failures and the job stdout.',
+    fallback: { kind: 'unavailable', summary: 'inspect the DSH_RENDER_ERROR receipt and resubmit' },
+    evidence: { field: failure.field, failures: failure.failures, exitCode },
+  })
+}
+
 function parseHeadless(text: string): unknown {
   const matches = text.match(/^HEADLESS (\{.*\})$/gm)
   if (!matches || matches.length === 0) return undefined
@@ -209,12 +270,11 @@ export class SpawnJobExecutor implements JobExecutor {
     try {
       prepared = prepare(job, this.opts)
     } catch (e) {
+      const code = e instanceof RenderConfigError ? 'render_config_invalid' : 'job_prepare_failed'
       return {
         pid: null,
         cancel: () => {},
-        done: Promise.resolve(
-          prepareFailure(e, this.opts.blenderExe || BLENDER_EXE, 'job_prepare_failed'),
-        ),
+        done: Promise.resolve(prepareFailure(e, this.opts.blenderExe || BLENDER_EXE, code)),
       }
     }
     // 临时入口在 prepare 里刚写好：趁 tempDir 还在，把映射固定下来（finish 会删目录）。
@@ -252,6 +312,8 @@ export class SpawnJobExecutor implements JobExecutor {
         const render = channelReceiptFor(job.params, logs.stdout)
         // C-9：headless 的前导也打 DSH_RENDER（设备枚举结果），与 render 同一解析器。
         const device = parseRenderDeviceMarker(logs.stdout)
+        // issue #19：前置参数失败的标记优先于退出码；超时仍然是最具体的失败。
+        const configFailure = job.kind === 'render' ? parseRenderConfigError(logs.stdout) : null
         const headless = job.kind === 'headless' ? parseHeadless(logs.stdout) : null
         const parsed =
           job.kind === 'headless'
@@ -295,7 +357,9 @@ export class SpawnJobExecutor implements JobExecutor {
                   evidence: { timeoutMs },
                 },
               }
-            : {}),
+            : configFailure
+              ? { error: renderConfigFailure(configFailure, exitCode) }
+              : {}),
         })
       }
       child.once('error', (e) => {

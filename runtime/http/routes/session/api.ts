@@ -173,6 +173,33 @@ function withPanelCrew(
   return { ...panel, sessions }
 }
 
+/**
+ * A human action from the session panel / terminal: no DSH identity headers.
+ *
+ * Locks declared here are `origin='human'`, and an agent cannot release them
+ * (#27：锁的归属) — the panel path is the only way to lift one. Same origin guard
+ * as consent decisions: a non-panel origin is refused, never silently accepted.
+ */
+function humanLockAction(
+  registry: SessionRegistry,
+  action: string,
+  payload: Record<string, unknown>,
+  origin: unknown,
+): SessionApiResult | null {
+  if (action !== 'lock' && action !== 'unlock') return null
+  if (!panelOriginAllowed(origin)) return forbiddenOrigin('a collaboration lock decision', origin)
+  const sessionId = payload.sessionId === undefined ? undefined : String(payload.sessionId)
+  const scopes = payload.scopes === undefined ? payload.scope : payload.scopes
+  const human = HUMAN_CALLER
+  const result =
+    action === 'lock'
+      ? registry.lock(human, sessionId, scopes, String(payload.note || ''), 'human')
+      : registry.unlock(human, sessionId, scopes, 'human')
+  if (!result.ok)
+    return { status: statusFor(result), body: result as unknown as Record<string, unknown> }
+  return { status: 200, cors: true, body: result as unknown as Record<string, unknown> }
+}
+
 function humanConsentAction(
   registry: SessionRegistry,
   action: string,
@@ -299,6 +326,20 @@ function forbiddenOrigin(what: string, origin?: unknown): SessionApiResult {
   }
 }
 
+/**
+ * The identity a human action carries when no DSH headers are present.
+ *
+ * It owns nothing: the registry's ownership rule is what authorizes a human lock
+ * (the panel is the human's own seat at the table), and the origin flag is what
+ * makes the lock un-releasable by agents.
+ */
+const HUMAN_CALLER: CallerIdentity = {
+  hostId: 'human',
+  dshSessionId: 'panel',
+  agentId: 'human',
+  role: 'main',
+}
+
 export async function dispatchSessionAction(
   registry: SessionRegistry,
   action: string,
@@ -308,7 +349,9 @@ export async function dispatchSessionAction(
 ): Promise<SessionApiResult> {
   const caller = currentCaller()
   if (!caller) {
-    const human = humanConsentAction(registry, action, payload, origin, control?.jobQueue)
+    const human =
+      humanConsentAction(registry, action, payload, origin, control?.jobQueue) ||
+      humanLockAction(registry, action, payload, origin)
     if (human) return human
     return {
       status: 400,
@@ -440,6 +483,25 @@ async function runSessionAction(
         sessionId,
         payload.scopes === undefined ? payload.scope : payload.scopes,
       )
+    // #27：对象 / 集合级协作锁。锁是人类显式下的围栏，写门回 human_locked；
+    // mark_read 只清 human_modified，不会替人拆锁。
+    case 'lock':
+      return registry.lock(
+        caller,
+        sessionId,
+        payload.scopes === undefined ? payload.scope : payload.scopes,
+        payload.note === undefined ? undefined : String(payload.note),
+        'agent',
+      )
+    case 'unlock':
+      return registry.unlock(
+        caller,
+        sessionId,
+        payload.scopes === undefined ? payload.scope : payload.scopes,
+        'agent',
+      )
+    case 'locks':
+      return registry.locks(caller, sessionId)
     case 'update_view':
       return registry.updateView(
         caller,
@@ -463,7 +525,7 @@ async function runSessionAction(
         code: 'invalid_params',
         stage: 'config',
         root_cause: 'unknown session action: ' + action,
-        fix: 'use whoami, list, attach, claim, detach, release, status, doctor, consent, consent_request, consent_status, start, stop, grant, revoke, grants, pause, resume, mark_read, presence, update_view, update_selection, heartbeat, reload, shutdown (consent_approve / consent_deny are human-only: session panel or terminal)',
+        fix: 'use whoami, list, attach, claim, detach, release, status, doctor, consent, consent_request, consent_status, start, stop, grant, revoke, grants, pause, resume, mark_read, lock, unlock, locks, presence, update_view, update_selection, heartbeat, reload, shutdown (consent_approve / consent_deny are human-only: session panel or terminal)',
         fallback: { kind: 'unavailable', summary: 'the session action was not executed' },
         evidence: { action },
       }

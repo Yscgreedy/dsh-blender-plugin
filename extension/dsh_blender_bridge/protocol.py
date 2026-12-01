@@ -17,6 +17,12 @@ MAX_SNAPSHOT_OBJECTS = 4000
 # would otherwise make `selected` the dominant field of both step snapshots.
 MAX_SNAPSHOT_SELECTED = 1000
 
+# 人类编辑记录的成员名上限（object → 所属集合 / collection → 成员对象）。
+# Gateway 侧 MAX_MEMBERS（runtime/core/sessions/human-edits.ts）必须与它相同：
+# tests/unit/js/human-edit-granularity.test.ts 有一条合同用例比对两个文件里的值，
+# 所以这份常量是唯一出处，改动会立刻被测试拦住。
+HUMAN_EDIT_MEMBER_LIMIT = 32
+
 
 def ai_paused():
     try:

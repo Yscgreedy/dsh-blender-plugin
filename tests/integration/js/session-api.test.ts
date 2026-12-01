@@ -33,7 +33,13 @@ function headers(
   }
 }
 
-async function setup(instanceIds: string[] = ['inst-1'], env?: Record<string, string>) {
+type AddonBehavior = (type: string, params: Record<string, unknown>) => Record<string, unknown>
+
+async function setup(
+  instanceIds: string[] = ['inst-1'],
+  env?: Record<string, string>,
+  behavior?: AddonBehavior,
+) {
   const backend = await startBackend({ env })
   closers.push(() => backend.stop())
   const addons: Array<{
@@ -42,7 +48,11 @@ async function setup(instanceIds: string[] = ['inst-1'], env?: Record<string, st
     requests: Array<{ type: string; params: Record<string, unknown> }>
   }> = []
   for (const instanceId of instanceIds) {
-    const addon = await startFakeWsAddon({ gatewayPort: backend.port, instanceId })
+    const addon = await startFakeWsAddon({
+      gatewayPort: backend.port,
+      instanceId,
+      ...(behavior ? { behavior } : {}),
+    })
     await addon.ready
     addons.push(addon)
     closers.push(() => addon.close())
@@ -62,6 +72,39 @@ async function waitFor(predicate: () => Promise<boolean>, timeoutMs = 3000): Pro
 const main = headers('dsh-1', 'agent-main', 'main')
 const sub = headers('dsh-1', 'agent-sub', 'subagent', 'agent-main')
 const other = headers('dsh-2', 'agent-other', 'main')
+
+/** A fake addon that answers execute_code with a DSH_ACT_OK marker carrying diagnostics. */
+function actBehavior(diagnostics: Record<string, unknown>): AddonBehavior {
+  return (type: string, params: Record<string, unknown>) => {
+    if (type === 'execute_code') {
+      return {
+        status: 'success',
+        // The addon nests the payload: envelope result = { executed, result }.
+        result: {
+          executed: true,
+          result:
+            'DSH_ACT_OK ' +
+            JSON.stringify({
+              stdout: '',
+              stderr: '',
+              epoch: { objects: 1 },
+              changed: true,
+              faces_delta: 0,
+              diagnostics,
+            }),
+        },
+      }
+    }
+    if (type === 'get_addon_info') {
+      return {
+        status: 'success',
+        result: { name: 'DSH Blender Bridge', version: '2.0.0', protocol: 12, paused: false },
+      }
+    }
+    if (type === 'ping') return { status: 'success', result: { pong: true } }
+    return { status: 'success', result: { type, params: params || {} } }
+  }
+}
 
 describe('Gateway session API', () => {
   it('attaches a ready user-gui session and exposes it through /who', async () => {
@@ -405,5 +448,92 @@ describe('Gateway session API', () => {
     )
     const sessions = await backend.post('/lease', { action: 'list' }, main)
     expect(sessions.json.sessions).toEqual([])
+  })
+
+  it('owner-path: audits an owner declaration — aspect:lights + a material change is a violation', async () => {
+    const behavior = actBehavior({
+      cancelled_ops: 0,
+      no_effect: false,
+      has_ops: true,
+      scope_violations: [],
+      datablock_changes: ['materials:M_A'],
+      changed_object_types: {},
+    })
+    const { backend } = await setup(['inst-1'], undefined, behavior)
+    const attached = await backend.post('/lease', { action: 'attach' }, main)
+    const sessionId = String(attached.json.session.id)
+    const res = await backend.post(
+      '/act',
+      { code: 'print(1)', py: true, write_scope: 'aspect:lights', sessionId },
+      main,
+    )
+    expect(res.status).toBe(200)
+    expect(res.json.ok).toBe(false)
+    expect(res.json.errorKind).toBe('scope_violation')
+    expect(res.json.datablock_violations).toEqual(['materials:M_A'])
+    expect(String(res.json.error)).toContain('materials:M_A')
+  })
+
+  it('owner-path: keeps an owner declaration inside the aspect green (lights datablock only)', async () => {
+    const behavior = actBehavior({
+      cancelled_ops: 0,
+      no_effect: false,
+      has_ops: true,
+      scope_violations: [],
+      datablock_changes: ['lights:Key'],
+      changed_object_types: {},
+    })
+    const { backend } = await setup(['inst-1'], undefined, behavior)
+    const attached = await backend.post('/lease', { action: 'attach' }, main)
+    const sessionId = String(attached.json.session.id)
+    const res = await backend.post(
+      '/act',
+      { code: 'print(1)', py: true, write_scope: 'aspect:lights', sessionId },
+      main,
+    )
+    expect(res.status).toBe(200)
+    expect(res.json.ok).toBe(true)
+    expect(res.json.datablock_violations).toEqual([])
+  })
+
+  it('mark-read: refuses an invalid mark_read scope instead of clearing zero', async () => {
+    const { backend } = await setup()
+    const attached = await backend.post('/lease', { action: 'attach' }, main)
+    const sessionId = String(attached.json.session.id)
+    const res = await backend.post(
+      '/lease',
+      { action: 'mark_read', sessionId, scopes: ['aspect:light'] },
+      main,
+    )
+    expect(res.status).toBe(400)
+    expect(res.json.code).toBe('invalid_params')
+    const evidence = res.json.evidence as Record<string, unknown>
+    expect(evidence.invalid).toEqual(['aspect:light'])
+    expect(evidence.valid_aspects).toContain('lights')
+  })
+
+  it('py-lock: prefix modelling and aspect lighting grants coexist; one face has one owner', async () => {
+    const { backend } = await setup()
+    const attached = await backend.post('/lease', { action: 'attach' }, main)
+    const sessionId = String(attached.json.session.id)
+    const prefix = await backend.post(
+      '/lease',
+      { action: 'grant', sessionId, targetAgentId: 'agent-sub', scopes: ['prefix:Lamp'] },
+      main,
+    )
+    expect(prefix.status).toBe(200)
+    const aspect = await backend.post(
+      '/lease',
+      { action: 'grant', sessionId, targetAgentId: 'agent-lighter', scopes: ['aspect:lights'] },
+      main,
+    )
+    expect(aspect.status).toBe(200)
+    const clash = await backend.post(
+      '/lease',
+      { action: 'grant', sessionId, targetAgentId: 'agent-lighter-2', scopes: ['aspect:lights'] },
+      main,
+    )
+    expect(clash.status).toBe(409)
+    expect(clash.json.code).toBe('scope_conflict')
   })
 })

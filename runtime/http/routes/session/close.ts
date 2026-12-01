@@ -32,12 +32,22 @@ async function answerAction(
   else E.json(res, result.status, result.body)
 }
 
-/** The only /lease actions a browser or a terminal may drive with GET. */
+/**
+ * The only /lease actions a browser or a terminal may drive with GET.
+ *
+ * `lock` / `unlock` are here because they are **human** actions too (#27): the panel
+ * and a terminal have no DSH identity headers, and a human lock is the fence the
+ * human declares for their own edits. The caller-less dispatch marks those locks
+ * `origin='human'`, which is what makes them un-releasable by an agent.
+ */
 const CONSENT_HTTP_ACTIONS = new Set([
   'consent_panel',
   'consent_approve',
   'consent_deny',
   'consent_status',
+  'lock',
+  'unlock',
+  'locks',
 ])
 
 /**
