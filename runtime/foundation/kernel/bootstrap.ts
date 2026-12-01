@@ -104,6 +104,8 @@ export const KERNEL_BOOTSTRAP = [
   'if getattr(K, "dsh_geo_api", None) is None:',
   // 内联 geo.py 时 __file__ 是临时脚本 → 口径层的源码也内联（见 paths.ts GEO_UNITS_SRC）
   ...(GEO_UNITS_SRC ? ['    _dsh_geo_units_src = ' + JSON.stringify(GEO_UNITS_SRC)] : []),
+  // 编辑模式拓扑层（geo_impl/topo.py）**不内联**：geo.py 用 K.kernel_boot_path 反查包内路径加载，
+  // 每次 execute_code 的载荷因此不随它增长（见 geo.py 的 _geo_impl_dirs 与 topo-ops 的载荷预算断言）。
   ...GEO_SRC.split('\n').map((l) => (l ? '    ' + l : l)),
   // ---- 默认模块集合（P2-8）：kit / geo / audit 三底座，headless / worker / GUI 三路一致 ----
   // 现场（2026-11）：headless 不传 preload 时只有 kit+geo，hasattr(K,'dsh_audit_api') 为 False，

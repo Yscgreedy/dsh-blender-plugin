@@ -39,6 +39,7 @@
   直接调函数（K.dsh_geo_api["box"](...)）不会做换算：老调用方行为不变；换算只在 dispatch（JSON）边界发生。
 """
 import math
+import types
 
 import bpy
 import bmesh
@@ -57,29 +58,74 @@ _receipt = _KIT.receipt
 _units = _KIT.units
 
 # ── 口径 / 回执层（geo_impl/units.py）：geo.py 已到 Python 单文件 1000 行预算，拆出去但仍是同一实现 ──
-def _load_geo_impl(_name):
+def _geo_impl_path(_name):
+    """geo_impl/<name>.py 的路径：__file__ 优先，其次 K.kernel_boot_path 反查（内联 bootstrap 里
+    __file__ 是临时脚本），最后按 _dsh_win_path 改写一次（WSL 宿主 + Windows 侧 Blender）。
+    """
     import os as _os
-    # ① 内联 bootstrap：GEO_SRC 被嵌进临时脚本，__file__ 不可信 → 用 bootstrap 一并带下来的源码
-    if _name == "units":
-        _inline = globals().get("_dsh_geo_units_src")
-        if _inline:
-            _ns0 = {"__name__": "geo_impl.units", "__file__": "<geo_impl/units.py>",
-                    "K": _K, "KIT": _KIT}
-            exec(compile(_inline, "<geo_impl/units.py>", "exec"), _ns0)
-            return _ns0
-    # ② preload / injectModule / offline_bootstrap：__file__ 是真实的 geo.py 路径
+    _dirs = []
     try:
-        _here = _os.path.dirname(_os.path.abspath(__file__))
+        _dirs.append(_os.path.dirname(_os.path.abspath(__file__)))
     except NameError:
-        _here = _os.path.dirname(_os.path.abspath(_KIT.find_runtime_file("geo.py") or ""))
-    _path = _os.path.join(_here, "geo_impl", _name + ".py")
+        pass
+    _kb = getattr(_K, "kernel_boot_path", None)
+    if _kb:
+        _dirs.append(_os.path.abspath(_os.path.join(_os.path.dirname(str(_kb)), "..", "geometry")))
+    try:
+        _geo = _KIT.find_runtime_file("geo.py")
+        if _geo:
+            _dirs.append(_os.path.dirname(_os.path.abspath(_geo)))
+    except Exception:
+        pass
+    for _dir in _dirs:
+        _p = _os.path.join(_dir, "geo_impl", _name + ".py")
+        try:
+            _w = globals()["_dsh_win_path"](_p)
+        except Exception:
+            _w = None
+        for _cand in (_p, _w):
+            if _cand and _os.path.isfile(_cand):
+                return _cand
+    raise RuntimeError("加载不到 geo_impl/%s.py：__file__ 与 K.kernel_boot_path 都没定位到包内路径"
+                       "（headless 请 preload=\"geo\"；插件安装不完整时也会这样）" % _name)
+
+
+def _load_geo_impl(_name):
+    """加载 geo_impl/<name>.py 并返回命名空间（units / shared / topo 同一条口径）。"""
+    _inline = globals().get("_dsh_geo_" + _name + "_src")
+    _path = "<geo_impl/" + _name + ".py>" if _inline else _geo_impl_path(_name)
     _ns = {"__name__": "geo_impl." + _name, "__file__": _path, "K": _K, "KIT": _KIT}
+    if _inline:
+        exec(compile(_inline, _path, "exec"), _ns)
+        return _ns
     with open(_path, encoding="utf-8") as _fh:
         exec(compile(_fh.read(), _path, "exec"), _ns)
     return _ns
 
 
 _GEO_UNITS = _load_geo_impl("units")
+_GEO_SHARED = types.SimpleNamespace(**_load_geo_impl("shared"))  # 域内共享校验的唯一实现（num/int/flag/sum_stats）
+
+
+_TOPO = None  # 编辑模式拓扑（geo_impl/topo.py）：惰性加载，坏掉这层也不拖垮每个会话都注入的 geo
+
+
+def _topo():
+    global _TOPO
+    if _TOPO is None:
+        _TOPO = _load_geo_impl("topo")
+        _TOPO["shared"] = _GEO_SHARED   # 注入：topo.py 的校验只走 shared 这一份实现
+    return _TOPO
+
+
+def _topo_op(name):
+    """把 geo_impl/topo.py 的动词包成 OPS 表里的一项（保持 OPS 是纯函数表）。"""
+    def run(**kw):
+        return _topo()[name](**kw)
+
+    return run
+
+
 units_state = _GEO_UNITS["units_state"]
 units_receipt = _GEO_UNITS["units_receipt"]
 _stamp = _GEO_UNITS["_stamp"]
@@ -932,6 +978,10 @@ def geo_selftest():
 
 OPS = {
     "help": geo_help, "selftest": geo_selftest,
+    # 编辑模式基础拓扑（geo_impl/topo.py，惰性加载）：挤出/内插/倒角/环切/平面切/桥接
+    "extrude": _topo_op("extrude"), "inset": _topo_op("inset"),
+    "bevel_edges": _topo_op("bevel_edges"), "loopcut": _topo_op("loopcut"),
+    "knife_cut": _topo_op("knife_cut"), "bridge_loops": _topo_op("bridge_loops"),
     "principled": principled, "mix_rgb": mix_rgb, "apply_mods": apply_mods,
     "bevel": bevel, "shade_auto": shade_auto, "shade_flat": shade_flat,
     "recalc_normals": recalc_normals, "mesh_stats": mesh_stats,

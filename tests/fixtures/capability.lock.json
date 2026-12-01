@@ -1,6 +1,6 @@
 {
   "families_count": 39,
-  "ops_count": 275,
+  "ops_count": 281,
   "tools_count": 6,
   "tools": [
     "blender_inspect",
@@ -73,7 +73,7 @@
     },
     {
       "f": "geo",
-      "ops": 33
+      "ops": 39
     },
     {
       "f": "gui",
