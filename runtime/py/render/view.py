@@ -36,8 +36,8 @@ EMPTY_PNG_BYTES = 8000
 # path = 配置里的工作目录，这里只是兜底）。
 WIN_DEFAULT = os.path.join(tempfile.gettempdir(), "dsh_view_capture.png")
 
-# ---------------------------------------------------------------- 读回自检探针（#14 看得到）
-# 现场（上游 #98）：某些驱动/GPU 组合下 GPUOffScreen.texture_color.read() 整体失效 ——
+# ---------------------------------------------------------------- 读回自检探针（看得到）
+# 现场：某些驱动/GPU 组合下 GPUOffScreen.texture_color.read() 整体失效 ——
 # 接口照旧回 ok:true，画面却是固定条纹/黑白噪点，模型"看不到"真实场景且无从察觉。
 # 做法：首次捕获前跑一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于 G/B，结果按进程缓存；
 # 判不可信就直接走 render.opengl（不再先画一张花屏再降级）。

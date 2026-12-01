@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""#14 看得到：GPUOffScreen 颜色读回自检探针与 render.opengl 自动兜底（runtime/py/render/view.py）。
+"""看得到：GPUOffScreen 颜色读回自检探针与 render.opengl 自动兜底（runtime/py/render/view.py）。
 
-现场（上游 #98）：某些驱动/GPU 组合下 off.texture_color.read() 整体失效 —— 静默输出固定条纹/
+现场：某些驱动/GPU 组合下 off.texture_color.read() 整体失效 —— 静默输出固定条纹/
 黑白噪点，接口仍回 ok: true，模型于是"看不到"真实场景且无从察觉。
 
 这里钉住六件事，全部不依赖真 GPU：
