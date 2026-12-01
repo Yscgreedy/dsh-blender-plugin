@@ -33,4 +33,14 @@ describe('act wrapper contract', () => {
     expect(code).toContain('"traceback": _dsh_tb.format_exc()[-6000:]')
     expect(code).toContain('"stdout": _dsh_o.getvalue()[-16000:]')
   })
+
+  it('issue #34：datablock 审计的采集端与会话作用域解耦', () => {
+    // Python 侧只采集"哪些 datablock 变了"；归属判定在 TS（auditAspectDatablocks）。
+    expect(code).toContain('_kit.aspect_probe(_state)')
+    expect(code).toContain('_dsh_aspect_changes(_dsh_aspect_before, _dsh_aspect_probe(_after))')
+    expect(code).toContain('"datablock_changes"')
+    // aspect 的对象类型归属随调用注入（表只在 scopes.ts），不在这里复制。
+    expect(code).toContain('_dsh_aspect_owns_type(_v, _type)')
+    expect(code).toContain('"changed_object_types"')
+  })
 })

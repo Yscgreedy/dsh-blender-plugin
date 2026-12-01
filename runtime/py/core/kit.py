@@ -793,6 +793,196 @@ def _state_mesh_sig(ob, h, budget):
         _state_text(h, "E", "mesh_unreadable")
     return counts, budget
 
+def _state_attr_sig(obj, keys):
+    """短指纹：列出的属性（含数值元组）+ 分隔符。读不到就跳过，不让一个坏属性毁掉整次审计。"""
+    try:
+        import hashlib
+        h = hashlib.sha256()
+        for key in keys:
+            try:
+                value = getattr(obj, key)
+            except Exception:
+                continue
+            if isinstance(value, (list, tuple)):
+                value = ",".join(
+                    ("%.5f" % float(x))
+                    if isinstance(x, (int, float)) and not isinstance(x, bool)
+                    else str(x)
+                    for x in value
+                )
+            h.update(("%s=%s" % (key, value)).encode("utf-8", "replace"))
+            h.update(b"|")
+        return h.hexdigest()[:10]
+    except Exception:
+        return "unreadable"
+
+
+def _node_tree_sig(node_tree):
+    """节点树拓扑指纹：节点类型/名字/标签 + 数值输入 + 连线。
+
+    None 表示"没有树"，不是"没变"：aspect:compositor 新增一棵树必须被看见。
+    """
+    if node_tree is None:
+        return "none"
+    try:
+        import hashlib
+        h = hashlib.sha256()
+        nodes = list(getattr(node_tree, "nodes", []) or [])
+        h.update(("N%d" % len(nodes)).encode("utf-8"))
+        for node in sorted(nodes, key=lambda n: str(getattr(n, "name", ""))):
+            h.update(("%s|%s|%s" % (
+                str(getattr(node, "name", "")),
+                str(getattr(node, "bl_idname", getattr(node, "type", ""))),
+                str(getattr(node, "label", "")),
+            )).encode("utf-8", "replace"))
+            for sock in (getattr(node, "inputs", []) or []):
+                try:
+                    value = getattr(sock, "default_value", None)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        h.update(("%s=%.5f" % (str(getattr(sock, "name", "")), float(value))).encode("utf-8"))
+                except Exception:
+                    continue
+            h.update(b"|")
+        links = list(getattr(node_tree, "links", []) or [])
+        h.update(("L%d" % len(links)).encode("utf-8"))
+        for link in links:
+            h.update(("%s:%s>%s:%s" % (
+                str(getattr(getattr(link, "from_node", None), "name", "")),
+                str(getattr(getattr(link, "from_socket", None), "name", "")),
+                str(getattr(getattr(link, "to_node", None), "name", "")),
+                str(getattr(getattr(link, "to_socket", None), "name", "")),
+            )).encode("utf-8", "replace"))
+        return h.hexdigest()[:10]
+    except Exception:
+        return "unreadable"
+
+
+def _aspect_lights(out):
+    """灯光面：亮度/颜色/形状 + 灯光节点树拓扑。"""
+    light_keys = ("type", "energy", "color", "use_nodes", "size", "shape", "spot_size", "spot_blend")
+    try:
+        import bpy
+        lights = list(bpy.data.lights)
+    except Exception:
+        return
+    for light in lights:
+        try:
+            out["lights:" + str(light.name)] = (
+                _state_attr_sig(light, light_keys) + "|" +
+                _node_tree_sig(getattr(light, "node_tree", None))
+            )
+        except Exception:
+            continue
+
+
+def _aspect_cameras(out):
+    """机位面：镜头/传感器/裁剪 + DOF。"""
+    camera_keys = ("type", "lens", "sensor_width", "sensor_height", "sensor_fit", "shift_x",
+                   "shift_y", "clip_start", "clip_end", "ortho_scale")
+    dof_keys = ("use_dof", "focus_distance", "aperture_fstop")
+    try:
+        import bpy
+        cameras = list(bpy.data.cameras)
+    except Exception:
+        return
+    for camera in cameras:
+        try:
+            dof = getattr(camera, "dof", None)
+            out["cameras:" + str(camera.name)] = (
+                _state_attr_sig(camera, camera_keys) + "|" +
+                _state_attr_sig(dof if dof is not None else camera, dof_keys)
+            )
+        except Exception:
+            continue
+
+
+def _aspect_worlds(out):
+    """世界面：背景色 + world 节点树拓扑。"""
+    try:
+        import bpy
+        worlds = list(bpy.data.worlds)
+    except Exception:
+        return
+    for world in worlds:
+        try:
+            out["worlds:" + str(world.name)] = (
+                _state_attr_sig(world, ("color", "use_nodes")) + "|" +
+                _node_tree_sig(getattr(world, "node_tree", None))
+            )
+        except Exception:
+            continue
+
+
+def _aspect_scene(out, scene):
+    """渲染/合成/单位/重力/帧窗口/活动 world 与 camera 绑定。"""
+    render_keys = ("engine", "resolution_x", "resolution_y", "resolution_percentage",
+                   "film_transparent", "fps", "fps_base", "filepath", "use_compositing",
+                   "use_sequencer")
+    try:
+        render = getattr(scene, "render", None)
+        out["scene.render"] = (
+            _state_attr_sig(render, render_keys) + "|" +
+            _state_attr_sig(getattr(render, "image_settings", None) or render,
+                            ("file_format", "color_mode", "color_depth"))
+        )
+    except Exception:
+        pass
+    try:
+        out["scene.node_tree"] = (
+            str(bool(getattr(scene, "use_nodes", False))) + "|" +
+            _node_tree_sig(getattr(scene, "node_tree", None)) + "|" +
+            _node_tree_sig(getattr(scene, "compositing_node_group", None))
+        )
+    except Exception:
+        pass
+    try:
+        out["scene.unit_settings"] = _state_attr_sig(
+            scene.unit_settings, ("system", "system_rotation", "scale_length", "length_unit"))
+    except Exception:
+        pass
+    try:
+        out["scene.gravity"] = _state_attr_sig(scene, ("gravity",))
+        out["scene.frame_start"] = str(getattr(scene, "frame_start", ""))
+        out["scene.frame_end"] = str(getattr(scene, "frame_end", ""))
+        out["scene.frame_current"] = str(getattr(scene, "frame_current", ""))
+        out["scene.world"] = str(getattr(getattr(scene, "world", None), "name", ""))
+        out["scene.camera"] = str(getattr(getattr(scene, "camera", None), "name", ""))
+    except Exception:
+        pass
+
+
+def aspect_probe(state=None):
+    """aspect 面的 datablock 探针：只采集"路径 → 指纹"，不判越界。
+
+    "哪些 datablock 属于哪个 aspect"只定义在 scopes.ts 的 ASPECTS 表里；这里是**探针
+    词表**（怎么给 lights/cameras/worlds/scene.* 取指纹）。act wrapper 把前后两次结果
+    做集合差，TS 侧用同一张表判 scope_violation —— 归属不在这里复制一份。
+
+    state 传 state_probe() 的结果时复用 material_sigs（材质节点已在那边哈希过），
+    不在同一次调用里把材质算两遍。读不到 bpy（离线导入）时返回空表。
+    """
+    out = {}
+    try:
+        import bpy
+    except Exception:
+        return out
+    try:
+        mats = (state or {}).get("material_sigs") or {}
+        for name in mats:
+            out["materials:" + str(name)] = str(mats[name])
+    except Exception:
+        pass
+    _aspect_lights(out)
+    _aspect_cameras(out)
+    _aspect_worlds(out)
+    try:
+        scene = bpy.context.scene
+    except Exception:
+        scene = None
+    if scene is not None:
+        _aspect_scene(out, scene)
+    return out
+
 def state_probe(budget=None):
     """场景**内容签名**（变换/材质/修改器/网格拓扑与坐标），用于回执自证 '改没改'。
 
@@ -1023,7 +1213,7 @@ _K.dsh_kit = types.SimpleNamespace(
     port_info=port_info, port_names=port_names, ports=ports, PORT_VERSION=PORT_VERSION,
     norm_evidence=norm_evidence,
     # 反馈 4：回执自证（changed/faces_delta）走这两个纯函数
-    state_probe=state_probe, state_delta=state_delta,
+    state_probe=state_probe, state_delta=state_delta, aspect_probe=aspect_probe,
 )
 # ─────────────────────────── 共享内核取用入口（kernel_boot） ───────────────────────────
 # require_kit / kernel_or_none 的唯一实现在 core/kernel_boot.py；由 kit 装载的理由：运行时模块被

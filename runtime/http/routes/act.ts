@@ -30,6 +30,12 @@ function pyScopeViolations(
   const record = session ? session.grants.get(grant.grantId) : null
   if (!record) return []
   const names = Array.isArray(out.changedObjects) ? out.changedObjects.map(String) : []
+  // issue #34: aspect scopes own their object types (LIGHT / CAMERA); without the
+  // type an aspect grant could never cover the light objects it is meant to build.
+  const rawTypes =
+    out.changedObjectTypes && typeof out.changedObjectTypes === 'object'
+      ? (out.changedObjectTypes as Record<string, unknown>)
+      : {}
   const rawCols =
     out.changedObjectCollections && typeof out.changedObjectCollections === 'object'
       ? (out.changedObjectCollections as Record<string, unknown>)
@@ -37,18 +43,55 @@ function pyScopeViolations(
   const violations: string[] = []
   for (const name of names) {
     const cols = Array.isArray(rawCols[name]) ? (rawCols[name] as unknown[]).map(String) : []
-    if (!record.scopes.some((scope) => scopeCoversObject(scope, name, cols))) violations.push(name)
+    const type =
+      rawTypes[name] === undefined || rawTypes[name] === null ? undefined : String(rawTypes[name])
+    if (!record.scopes.some((scope) => scopeCoversObject(scope, name, cols, type)))
+      violations.push(name)
   }
   return violations
 }
+/** The scope_violation message: object names first, then the exact datablock paths. */
+function scopeViolationError(
+  scopeViolations: string[],
+  datablockViolations: string[],
+  o: Record<string, unknown>,
+): string {
+  const head: string[] = []
+  if (scopeViolations.length) {
+    head.push(
+      String(scopeViolations.length) +
+        ' 个改动对象不在本次 grant 声明的写作用域内：' +
+        scopeViolations.slice(0, 8).join(', '),
+    )
+  }
+  if (datablockViolations.length) {
+    head.push('datablock 越界: ' + datablockViolations.slice(0, 8).join(', '))
+  }
+  const tail: string[] = []
+  if (Array.isArray(o.rolledBack) && o.rolledBack.length) {
+    tail.push('已回滚新建对象: ' + o.rolledBack.slice(0, 8).join(', '))
+  }
+  if (Array.isArray(o.purgedMeshes) && o.purgedMeshes.length) {
+    tail.push('已清 datablock: ' + o.purgedMeshes.slice(0, 8).join(', '))
+  }
+  if (Array.isArray(o.unrolled) && o.unrolled.length) {
+    tail.push('未回滚（已存在对象被改）: ' + o.unrolled.slice(0, 8).join(', '))
+  }
+  return 'scope_violation: ' + [...head, ...tail].join('；')
+}
+
 /** /act receipt body: one place for the 反馈 1/4 fields. */
 function actResponseBody(
   o: Record<string, unknown>,
   scopeViolations: string[],
   fallbackMs: number,
 ): Record<string, unknown> {
+  const datablockViolations = Array.isArray(o.datablockViolations)
+    ? o.datablockViolations.map(String)
+    : []
+  const datablockChanges = Array.isArray(o.datablockChanges) ? o.datablockChanges.map(String) : []
   return {
-    ok: o.ok !== false && scopeViolations.length === 0,
+    ok: o.ok !== false && scopeViolations.length === 0 && datablockViolations.length === 0,
     ms: o.ms != null ? o.ms : fallbackMs,
     mainThreadMs: o.mainThreadMs != null ? o.mainThreadMs : null,
     executed: !!o.executed,
@@ -85,27 +128,19 @@ function actResponseBody(
     file_ops: o.fileOps === true,
     // 反馈 1: outside the grant = visible refusal, not a silent write.
     scope_violations: scopeViolations,
+    // issue #34: the datablock part is named by exact path (lights:Sun / materials:M_A).
+    datablock_changes: datablockChanges,
+    datablock_violations: datablockViolations,
+    changed_object_types:
+      o.changedObjectTypes && typeof o.changedObjectTypes === 'object' ? o.changedObjectTypes : {},
     rolled_back: Array.isArray(o.rolledBack) ? o.rolledBack : [],
     unrolled: Array.isArray(o.unrolled) ? o.unrolled : [],
     purged_meshes: Array.isArray(o.purgedMeshes) ? o.purgedMeshes : [],
     purged_materials: Array.isArray(o.purgedMaterials) ? o.purgedMaterials : [],
     rollback_complete: o.rollbackComplete !== false,
-    ...(scopeViolations.length
+    ...(scopeViolations.length || datablockViolations.length
       ? {
-          error:
-            'scope_violation: ' +
-            String(scopeViolations.length) +
-            ' 个改动对象不在本次 grant 声明的写作用域内：' +
-            scopeViolations.slice(0, 8).join(', ') +
-            (Array.isArray(o.rolledBack) && o.rolledBack.length
-              ? '；已回滚新建对象: ' + o.rolledBack.slice(0, 8).join(', ')
-              : '') +
-            (Array.isArray(o.purgedMeshes) && o.purgedMeshes.length
-              ? '；已清 datablock: ' + o.purgedMeshes.slice(0, 8).join(', ')
-              : '') +
-            (Array.isArray(o.unrolled) && o.unrolled.length
-              ? '；未回滚（已存在对象被改）: ' + o.unrolled.slice(0, 8).join(', ')
-              : ''),
+          error: scopeViolationError(scopeViolations, datablockViolations, o),
           errorKind: 'scope_violation',
         }
       : {}),

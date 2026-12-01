@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createActApi } from '../../../runtime/core/engine-api/act.js'
 
-function apiWith(marker: Record<string, unknown>, err = false) {
+function apiWith(marker: Record<string, unknown>, err = false, scope: unknown = null) {
   const line = (err ? 'DSH_ACT_ERR ' : 'DSH_ACT_OK ') + JSON.stringify(marker)
   const api = createActApi({
     addon: { send: async () => ({ result: 'noise\n' + line + '\n' }) },
   } as never)
-  return api.act('print(1)')
+  return api.act('print(1)', 120000, null, scope)
 }
 
 const base = {
@@ -111,6 +111,53 @@ describe('blender_py receipt truth (feedback 4)', () => {
     expect(r.scopeViolations).toEqual(['_outside'])
     expect(r.rolledBack).toEqual(['_outside'])
     expect(r.purgedMeshes).toEqual(['_outside_mesh'])
+  })
+
+  it('fails a datablock-level violation with the exact path (issue #34)', async () => {
+    const r = await apiWith(
+      {
+        ...base,
+        changed: true,
+        diagnostics: {
+          cancelled_ops: 0,
+          no_effect: false,
+          has_ops: true,
+          scope_violations: [],
+          datablock_changes: ['lights:Key', 'materials:M_Metal', 'scene.render'],
+          changed_object_types: {},
+        },
+      },
+      false,
+      [{ kind: 'aspect', value: 'lights' }],
+    )
+    expect(r.ok).toBe(false)
+    expect(r.errorKind).toBe('scope_violation')
+    expect(r.datablockViolations).toEqual(['materials:M_Metal', 'scene.render'])
+    expect(r.datablockChanges).toEqual(['lights:Key', 'materials:M_Metal', 'scene.render'])
+    expect(String(r.error)).toContain('materials:M_Metal')
+    expect(String(r.error)).toContain('aspect:lights')
+  })
+
+  it('allows a datablock change inside the declared aspect (no false violation)', async () => {
+    const r = await apiWith(
+      {
+        ...base,
+        changed: true,
+        diagnostics: {
+          cancelled_ops: 0,
+          no_effect: false,
+          has_ops: true,
+          scope_violations: [],
+          datablock_changes: ['lights:Key', 'lights:Fill'],
+          changed_object_types: {},
+        },
+      },
+      false,
+      [{ kind: 'aspect', value: 'lights' }],
+    )
+    expect(r.ok).toBe(true)
+    expect(r.errorKind).toBeNull()
+    expect(r.datablockViolations).toEqual([])
   })
 
   it('keeps an execution error as ok:false / execution', async () => {

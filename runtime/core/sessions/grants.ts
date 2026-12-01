@@ -1,8 +1,39 @@
 import { claimFreeSession } from './attach.js'
 import type { CallerIdentity, SessionRecord, SessionResult } from './types.js'
 import { callerMatchesHolder, fail, grantView, isMain } from './types.js'
-import { anyOverlap, parseScopes } from './scopes.js'
+import { ASPECT_NAMES, SCOPE_KINDS, anyOverlap, parseScopeTokens } from './scopes.js'
 import type { ScopeSpec } from './scopes.js'
+
+/** Parse grant scopes fail-closed: the whole request is refused if any token is bad. */
+function parseGrantScopes(scopes: unknown): ScopeSpec[] | ReturnType<typeof fail> {
+  const tokens = parseScopeTokens(scopes)
+  if (tokens.invalid.length) {
+    return fail(
+      'invalid_params',
+      'session',
+      'unknown or malformed grant scope: ' + tokens.invalid.join(', '),
+      'use exclusive | collection:NAME | prefix:PREFIX | object:NAME | ' +
+        ASPECT_NAMES.map((name) => 'aspect:' + name).join(' | ') +
+        ' | frames:START-END (exact spelling; a typo is refused)',
+      {
+        invalid: tokens.invalid,
+        requested: tokens.scopes,
+        valid_kinds: [...SCOPE_KINDS],
+        valid_aspects: [...ASPECT_NAMES],
+      },
+    )
+  }
+  if (!tokens.scopes.length) {
+    return fail(
+      'invalid_params',
+      'session',
+      'grant requires at least one scope',
+      'pass scopes such as exclusive, collection:COL_Lights or aspect:lights',
+      {},
+    )
+  }
+  return tokens.scopes
+}
 
 /** Validate one grant request against the owning session and live grants. */
 export function resolveGrantContext(
@@ -32,16 +63,11 @@ export function resolveGrantContext(
       )
     }
   }
-  const parsed = parseScopes(scopes)
-  if (!parsed.length) {
-    return fail(
-      'invalid_params',
-      'session',
-      'grant requires at least one scope',
-      'pass scopes such as exclusive or collection:COL_Lights',
-      {},
-    )
-  }
+  // A grant is the authorization itself: an unparseable token must refuse the whole
+  // request. Dropping it would grant "nothing" (or, worse, look like a narrower
+  // grant while the holder later writes something else).
+  const parsed = parseGrantScopes(scopes)
+  if ('ok' in parsed) return parsed
   const holder = grantHolder(c, target)
   if (!holder.agentId) {
     return fail(
