@@ -298,6 +298,7 @@ export class SessionLifecycle {
     s.pausedAt = null
     s.humanEdits.clear()
     s.humanModifiedAt = null
+    s.humanLocks.clear()
     s.status = 'stopped'
     if (s.kind === 'virtual-gui') {
       // Releasing the owner tears the provider down too; stop() awaits the same

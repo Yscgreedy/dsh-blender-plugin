@@ -12,6 +12,95 @@ HUMAN_ACTIVE_WINDOW_S = 1.5
 AGENT_ACTIVE_WINDOW_S = 1.5
 ACTIVITY_TICK_MIN_INTERVAL_S = 0.2
 
+# #27：观察态与实质修改分开记账。
+#   * 观察态 = 切可见性(hide_viewport / hide_render / hide_get)、切 display_type、
+#     切视图层、换 scene.camera。它们只改"怎么看"，不改数据，不该把人的精修范围
+#     变成整场景 human_modified 把 AI 全挡在外面。
+#   * 一个对象的 depsgraph 更新是否被"观察态"解释，由两份指纹判断：
+#     object_view_fp（该对象自己的可见性/显示方式）与 scene_view_fp（活动相机 +
+#     视图层）。指纹变了 → 这次更新是观察态；指纹没变 → 保守按实质改动记。
+HUMAN_VIEW_SNAPSHOT_MAX = 1024
+HUMAN_VIEW_SNAPSHOT_PER_TICK = 256
+MAX_MEMBERS = 32
+_DATA_FLAGS = ("is_updated_geometry", "is_updated_transform", "is_updated_shading")
+
+
+def _object_view_fp(idblock):
+    """(hide_viewport, hide_render, hidden-in-view-layer, display_type) — cheap and stable."""
+    hidden = False
+    try:
+        hide_get = getattr(idblock, "hide_get", None)
+        if callable(hide_get):
+            hidden = bool(hide_get())
+    except Exception:
+        hidden = False
+    return (
+        bool(getattr(idblock, "hide_viewport", False)),
+        bool(getattr(idblock, "hide_render", False)),
+        hidden,
+        str(getattr(idblock, "display_type", "") or ""),
+    )
+
+
+def _scene_view_fp():
+    """Active camera name + view layer name: the two scene-level view switches we can name."""
+    camera = None
+    try:
+        scene = getattr(bpy.context, "scene", None)
+        cam = getattr(scene, "camera", None) if scene is not None else None
+        if cam is not None:
+            camera = str(getattr(cam, "name", "") or "") or None
+    except Exception:
+        camera = None
+    try:
+        layer = str(getattr(getattr(bpy.context, "view_layer", None), "name", "") or "")
+    except Exception:
+        layer = ""
+    return (camera, layer)
+
+
+def _data_changed(update):
+    """True when Blender flagged this update as a data change (geometry/transform/shading)."""
+    for flag in _DATA_FLAGS:
+        try:
+            if bool(getattr(update, flag, False)):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _names(seq, limit=MAX_MEMBERS):
+    out = []
+    try:
+        items = list(seq or [])
+    except Exception:
+        return out
+    for item in items[:limit]:
+        try:
+            name = str(getattr(item, "name", "") or "").strip()
+        except Exception:
+            continue
+        if name:
+            out.append(name)
+    return out
+
+
+def _object_membership(idblock):
+    """The collections an object belongs to (users_collection), for the write-gate intersection."""
+    try:
+        return _names(getattr(idblock, "users_collection", None))
+    except Exception:
+        return []
+
+
+def _collection_membership(idblock):
+    """The objects a collection holds, same purpose in the other direction."""
+    try:
+        return _names(getattr(idblock, "objects", None))
+    except Exception:
+        return []
+
 
 SELECTION_ACTIVITY_NAMES = 8
 
@@ -35,6 +124,11 @@ class ActivityTracker:
         self._scene = None
         self._human_edits = {}
         self._edit_revision = 0
+        # #27 观察态基线：对象自己的可见性指纹 + 场景级（活动相机/视图层）指纹。
+        self._view_state = {}
+        self._scene_view_fp = None
+        self._view_cursor = 0
+        self._observations = 0
 
     def attach(self, recorder):
         self._recorder = recorder
@@ -58,11 +152,77 @@ class ActivityTracker:
         """Mark that an agent command just finished (so its side effects are not blamed on the human)."""
         self._last_agent_at = time.time() if now is None else float(now)
 
+    @property
+    def observation_count(self):
+        """How many depsgraph updates were classified as pure observation (#27)."""
+        return self._observations
+
+    def _remember_view(self, name, fingerprint):
+        if name not in self._view_state and len(self._view_state) >= HUMAN_VIEW_SNAPSHOT_MAX:
+            self._view_state.pop(next(iter(self._view_state)))
+        self._view_state[name] = fingerprint
+
+    def _remember_visible_objects(self, full=False):
+        """Baseline for the next batch: the visible state of every object we can see cheaply.
+
+        The depsgraph handler runs *after* the human's change, so the comparison
+        needs a snapshot taken before it — the 0.2 s tick is that snapshot. The walk
+        is capped (HUMAN_VIEW_SNAPSHOT_MAX) and rotates (a slice per tick), because
+        reading every object's visibility on Blender's main thread every 0.2 s would
+        be a real cost on a big scene. Objects outside the snapshot fall back to the
+        conservative "this was a data change" answer (the pre-#27 behaviour), and
+        `full=True` (after an agent command) refreshes everything the cap allows.
+        """
+        try:
+            objects = list(bpy.data.objects)[:HUMAN_VIEW_SNAPSHOT_MAX]
+        except Exception:
+            return
+        total = len(objects)
+        if not total:
+            return
+        if full or total <= HUMAN_VIEW_SNAPSHOT_PER_TICK:
+            picks = objects
+            self._view_cursor = 0
+        else:
+            start = self._view_cursor % total
+            picks = [objects[(start + i) % total] for i in range(HUMAN_VIEW_SNAPSHOT_PER_TICK)]
+            self._view_cursor = (start + HUMAN_VIEW_SNAPSHOT_PER_TICK) % total
+        for idblock in picks:
+            try:
+                name = str(getattr(idblock, "name", "") or "")
+            except Exception:
+                continue
+            if name:
+                self._remember_view(name, _object_view_fp(idblock))
+
+    def _is_observation(self, update, idblock, kind, name, scene_view_changed):
+        """Decide whether this depsgraph update is a view-state change instead of data.
+
+        Order matters: an object's own visibility/display change explains the
+        update even when Blender also raises a geometry flag (visibility forces a
+        re-evaluation); a scene-level switch (camera / view layer) explains updates
+        that carry no data flag of their own. Anything else stays data — the
+        conservative default, because a missed human edit is worse than a
+        re-read.
+        """
+        if kind == "object":
+            fingerprint = _object_view_fp(idblock)
+            previous = self._view_state.get(name)
+            self._remember_view(name, fingerprint)
+            if previous is not None and previous != fingerprint:
+                return True
+        if scene_view_changed and not _data_changed(update):
+            return True
+        return False
+
     def note_depsgraph(self, depsgraph, now=None):
         """Record objects/collections changed by the human since the last drain.
 
         Agent dispatches hold AgentCommandGate, so their depsgraph updates are
         ignored. Revisions are monotonic per session and only kept in memory.
+
+        #27：纯观察（可见性 / 视图层 / 活动相机）只更新"人还在"的在场信号，不进
+        脏集合；实质数据改动才记账，并带上 addon 知道的成员关系。
         """
         if self._suppressed():
             return
@@ -76,6 +236,10 @@ class ActivityTracker:
             updates = list(depsgraph.updates)
         except Exception:
             return
+        scene_view = _scene_view_fp()
+        scene_view_changed = self._scene_view_fp is not None and scene_view != self._scene_view_fp
+        self._scene_view_fp = scene_view
+        observations = 0
         for update in updates:
             try:
                 idblock = update.id
@@ -91,16 +255,29 @@ class ActivityTracker:
             name = str(getattr(idblock, "name", "") or "")
             if not name:
                 continue
+            if self._is_observation(update, idblock, kind, name, scene_view_changed):
+                observations += 1
+                continue
             self._edit_revision += 1
             key = kind + ":" + name
             if key not in self._human_edits and len(self._human_edits) >= 512:
                 self._human_edits.pop(next(iter(self._human_edits)))
-            self._human_edits[key] = {
+            record = {
                 "kind": kind,
                 "name": name,
                 "revision": self._edit_revision,
                 "at": now,
             }
+            members = (
+                _object_membership(idblock) if kind == "object" else _collection_membership(idblock)
+            )
+            if members:
+                record["collections" if kind == "object" else "objects"] = members
+            self._human_edits[key] = record
+        if observations:
+            self._observations += observations
+            # 人确实在动：在场/面板照常显示人类活动，只是不脏写门。
+            self.note_human("view", now)
 
     def drain_human_edits(self):
         """Return and clear the pending human edit records for the Gateway."""
@@ -111,6 +288,10 @@ class ActivityTracker:
     def _resync(self):
         """Drop the previous selection fingerprint after agent commands (avoids a false 'human' event)."""
         self._selection_fp = None
+        # The agent just changed the scene: rebase the view fingerprints so a later
+        # human data edit is not mistaken for "the agent's change was a view change".
+        self._scene_view_fp = _scene_view_fp()
+        self._remember_visible_objects(full=True)
 
     @staticmethod
     def _modal_operators():
@@ -164,6 +345,9 @@ class ActivityTracker:
                 self.note_human("selection", now)
         self._selection_fp = fingerprint
         self._selection = sel
+        # #27：每次 tick 顺手留一份可见性基线（depsgraph 回放在人改之后到达，
+        # 没有"改之前"的指纹就没法把观察态和实质改动分开）。有上限，不是全场景哈希。
+        self._remember_visible_objects()
         try:
             self._scene = bpy.context.scene.name if bpy.context.scene else None  # pyright: ignore[reportAttributeAccessIssue]
         except Exception:

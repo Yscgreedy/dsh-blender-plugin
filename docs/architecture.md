@@ -266,8 +266,27 @@ never tolerated at a compare site, the addition itself is what gets reviewed.
 ### GUI sessions and presence
 
 The Gateway keeps an in-memory session per attached GUI Blender instance: owner, caller agents,
-scope grants, human pause, human edits, and presence. A session is best-effort state, not scene
-data: it disappears on release or Gateway restart and is rebuilt from addon handshakes.
+scope grants, human pause, human edits, collaboration locks, and presence. A session is best-effort
+state, not scene data: it disappears on release or Gateway restart and is rebuilt from addon
+handshakes.
+
+The human-edit signal has three properties, and the write gate depends on all three
+(`runtime/core/sessions/human-edits.ts`, `write-gate.ts`):
+
+- **Observation is not data.** The add-on classifies a depsgraph update as a view-state change when
+  the object's own visibility fingerprint (`hide_viewport` / `hide_render` / `hide_get` /
+  `display_type`) changed, or when the scene-level view fingerprint (`scene.camera`, view layer)
+  changed and the update carries no geometry/transform/shading flag
+  (`recorders/activity.py`). Those updates keep the human "present" but never dirty the gate;
+  everything else stays a data edit, the conservative default.
+- **Granularity is the object identity, not the scene.** Each record carries the membership the
+  add-on reported (an object's collections, a collection's objects), so a write conflicts only when
+  its target intersects the touched identity: a member object conflicts in both directions, a
+  sibling in the same collection does not.
+- **Locks are declarations, not hints.** A human-declared `object:`/`collection:` lock refuses any
+  overlapping write with `human_locked` and survives `mark_read`: only `unlock` (or the human)
+  removes it. `exclusive` is the whole scene, so it conflicts with any lock or edit by definition —
+  narrower scopes are how an agent writes next to a human.
 
 Presence rows hold each caller's display name, colour, view pose, selected `session_uid`s, activity,
 and held scopes. On every view/selection update the Gateway pushes the current snapshot to the add-on

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 2026-12-01 协作安全：human_modified 的粒度与对象级协作锁（issue #27）
+
+- **观察态不再误报**：addon 的 depsgraph 记账把「纯观察」（切可见性、`display_type`、视图层、
+  `scene.camera`）与「实质数据修改」分开。观察态只更新"人还在"的在场信号，不进脏集合；几何 /
+  变换 / 材质这类更新照常记账（保守默认：没被观察态解释的一律按数据改动）。
+- **脏集合细化到对象身份**：addon 随记录上报成员关系（对象的 `users_collection`、集合的
+  `objects`），写门按交集判定 —— 人改了 A 里面的 Cube，写 `collection:A` 被拦、写同集合的
+  Sphere 照写；人改了整个集合，写它的成员对象被拦、写兄弟对象不被拦。拒绝回执点名冲突对象。
+- **对象 / 集合级协作锁**：`blender_session` 新增 `lock / unlock / locks`（写 `object:名` /
+  `collection:名`，可带 `note`）。锁住的区域任何覆盖写返回 `human_locked`，其余照常；锁是显式
+  声明，`mark_read` 不会拆除。`release` 时一起清空。
+- **协议不变**：addon 仍是 2.0.0 / protocol 12、25 registered / 26 wire 命令；human_edit 事件只在
+  既有 object/collection 条目里追加 `collections` / `objects` 字段，旧 Gateway 忽略即可。
+- **测试**：`tests/unit/js/human-edit-granularity.test.ts`、`tests/unit/js/session-locks.test.ts`、
+  `tests/integration/js/session-human-collab.test.ts` 新增；`tests/unit/python/test_addon_human_edits.py`
+  扩到 10 项（观察态 / 数据标志 / 成员关系 / 上限）。真机 GUI E2E 未覆盖（本机无 GUI/GPU）。
+
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 
 - **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1

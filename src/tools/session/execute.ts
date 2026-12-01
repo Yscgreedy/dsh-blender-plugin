@@ -39,6 +39,8 @@ const CAMEL: Record<string, string> = {
   target_dsh_session_id: 'targetDshSessionId',
   target_host_id: 'targetHostId',
   force: 'force',
+  // lock：人类为什么锁这块（"我在精修这块"），会随回执与 /who 一起露出来。
+  note: 'note',
 }
 
 function present(v: unknown): boolean {
@@ -179,7 +181,17 @@ function startTimeout(args: Record<string, unknown>): number {
  * (`findForCaller`) and the old guard only produced "需要 session_id" with no
  * candidate id even when the caller had exactly one session (field report C-12).
  */
-const NEED_SESSION = ['release', 'stop', 'pause', 'resume', 'mark_read', 'grant', 'revoke']
+const NEED_SESSION = [
+  'release',
+  'stop',
+  'pause',
+  'resume',
+  'mark_read',
+  'lock',
+  'unlock',
+  'grant',
+  'revoke',
+]
 
 function validate(action: string, args: Record<string, unknown>): string | null {
   if (action === 'start') {
@@ -192,6 +204,10 @@ function validate(action: string, args: Record<string, unknown>): string | null 
   if (action === 'grant' && parseScopes(args.scopes ?? args.scope) === undefined)
     return 'grant 需要 scopes（exclusive | collection:名 | prefix:名 | object:名）'
   if (action === 'revoke' && !present(args.grant_id)) return 'revoke 需要 grant_id'
+  if (action === 'lock' && !present(args.scopes ?? args.scope))
+    return 'lock 需要 scopes（object:名 | collection:名；整场冻结用人类 pause）'
+  if (action === 'unlock' && !present(args.scopes ?? args.scope))
+    return 'unlock 需要 scopes（先用 action=locks 看被锁的对象）'
   return null
 }
 
@@ -289,6 +305,9 @@ function sessionReceipt(action: string, body: Record<string, unknown>): Record<s
     out.reason = body.reason ?? null
   }
   if (Array.isArray(body.grants)) out.grants = body.grants
+  // #27 协作锁：被锁对象的清单与本次释放数量是两个不同的判据，别塞进同一个键。
+  if (Array.isArray(body.locked)) out.locked = body.locked
+  if (action === 'unlock') out.released = Number(body.released) || 0
   return out
 }
 export async function executeSession(

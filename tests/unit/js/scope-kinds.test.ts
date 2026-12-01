@@ -376,7 +376,11 @@ describe('grant conflicts: the new kinds are parallel, the old ones unchanged', 
 
 describe('human edits: aspect/frames never match by object name (task-8)', () => {
   function editsSession(): SessionRecord {
-    const session = { humanEdits: new Map(), humanModifiedAt: null } as unknown as SessionRecord
+    const session = {
+      humanEdits: new Map(),
+      humanModifiedAt: null,
+      humanLocks: new Map(),
+    } as unknown as SessionRecord
     recordHumanEdits(session, [
       { kind: 'object', name: 'world_backdrop' },
       { kind: 'object', name: '1-10_px' },

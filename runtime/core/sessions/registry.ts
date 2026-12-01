@@ -3,8 +3,14 @@ import { selectDisplayProvider } from '../../display/provider.js'
 import { systemVirtualGuiLimits } from '../../display/limits.js'
 import type { VirtualGuiLimits } from '../../display/limits.js'
 import { applyHumanPause } from './human.js'
-import { applyHumanEditsToSessions, markHumanRead } from './human-edits.js'
-import type { HumanEditInput } from './human-edits.js'
+import {
+  applyHumanEditsToSessions,
+  declareHumanLocks,
+  humanLocks,
+  markHumanRead,
+  releaseHumanLocks,
+} from './human-edits.js'
+import type { HumanEditInput, HumanLockView } from './human-edits.js'
 import { presenceRows, setSelection, setView } from './presence.js'
 import { pyTimeoutFailure, waitForPyLock } from './py-lock.js'
 import { grantTo, listGrants, revokeFrom } from './grant-ops.js'
@@ -503,6 +509,40 @@ export class SessionRegistry {
   ): SessionResult<{ cleared: number }> {
     this.prune()
     return markHumanRead(this.sessions, c, sessionId, scopes)
+  }
+
+  /**
+   * Object/collection collaboration locks (#27).
+   *
+   * The human fences the part they are refining; the write gate answers
+   * human_locked for any write that could touch it. Owner-only, like mark_read:
+   * the declaration belongs to the conversation that owns the window.
+   */
+  lock(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+    scopes: unknown,
+    note?: string,
+  ): SessionResult<{ sessionId: string; locked: HumanLockView[] }> {
+    this.prune()
+    return declareHumanLocks(this.sessions, c, sessionId, scopes, note)
+  }
+
+  unlock(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+    scopes: unknown,
+  ): SessionResult<{ sessionId: string; released: number; locked: HumanLockView[] }> {
+    this.prune()
+    return releaseHumanLocks(this.sessions, c, sessionId, scopes)
+  }
+
+  locks(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+  ): SessionResult<{ sessionId: string; locked: HumanLockView[] }> {
+    this.prune()
+    return humanLocks(this.sessions, c, sessionId)
   }
 
   applyHumanPause(instanceId: string | undefined, paused: boolean): number {

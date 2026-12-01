@@ -51,6 +51,7 @@ function virtualGuiRecord(instanceId: string): SessionRecord {
     activePy: null,
     humanEdits: new Map(),
     humanModifiedAt: null,
+    humanLocks: new Map(),
     display: null,
     provider: null,
     createdAt: now,

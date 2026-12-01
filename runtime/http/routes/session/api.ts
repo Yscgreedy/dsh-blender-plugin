@@ -440,6 +440,23 @@ async function runSessionAction(
         sessionId,
         payload.scopes === undefined ? payload.scope : payload.scopes,
       )
+    // #27：对象 / 集合级协作锁。锁是人类显式下的围栏，写门回 human_locked；
+    // mark_read 只清 human_modified，不会替人拆锁。
+    case 'lock':
+      return registry.lock(
+        caller,
+        sessionId,
+        payload.scopes === undefined ? payload.scope : payload.scopes,
+        payload.note === undefined ? undefined : String(payload.note),
+      )
+    case 'unlock':
+      return registry.unlock(
+        caller,
+        sessionId,
+        payload.scopes === undefined ? payload.scope : payload.scopes,
+      )
+    case 'locks':
+      return registry.locks(caller, sessionId)
     case 'update_view':
       return registry.updateView(
         caller,
@@ -463,7 +480,7 @@ async function runSessionAction(
         code: 'invalid_params',
         stage: 'config',
         root_cause: 'unknown session action: ' + action,
-        fix: 'use whoami, list, attach, claim, detach, release, status, doctor, consent, consent_request, consent_status, start, stop, grant, revoke, grants, pause, resume, mark_read, presence, update_view, update_selection, heartbeat, reload, shutdown (consent_approve / consent_deny are human-only: session panel or terminal)',
+        fix: 'use whoami, list, attach, claim, detach, release, status, doctor, consent, consent_request, consent_status, start, stop, grant, revoke, grants, pause, resume, mark_read, lock, unlock, locks, presence, update_view, update_selection, heartbeat, reload, shutdown (consent_approve / consent_deny are human-only: session panel or terminal)',
         fallback: { kind: 'unavailable', summary: 'the session action was not executed' },
         evidence: { action },
       }

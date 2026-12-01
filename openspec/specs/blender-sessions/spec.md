@@ -166,6 +166,30 @@ In the Blender UI, the human is not a DSH caller and MUST NOT be modeled as an a
 - **WHEN** an agent writes to an object that the human changed after the grant was acquired
 - **THEN** the write fails with human_modified and the agent must re-read before retrying
 
+#### Scenario: A view-state change does not block a write
+- **WHEN** the human only toggles object visibility, the view layer, or the active camera, and an agent then writes an object inside its grant
+- **THEN** the write proceeds, because an observation is not a data edit and never enters the human-modified set
+
+#### Scenario: The human-modified set is object-scoped
+- **WHEN** the human edits object A and an agent writes object B that does not intersect A's known identity (including the membership the add-on reported)
+- **THEN** the B write proceeds; a write that does intersect A fails with human_modified naming the conflicting objects
+
+### Requirement: Collaboration locks fence a part, explicitly
+
+The human MAY declare an object or collection collaboration lock. A lock SHALL refuse every agent write whose declared scope could touch it with human_locked, SHALL name the locked identity in the refusal, and MUST survive mark_read; only an explicit unlock (or the human) releases it. A scene-wide freeze remains the human pause, not an exclusive lock.
+
+#### Scenario: Locked object refuses the owner as well
+- **WHEN** the human locks object A and any agent, including the session owner, declares a write scope that reaches A
+- **THEN** the write fails with human_locked and names A
+
+#### Scenario: Neighbouring work continues
+- **WHEN** object A is locked and an agent writes object B or a collection that does not contain A
+- **THEN** the write proceeds
+
+#### Scenario: Re-read does not lift a lock
+- **WHEN** an agent calls mark_read for a scope that is locked
+- **THEN** the human-modified record is cleared but the lock remains in force
+
 ### Requirement: Scope grants have bounded lifetime and conflict handling
 
 A scope grant SHALL have a bounded TTL and heartbeat. It MUST be released when its holder disconnects, the DSH session ends, or the call finishes, and an expired grant MAY be reclaimed. Default conflicts MUST fail fast with 409 and name the holder, scope, and expiry; an optional `wait_ms` MAY be bounded to at most 5 seconds. Only the owning session's main agent MAY revoke another caller's grant.

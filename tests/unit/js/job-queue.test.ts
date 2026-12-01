@@ -402,6 +402,7 @@ describe('3.1 gateway wiring reads capacity from configuration (Q-1/Q-2)', () =>
           activePy: null,
           humanEdits: new Map(),
           humanModifiedAt: null,
+          humanLocks: new Map(),
           display: null,
           provider: null,
           createdAt: 1,
