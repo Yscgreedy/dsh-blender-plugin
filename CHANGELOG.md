@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### 2026-11-30 供应商图像像素预算（拼图面积闸 + 回执 budget）
+
+- **缺口**：拼图此前只约束「总宽不超过 1700 px」，按推荐配方实测 9 格 = 1.68M、**12 格 = 2.22M**、**16 格 = 3.32M** ——
+  超了供应商预算（DeepSeek ≈1300×1300）就被静默重采样：每格只剩 **356 px / 292 px**。"总宽合规"是错口径，
+  安全的是**面积 + 长边**。安全性来自判据，不来自拼图看起来有多大。
+- **拼图面积闸**：`montage` 新增 `max_px` / `split`，布局按 `budget.fit_layout` 收敛 —— **先保 tile，再保"一张图"
+  （最多缩到请求值的 70%），最后才拆 parts**（拆的时候仍走地板 160 保底）；仍放不下就拆 `<out>.partN.png`，
+  连单格都放不下则回 `budget_unsatisfiable`（不静默裁剪）；回执带
+  `budget{px,max_px,max_edge,fits,scale,effective_edge,effective_tile,parts,reason}`。
+  `MAX_WIDTH=1700` 退回它本来的角色：**列数收敛上限**（不给 `cols` 时才用它推列数）。
+- **默认会长到上限（grow）**：`tile` 省略时先在预算内把每格**长到**最大（受源图长边约束，不放大源图），
+  而不是只缩 —— 4 视角（前/侧/顶/透视）从 3+1 的 420 px / 1.13M 变成 2×2 的 **630 px / 1.66M**
+  （每格线性分辨率 +50%），6 格 → 425，9 格 → 418；显式 `tile=` 仍按调用方的值出图。
+- **实测落地**（deepseek profile，auto）：2 格 → tile 641（1300×675）；3–4 格 → **630**（1278×1300 = 1.66M）；
+  6 格 → **425**（1299×890）；9 格 → 418；12 格 → 317；16 格 → 312；24 格 → **拆 2 张**。
+  `grow=false`（显式 tile）时的旧路径不变：6 格仍是 1284×880 = 1.13M。
+- **配置**：新增 `runtime/config-image.ts`，配置键 `image.maxPixels` / `image.maxEdge` / `image.profile`
+  （env `DSH_BLENDER_IMAGE_MAX_PX` / `_MAX_EDGE` / `_PROFILE`；三段式，**逐键独立回落**，写错一个不连坐另外两个）。
+  profile：`deepseek` 1,690,000/1300（默认）、`anthropic` 2,458,624/1568、`gemini` 589,824/768、
+  `strict` 1,000,000/1024。逐键来源（`env:` / `file:` / `profile` / `invalid:`）回声在 `doctor` / `health` 的
+  `config.image.source`。
+- **回执**：`blender_see`（frame / sequence）与拼图 / 三联图回执恒带结构化预算块
+  `budget{px,max_px,max_edge,fits,scale,effective_edge}`（拼图另带 `effective_tile` / `parts`；
+  `qc_render_views` 与 `visualreport_report` 放在 `sheet_budget`，后者另带 `applied_scale` / `panel` / `requested`）；
+  超预算时 see 另给**一行建议档位文字**，**不夹取**用户请求的档位（夹取会让"我看到的是哪张图"变得不可复算）。
+  换算口径 `scale = min(sqrt(max_px/px), max_edge/长边)`、`effective_px_per_mm = px_per_mm × scale`：
+  面积翻 4 倍才换回 2 倍精度。
+- **口径修正**：`docs/证据分级与读图纪律.md` 新增 §8（profile / 两条不变量 / 公式 / 四条硬规则 / "12–16 格"
+  数量修正），§4 的「总宽不超过 1700 px」判据换成面积口径；`docs/配置参考.md` 加 §2.1（image 段与 profile 表）
+  与三个 env；`docs/操作教程.md` 重写拼图条目（面积判据 / auto-fit / 拆 parts / 回执字段）；`skills/blender-refimage`
+  §0.6.5 补预算口径，并把非法档位（560 / 420 / 1600）改成固定枚举；`llms.txt` 与 `docs/AI-安装提示词.md` 的验收示例
+  改成 `blender_see(aspect="16:9", max_size=1024)`；openspec `blender-sessions` 追加一条 SHALL：回执恒带单图预算，
+  超预算只给建议、不改写请求的档位。
+- **契约**：**6 tools / 39 families / 275 ops / 29 routes / 25 addon commands（+ping=26 wire）/ protocol 12 全不变**，
+  无新工具、新 op、新 family、新 route、新依赖。
+
+**验证**：`check-doc-paths` PASS（0 orphan、7 missing 与 baseline 同步）；unit `config-image` 9 + `config-env` 13 全绿。
+
 ### 2026-12 布尔后四边化清理链（PR #43）
 
 - **能力（39 families / 275 → 283 ops，随 23a 的 281 + 2）**：`fix` 族新增 `fix_quads`（去退化面 → 有限溶解 →

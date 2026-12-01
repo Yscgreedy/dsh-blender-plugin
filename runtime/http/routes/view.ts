@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { objArg } from './ports.js'
 import type { ViewRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
+import { CFG } from '../../config.js'
+import { imageBudgetPayload } from '../../config-image.js'
 // HTTP 路由 /view：自定义视角
 export function createViewRoutes(E: ViewRouteDeps) {
   const { engine, json, pushRtt, readBody, stats } = E
@@ -54,6 +56,8 @@ export function createViewRoutes(E: ViewRouteDeps) {
               dof_ignored: meta.dof_ignored === true,
               motion_blur_ignored: meta.motion_blur_ignored === true,
               pixel_aspect: meta.pixel_aspect ?? null,
+              // 宿主按它算"这张图会不会被供应商二次缩放"（预算权威在 runtime/config-image.ts）。
+              budget: imageBudgetPayload(CFG.image),
               shading_used: objArg(meta.meta).shading_used || null,
               region: objArg(meta.meta).region || null,
             }).slice(0, 6000),

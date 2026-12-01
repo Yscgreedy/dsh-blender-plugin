@@ -170,11 +170,11 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
     # 1) 一次 attach 到 GUI 会话（后续 py/see 复用同一个会话）
     blender_session(action="attach", instance_id="<gui-instance>")
     # 2) 改一步，同步看一步（图片直接回模型；不是异步 job）
-    blender_py(code="...bpy/bmesh 代码...", see=true, max_size=560)
+    blender_py(code="...bpy/bmesh 代码...", see=true)      # see 的 max_size 是 120–1600 自由值，默认 560
     # 3) 换角度复核（不动用户视口）
     blender_see(viewpoint="custom", from="7,-7,5", look_at="0,0,1")
     # 4) 动画/修改器有没有动（固定机位采样，不执行代码）
-    blender_see(mode="sequence", seconds=2, fps=4, max_size=420)
+    blender_see(mode="sequence", seconds=2, fps=4, aspect="1:1", max_size=544)   # 帧多，取最小合法档
     # 5) plan op 在同一个 GUI 会话里执行
     blender_op(op="img_digest", args={path:"..."})
 

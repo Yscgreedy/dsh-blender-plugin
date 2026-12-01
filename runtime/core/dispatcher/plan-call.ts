@@ -1,5 +1,6 @@
 // plan/qc/audit 前缀路由（由 config/routing.json 生成表驱动）
 import { WIN_TMP, blenderJoin } from '../../paths.js'
+import { CFG } from '../../config.js'
 import { extractLoop } from '../../foundation/output/parse.js'
 import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { normalizeSelftestReceipt } from '../selftest.js'
@@ -125,10 +126,26 @@ async function handleQcRender(
 }
 
 /**
- * montage：`K.dsh_montage_api["montage"](paths, cols, tile, out, labels, grid, scale_m)` 返回的是
- * **dict**（不是 dispatch 那种 JSON 字符串），所以不能写字面量拼接 —— 那是
+ * montage 面积闸的预算注入行。
+ *
+ * 为什么在这里注入：python 侧只认 max_px / DSH_BLENDER_IMAGE_MAX_PX，而配置**文件**里写的
+ * image.maxPixels 传不进 Blender 进程 —— 不注入，产线就按 budget.py 的内置默认值出图，
+ * 用户换 profile / 改配置完全不生效（口径只有 runtime/config-image.ts 一份）。
+ * setdefault：调用方显式给了 max_px 就以调用方为准；只对 op 名 montage 生效，
+ * montage_help / montage_selftest 不吃预算参数。
+ */
+export function buildMontagePrelude(maxPx: number): string {
+  return 'if N == "montage" and isinstance(P, dict): P.setdefault("max_px", ' + String(maxPx) + ')'
+}
+
+/**
+ * montage：`K.dsh_montage_api["montage"](paths, cols, tile, out, labels, grid, scale_m, max_px, split)`
+ * 返回的是 **dict**（不是 dispatch 那种 JSON 字符串），所以不能写字面量拼接 —— 那是
  * `TypeError: can only concatenate str (not "dict") to str`（现场 P1-7：montage 整族必死，
  * 连同 montage_help）。这里显式 dumps，并且只解一层 payload。
+ *
+ * 面积闸的预算从这里注入：P 归一化完（args / files 都落位）之后补 max_px 默认值
+ * （CFG.image.maxPixels），再调 A[N](**P) —— 调用方显式给了 max_px 就不覆盖。
  */
 async function handleMontage(
   E: PlanCallDeps,
@@ -147,6 +164,7 @@ async function handleMontage(
     'P = _json.loads(' + JSON.stringify(JSON.stringify(payload || {})) + ')',
     'if isinstance(P, dict) and isinstance(P.get("args"), dict): P = P["args"]',
     'if isinstance(P, dict) and "paths" not in P and isinstance(P.get("files"), (list, str)): P["paths"] = P["files"]',
+    buildMontagePrelude(CFG.image.maxPixels),
     'if N not in A:',
     '    R = {"ok": False, "error": "unknown montage op", "op": N, "ops": sorted(_k for _k in A if not _k.startswith("_"))}',
     'else:',

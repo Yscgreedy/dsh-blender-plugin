@@ -1,6 +1,12 @@
 /** blender_op action=plan 的回执收尾：receipt 信封（构造器见 tools/receipt.ts）+ 产物附图。 */
 import type { HostContext } from '../../host/context.js'
-import { attachPaths, planImagePaths } from '../../utils/image.js'
+import { attachPaths, planImagePaths, type AttachmentRef } from '../../utils/image.js'
+import {
+  assess,
+  budgetFromMeta,
+  formatBudgetLine,
+  type ImageBudgetCaps,
+} from '../../utils/image-budget.js'
 import { asRecord, isRecord, text } from '../../contracts/dynamic.js'
 import { receiptV2 } from '../receipt.js'
 
@@ -55,6 +61,31 @@ function planHeadText(
     String.fromCharCode(10)
   )
 }
+/**
+ * 附图的像素预算行：只报不压。
+ *
+ * 为什么不在宿主重编码：附件是证据（hash / px_per_mm / 量测全都按原图算），压一遍就把证据本身改了；
+ * 而供应商照样会压。所以有用的是提前说清"会被压到多少、要看细节该走哪条路"——
+ * 大图改走 ref_crop_atlas 在原生分辨率上裁一块，比把整张图压小再猜强。
+ */
+function attachBudgetLines(images: readonly AttachmentRef[], caps: ImageBudgetCaps): string {
+  const lines: string[] = []
+  for (const img of images) {
+    const assessment = assess(img.width, img.height, caps)
+    const line = formatBudgetLine(
+      assessment,
+      '附图 ' + String(assessment.width) + '×' + String(assessment.height),
+    )
+    if (!line) continue
+    lines.push(
+      String.fromCharCode(10) +
+        line +
+        (assessment.fits ? '' : ' → 要细节请 ref_crop_atlas 原生裁剪'),
+    )
+  }
+  return lines.join('')
+}
+
 /** plan 回执统一收尾：信封 + 附图（调用方已经拿到 op 结果）。 */
 export async function finishPlanResponse(
   ctx: HostContext,
@@ -95,6 +126,8 @@ export async function finishPlanResponse(
         ' 张（' +
         att.used.join(' · ') +
         '）'
+    // 每张附图标一行预算：op 结果里带了 budget（如 montage）就用它的上限，否则用默认档。
+    attachNote += attachBudgetLines(att.images, budgetFromMeta(res))
     if (att.failed.length)
       attachNote += String.fromCharCode(10) + '⚠ 部分图未附：' + att.failed.slice(0, 2).join(' · ')
   }

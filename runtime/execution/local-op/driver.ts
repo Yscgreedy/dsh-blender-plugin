@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PY_ROOT } from '../../paths.js'
+import { CFG } from '../../config.js'
 import { localOpTarget } from './table.js'
 import type { LocalOpTarget } from './table.js'
 
@@ -63,6 +64,22 @@ function opArgsOf(value: unknown): Record<string, unknown> {
   return out
 }
 
+/**
+ * montage 的面积闸预算：CFG.image.maxPixels（口径见 runtime/config-image.ts）。
+ *
+ * 为什么在宿主侧注入：headless 的 Blender 进程只认 max_px / DSH_BLENDER_IMAGE_MAX_PX，
+ * 配置文件里写的 image.maxPixels 到不了那边 —— 不注入，无头车道就按 py 侧内置默认值出图，
+ * 用户在配置里换 profile 等于没换。op_args 里显式写了 max_px 就以调用方为准（不覆盖）。
+ */
+function withImageBudget(
+  target: LocalOpTarget,
+  opArgs: Record<string, unknown>,
+): Record<string, unknown> {
+  if (target.mode !== 'montage') return opArgs
+  if (Object.prototype.hasOwnProperty.call(opArgs, 'max_px')) return opArgs
+  return { ...opArgs, max_px: CFG.image.maxPixels }
+}
+
 /** 目标 op 的调用语句（dispatch 走 dispatch(sub, json)；montage 走显式函数）。 */
 function callLines(target: LocalOpTarget): string[] {
   const api = '_dsh_lo_api'
@@ -103,7 +120,7 @@ export function buildLocalOpJob(params: Record<string, unknown>): LocalOpJob {
     )
   const file = String(params.file || '').trim()
   if (!file) throw new Error('本地车道需要 file（存在的 .blend 路径），收到空值')
-  const opArgs = opArgsOf(params.op_args)
+  const opArgs = withImageBudget(target, opArgsOf(params.op_args))
   const lines = [
     ...driverPrelude(driverSource()),
     'import json as _dsh_lo_json',

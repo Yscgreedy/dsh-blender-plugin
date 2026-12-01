@@ -2,19 +2,25 @@
 """DSH 图像拼图（v0.8.10）—— N 张图 → 1 张接触表 + 每格指标表。
 
 为什么有它（外部反馈 92/93）：ref-scout 自己写了 montage.py，**6 次调用覆盖 66 张图，省下约 51 次单图调用**；
-但拼图**不省 token**（像素总量不变），省的是调用次数与注意力 —— 且超过 ~1700 px 宽会被 harness 二次缩放，
-小格细节先糊。所以默认 tile=420、总宽尽量 ≤1700（cols 自动收敛）。
+但拼图**不省 token**（像素总量不变），省的是调用次数与注意力 —— 而真正决定"看不看得清"的是**面积**：
+供应商会在视觉编码前把图压到自己的预算（约 1300×1300 ≈1.6M 像素那一档）。只按"总宽 ≤1700"收敛不够：
+12 格 tile=420 = 2.22M、16 格 = 3.32M，被压 0.85×/0.69× 后每格只剩 356/292 px。
+所以布局按 `budget.fit_layout` 收敛：tile 省略时先在预算内**长大**（4 格 2×2 约 630 px，
+比只占三列的 420 px 多 50% 线性分辨率），放不下才缩 tile、再不行拆 parts，回执如实报 `budget`。
 
 API 挂 K.dsh_montage_api；qc_render_views 的 args.sheet=N 会自动调用它。
 
-    montage(paths, cols=None, tile=420, out=None, labels=None, grid=None, scale_m=None)
-      → {"ok":true, "path":…, "size":[w,h], "cols":…, "rows":…, "tile":…,
-         "tiles":[{index,label,path,size,bytes,md5,coverage,bbox,mean}]}
+    montage(paths, cols=None, tile=None, out=None, labels=None, grid=None, scale_m=None,
+            max_px=None, split=True)
+      → {"ok":true, "path":…, "paths":[…], "size":[w,h], "cols":…, "rows":…, "tile":…,
+         "tiles":[{index,label,path,size,bytes,md5,coverage,bbox,mean}],
+         "parts":[…], "budget":{px,max_px,max_edge,fits,scale,effective_tile,parts,auto_grow,reason}}
 
 自带：网格线、每格编号（3×5 点阵字）、可选标尺（scale_m=每格宽度代表的米数）与每格指标表。
 """
 import bpy
 import hashlib
+import importlib.util
 import json
 import os
 import struct
@@ -22,9 +28,9 @@ import zlib
 
 import numpy as np
 
-MONTAGE_VERSION = 1
+MONTAGE_VERSION = 2
 DEFAULT_TILE = 420
-MAX_WIDTH = 1700          # 超过它 harness 会二次缩放（外部反馈实测：1700 px 是甜点上限）
+MAX_WIDTH = 1700          # 列数收敛上限（比它更宽更容易被二次缩放；面积判据见 budget）
 
 # 3×5 点阵字（数字 + 大写字母 + 常用符号）—— 不依赖 PIL/字体文件
 FONT = {
@@ -58,6 +64,27 @@ _KIT = require_kit("montage")
 
 _j = _KIT.j  # 共享内核（原自带实现已删）
 _kernel = kernel_or_none
+
+_BUDGET = None
+
+
+def _budget():
+    """加载同目录 montage_impl/budget.py（纯算术，不 import bpy）。
+
+    按**文件路径**加载而不是按包名：Blender 里模块是 exec 注入的，单测里是 direct import，
+    两种方式都不保证包名存在；`__file__` 两种都可靠（qc.py 的 _ROOT 同理）。
+    缺文件直接抛错 —— 拼图不允许在没有预算口径的情况下出图。
+    """
+    global _BUDGET
+    if _BUDGET is None:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "montage_impl", "budget.py")
+        spec = importlib.util.spec_from_file_location("dsh_render_budget", p)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("图像预算模块缺失：%s" % p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BUDGET = mod
+    return _BUDGET
 
 
 def _win(path):
@@ -143,20 +170,11 @@ def _draw_text(canvas, text, x, y, scale=2, color=(255, 255, 255)):
         cx += 4 * scale
 
 
-# ---------------------------------------------------------------- 主入口
+# ---------------------------------------------------------------- 单张接触表
 
-def montage(paths, cols=None, tile=DEFAULT_TILE, out=None, labels=None, grid=None, scale_m=None):
-    if isinstance(paths, str):
-        paths = [p for p in paths.replace(",", chr(10)).split(chr(10)) if p.strip()]
-    paths = [str(p) for p in (paths or []) if str(p).strip()]
-    if not paths:
-        return {"ok": False, "error": "没有输入图片"}
-    tile = max(48, min(2048, int(tile or DEFAULT_TILE)))
+def _draw_sheet(paths, tile, cols, labels, grid, scale_m, out_path, index_base=0, label_base=0):
+    """画一张接触表并落盘 → (回执片段, 字节数)。"""
     n = len(paths)
-    # cols：默认按 MAX_WIDTH 收敛（既不太宽被二次缩放，也不至于一列到底）
-    if not cols or int(cols) <= 0:
-        cols = int(min(n, max(1, MAX_WIDTH // (tile + 8))))
-    cols = max(1, min(int(cols), n))
     rows = int((n + cols - 1) // cols)
     pad = 6
     W = cols * tile + (cols + 1) * pad
@@ -172,7 +190,8 @@ def montage(paths, cols=None, tile=DEFAULT_TILE, out=None, labels=None, grid=Non
         y0 = pad + r * (tile + pad)
         cell = canvas[y0:y0 + tile, x0:x0 + tile]
         cell[:, :] = (12, 13, 16)
-        item = {"index": i, "label": (labels[i] if isinstance(labels, (list, tuple)) and i < len(labels) else os.path.basename(p)),
+        item = {"index": index_base + i,
+                "label": (labels[label_base + i] if isinstance(labels, (list, tuple)) and label_base + i < len(labels) else os.path.basename(p)),
                 "path": _win(p), "bytes": (os.path.getsize(_win(p)) if os.path.isfile(_win(p)) else None),
                 "md5": _md5(_win(p))}
         try:
@@ -192,7 +211,7 @@ def montage(paths, cols=None, tile=DEFAULT_TILE, out=None, labels=None, grid=Non
             bbox = ([int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())] if len(xs) else None)
             item.update({"size": [w, h], "tile_px": [tw, th], "coverage": round(cover, 4),
                          "mean": round(lum, 4), "bbox": bbox, "ok": True})
-            _draw_text(canvas, str(i + 1), x0 + 4, y0 + 4, 2, (240, 200, 90))
+            _draw_text(canvas, str(index_base + i + 1), x0 + 4, y0 + 4, 2, (240, 200, 90))
         except Exception as e:
             item.update({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:120])})
             _draw_text(canvas, "ERR", x0 + 4, y0 + 4, 2, (240, 90, 90))
@@ -226,20 +245,102 @@ def montage(paths, cols=None, tile=DEFAULT_TILE, out=None, labels=None, grid=Non
             pass
     _draw_text(canvas, legend, pad + 8, H - 12, 2, (200, 205, 210))
 
-    out_path = _win(out or os.path.join(os.path.expanduser("~"), "dsh_montage.png"))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     nbytes = _write_png_rgb(out_path, canvas)
-    return {"ok": True, "path": out_path, "bytes": int(nbytes), "size": [W, H], "cols": cols, "rows": rows,
-            "tile": tile, "count": n, "tiles": tiles,
-            "note": "tile 默认 420、总宽尽量 ≤1700 px（超过会被 harness 二次缩放，小格细节先糊）；"
+    return ({"path": out_path, "bytes": int(nbytes), "size": [W, H], "cols": cols, "rows": rows,
+             "tile": tile, "count": n, "tiles": tiles}, int(nbytes))
+
+
+# ---------------------------------------------------------------- 主入口
+
+def montage(paths, cols=None, tile=None, out=None, labels=None, grid=None, scale_m=None,
+            max_px=None, split=True):
+    """拼图 + **面积闸**：默认把 tile 长到预算上限（用满预算），超了先缩、再拆 parts。
+
+    tile=None ⇒ **auto**：按面积/长边闸把每格长到最大（受源图分辨率约束，不放大源图）。
+    tile=420 之类的显式值 ⇒ 尊重调用方（仍会在超预算时缩、必要时拆）。
+    """
+    if isinstance(paths, str):
+        paths = [p for p in paths.replace(",", chr(10)).split(chr(10)) if p.strip()]
+    paths = [str(p) for p in (paths or []) if str(p).strip()]
+    if not paths:
+        return {"ok": False, "error": "没有输入图片"}
+    n = len(paths)
+    b = _budget()
+    auto_grow = tile is None
+    tile = max(48, min(2048, int(tile or DEFAULT_TILE)))
+    source_edge = _source_edge(paths)
+    fit = b.fit_layout(n, tile, cols, max_px=max_px, min_tile=b.MIN_TILE,
+                       source_edge=source_edge, grow=auto_grow)
+    if fit.get("reason") == "unsatisfiable":
+        return {"ok": False, "error": "budget_unsatisfiable",
+                "px": fit.get("px"), "max_px": fit.get("max_px"), "min_tile": b.MIN_TILE,
+                "hint": "预算小到单格都放不下：调大 image.maxPixels（DSH_BLENDER_IMAGE_MAX_PX）或减少格子数"}
+    per = max(1, int(fit["per_part"])) if split else n
+    out_path = _win(out or os.path.join(os.path.expanduser("~"), "dsh_montage.png"))
+    stem, ext = os.path.splitext(out_path)
+    sheets, tiles, offset, total = [], [], 0, 0
+    for k in range(0, n, per):
+        chunk = paths[k:k + per]
+        sub = b.fit_layout(len(chunk), tile, cols, max_px=max_px, min_tile=b.MIN_TILE,
+                           source_edge=source_edge, grow=auto_grow)
+        p = out_path if per >= n else "%s.part%d%s" % (stem, k // per + 1, ext or ".png")
+        rec, nbytes = _draw_sheet(chunk, sub["tile"], sub["cols"], labels, grid, scale_m, p, offset, k)
+        total += nbytes
+        tiles.extend(rec["tiles"])
+        sheets.append({"path": p, "size": rec["size"], "count": len(chunk), "bytes": rec["bytes"],
+                       "tile": rec["tile"], "cols": rec["cols"]})
+        offset += len(chunk)
+    worst = max(sheets, key=lambda s: s["size"][0] * s["size"][1])
+    bud = b.assess(worst["size"][0], worst["size"][1], max_px=max_px)
+    bud.update({"parts": len(sheets), "requested_tile": tile, "auto_grow": auto_grow,
+                "source_edge": source_edge,
+                "effective_tile": int(round(sheets[0]["tile"] * bud["scale"])),
+                "all_fit": all(s["size"][0] * s["size"][1] <= bud["max_px"] for s in sheets),
+                "reason": fit.get("reason")})
+    return {"ok": True, "path": sheets[0]["path"], "paths": [s["path"] for s in sheets],
+            "bytes": int(total), "size": sheets[0]["size"], "cols": fit["cols"], "rows": fit["rows"],
+            "tile": sheets[0]["tile"], "count": n, "tiles": tiles, "parts": sheets,
+            "budget": bud,
+            "note": "判据是**面积**（budget.max_px）与**长边**（max_edge），不是总宽："
+                    "默认 auto 先把每格长到预算上限（不放大源图），超了才缩、再不行拆 parts；"
                     "拼图省调用次数，不省 token（像素总量不变）"}
 
 
 def montage_help():
-    return _j({"version": MONTAGE_VERSION, "entry": "K.dsh_montage_api['montage'](paths, cols, tile, out, labels, grid, scale_m)",
-               "returns": "{ok,path,size,cols,rows,tile,tiles:[{index,label,path,size,coverage,mean,bbox,md5}]}",
-               "sweet_spot": "12–16 格 / tile 400–420 / 总宽 ≤1700 px（外部反馈实测）"})
+    return _j({"version": MONTAGE_VERSION,
+               "entry": "K.dsh_montage_api['montage'](paths, cols, tile=None, out, labels, grid, scale_m, max_px, split)",
+               "returns": "{ok,path,paths,size,cols,rows,tile,tiles,parts,budget}",
+               "budget": "budget{px,max_px,max_edge,fits,scale,effective_edge,effective_tile,parts,auto_grow,source_edge,reason} —— "
+                         "面积闸按供应商像素预算收敛；默认 max_px 取 image.maxPixels（DSH_BLENDER_IMAGE_MAX_PX）",
+               "sweet_spot": "tile 省略 = auto：4 格长到 ~630（2×2 = 1.66M）、6 格 ~425、12–16 格被长边闸压到 ~310–320；"
+                             "显式给 tile 就按它出图（超预算才缩/拆）"})
 
+
+def _png_size(path):
+    """只读 PNG 头拿 (w,h)；非 PNG 返回 None（不回落到 bpy 读图，别为布局把图全解码一遍）。"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(26)
+        if len(head) < 24 or head[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
+            return None
+        w, h = struct.unpack(">II", head[16:24])
+        return (int(w), int(h)) if w > 0 and h > 0 else None
+    except Exception:
+        return None
+
+
+def _source_edge(paths):
+    """源图长边的**中位数**：拼图 tile 超过它就只是把像素拉大（放大≠细节）。
+
+    为什么取中位而不是最小值：一张 320 px 的缩略图混进 5 张 1024 px 的机位里时，
+    取 min 会把整张拼图压到 320（5 张好图陪着受罚）；中位数只让那一格被放大，
+    其余格照常用满预算。回执里 budget.source_edge 会把这个上限写出来，不藏。
+    """
+    edges = sorted(max(s) for s in (_png_size(p) for p in paths) if s)
+    if not edges:
+        return None
+    return edges[len(edges) // 2]
 
 
 _K = kernel_or_none()
@@ -269,6 +370,7 @@ def montage_selftest():
         out = os.path.join(d, "montage.png")
         r = _d(montage(paths=ps, cols=2, out=out))
         ev["montage_ok"] = isinstance(r, dict) and r.get("ok") is not False
+        ev["budget_reported"] = isinstance(r, dict) and isinstance(r.get("budget"), dict)
         ev["output_written"] = os.path.exists(out)
         return _j({"ok": all(x is True for x in ev.values()), "evidence": ev, "dir": d})
     except Exception as e:

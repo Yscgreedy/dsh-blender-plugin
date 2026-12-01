@@ -447,6 +447,25 @@ See SHALL accept `aspect` with exactly `1:1`, `4:3`, and `16:9`. 3D viewport and
 - **WHEN** see selects any aspect preset
 - **THEN** the scene is not stretched and the user's viewport and selection are unchanged
 
+### Requirement: see reports the single-image pixel budget
+
+Every image receipt SHALL carry a budget block for the image the model will actually see: the cap in pixels, the produced pixel count, whether the image fits the cap, and the scale factor the provider is expected to apply. The cap SHALL come from `image.maxPixels` / `image.maxEdge` (provider profile `deepseek` by default). When the produced image exceeds the cap, the receipt MUST also name suggested in-budget options and MUST NOT rewrite the caller's requested preset; an out-of-budget capture is reported, never silently resized into a different preset.
+
+#### Scenario: In-budget capture reports a fitting budget
+
+- **WHEN** see captures at a preset whose total pixels are at most the configured cap
+- **THEN** the receipt's budget block reports `fits=true` with the actual pixel count and a scale factor of 1
+
+#### Scenario: Out-of-budget capture keeps the request and adds a suggestion
+
+- **WHEN** the produced image exceeds the configured pixel cap or longest edge
+- **THEN** the receipt reports `fits=false` with the expected scale factor and lists suggested in-budget presets, while the captured dimensions stay the ones the caller asked for
+
+#### Scenario: A montage sheet reports its own budget
+
+- **WHEN** a montage is produced for model viewing
+- **THEN** its receipt reports the sheet pixel count, the cap, whether every part fits, the scale factor, the effective tile after any grow or shrink, whether the tile was auto-grown, and how many parts were written
+
 ### Requirement: Sessions are isolated
 
 Instances SHALL NOT share Python state, scene files, session ownership, or scope grants. A failure or disconnect of one instance MUST NOT mark another instance unavailable, and a job assigned to one session MUST NOT execute in another.

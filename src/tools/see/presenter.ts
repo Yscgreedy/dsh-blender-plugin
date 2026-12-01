@@ -1,5 +1,11 @@
 /** blender_see 的呈现层：视角/相机/序列帧文本与空帧告警。 */
 import { asRecord, text } from '../../contracts/dynamic.js'
+import {
+  assess,
+  budgetFromMeta,
+  formatBudgetLine,
+  suggestBudget,
+} from '../../utils/image-budget.js'
 
 const LF = String.fromCharCode(10)
 
@@ -59,6 +65,12 @@ export function formatViewText(
           ? ' · 可见阈值≈' + Number(mt.visible_threshold_mm).toFixed(3) + ' mm'
           : '') +
         (mt.clip_start !== undefined ? ' · clip_start=' + String(mt.clip_start) : '')
+  // 预算行：这张图会不会被供应商二次缩放。回执必须自带这个判据，否则"细节看不清"会被
+  // 误判成模型能力问题；超预算时再补一句建议档位（不夹取调用方给的档位，只报不改）。
+  const budget = budgetFromMeta(mt)
+  const assessment = assess(dims.width, dims.height, budget)
+  const budgetLine = formatBudgetLine(assessment)
+  const budgetFix = assessment.fits ? '' : suggestBudget(budget, dims.width, dims.height)
   return (
     'SEE ' +
     label +
@@ -77,7 +89,9 @@ export function formatViewText(
     calib +
     (label === 'camera'
       ? ' · 当前帧求值，未改 scene.camera / 帧 / 选择 / 用户视口'
-      : ' · 场景与用户视口均未改动')
+      : ' · 场景与用户视口均未改动') +
+    (budgetLine ? LF + budgetLine : '') +
+    (budgetFix ? LF + budgetFix : '')
   )
 }
 
