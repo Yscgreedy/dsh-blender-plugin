@@ -136,9 +136,20 @@ appends one `--python-expr` postlude after `-a`; `runtime/py/render/channels_imp
 cv2) reports `foreground_px / coverage / n_components / bbox` per channel, and the job folds a single
 `CHANNELS {json}` marker into the three-state verdict. A missing ink object is `skipped` and downgrades the
 job to `degraded`, never `fail`; the command line is byte-identical when `channels` is absent.
-`runtime/execution/render-device.ts` prepends the Cycles device/sample setup and prints one
-`DSH_RENDER {json}` marker: `device=auto` tries OPTIX→CUDA→HIP→ONEAPI→METAL, enables only the chosen
-backend's devices, and reports `applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`.
+The channel vocabulary has one source, `runtime/py/render/channels_impl/channels.json`: the runtime
+postlude and the Python metrics both read that file, and the host allowlist in
+`src/tools/run/execute.ts` is kept in parity by `tests/unit/js/contract/channel-vocabulary.test.ts`.
+
+Every render parameter (engine / resolution / samples / device / format / output / camera) travels as
+**one structured JSON payload**, built by `runtime/execution/render-config.ts` and applied by
+`runtime/py/render/config_impl/apply.py` (`apply_render_config`). Field order and normalization mirror
+the legacy line-by-line prelude (including the `output` trailing-separator rule and the
+`camera` undefined/true/name states); `DSH_RENDER {json}` is still the single receipt, so
+`parseRenderDeviceMarker` and the presenter are untouched. `device=auto` still tries
+OPTIX→CUDA→HIP→ONEAPI→METAL, enables only the chosen backend's devices, and reports
+`applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`; an unavailable GPU is a
+warning, not a failure. The headless device prelude in `runtime/execution/render-device.ts` keeps its
+existing shape.
 A `//` output is resolved against the .blend directory before any directory is created; without a `file`
 the tool rejects it in argument validation instead of letting `mkdir '//'` fail as EPERM.
 

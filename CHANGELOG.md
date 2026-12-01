@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### 2026-12-01 渲染参数注入改为结构化 JSON（#19，行为不变）
+
+- **渲染前导**：`renderPrelude` 不再逐行拼 Python 赋值，engine / resolution / samples / device /
+  format / output / camera 收成**一个 JSON payload**（`runtime/execution/render-config.ts`），落地在
+  `runtime/py/render/config_impl/apply.py`（`apply_render_config`）。字段顺序与归一化（含 output 尾
+  分隔符、camera 三态、samples 最小 1 截断）逐条对齐旧实现；`DSH_RENDER` 回执字段不变，headless
+  设备前导不动。
+- **行为不变的证明**：`tests/fixtures/render-prelude-legacy.json` 由 origin/main 的旧前导在伪 bpy 下
+  真实执行得到；`tests/unit/js/render-config-equivalence.test.ts` 用同一组参数跑新前导，逐字段比对
+  「落到 bpy 的设置集合 + DSH_RENDER 回执 + 退出码」。失败显性化（非零退出 / 结构化错误码）留给后续切片。
+- **通道词表单源**：`runtime/execution/render-channels.ts` 与 `runtime/py/render/channels_impl/metrics.py`
+  都读 `runtime/py/render/channels_impl/channels.json`；宿主允许列表由契约测试对拍，不再维护三份字面量。
+- **验证**：`npm run test:unit`、`pytest tests/unit/python`、`npm run typecheck`、`npm run lint`、
+  `format:check`、`check:structure`、`check:build` 全绿；真机 Blender E2E 未覆盖（本机无 GUI/GPU）。
+
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 
 - **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1
