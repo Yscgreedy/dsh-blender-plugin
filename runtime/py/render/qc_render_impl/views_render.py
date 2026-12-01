@@ -369,7 +369,7 @@ def _qv_post(st):
             engine_check["warnings"].append("本次引擎未开光追（%s）：与 EEVEE+RT 的历史分数不可直接比较" % _eng_now)
 
         # ---- v0.8.10（C5）N 宫格接触表（拼图 + 每格指标）
-        sheet_path, sheet_metrics = None, None
+        sheet_path, sheet_metrics, sheet_budget = None, None, None
         if int(a.get("sheet") or 0) > 1 and entries:
             try:
                 mapi = _montage_api()
@@ -377,12 +377,18 @@ def _qv_post(st):
                     scope_warnings.append("sheet 需要 montage 模块（runtime/py/render/montage.py）—— 未找到，已跳过拼图")
                 else:
                     _sp = _win(os.path.join(outdir, "%s_sheet.png" % tag))
+                    # v3.4：拼图带**面积闸** —— max_px 缺省由 montage 按 image.maxPixels/env 解析；
+                    # 超预算先缩 tile 再拆 parts，回执如实报 budget（别让模型以为每格还是 420）。
+                    # sheet_tile 缺省传 None ⇒ montage **auto**：把每格长到预算上限
+                    #（4 视角 2×2 ≈630 px；显式给 sheet_tile 就尊重它）。
                     _r = mapi["montage"]([e["path"] for e in entries], int(a.get("sheet_cols") or 0) or None,
-                                         int(a.get("sheet_tile") or 420), _sp, [e["view"] for e in entries],
-                                         a.get("sheet_grid"), a.get("sheet_scale_m"))
+                                         int(a.get("sheet_tile") or 0) or None, _sp, [e["view"] for e in entries],
+                                         a.get("sheet_grid"), a.get("sheet_scale_m"),
+                                         max_px=a.get("sheet_max_px"))
                     if isinstance(_r, dict):
                         sheet_path = _r.get("path") or _sp
                         sheet_metrics = _r.get("tiles")
+                        sheet_budget = _r.get("budget")
                     else:
                         sheet_path = _r or _sp
             except Exception as e:
@@ -581,6 +587,7 @@ def _qv_finish_out(st):
         st["nobj"], st["opened"], st["outdir"], st["parts_info"], st["per_view_budget_ms"])
     requested_count, samples, scope_warnings, sheet_metrics, sheet_path = (
         st["requested_count"], st["samples"], st["scope_warnings"], st["sheet_metrics"], st["sheet_path"])
+    sheet_budget = st.get("sheet_budget")
     size, skipped, skipped_views, spent_ms, stopped_early = (
         st["size"], st["skipped"], st["skipped_views"], st["spent_ms"], st["stopped_early"])
     targets_resolved, total_ms, unknown_views, view_order, views = (
@@ -647,7 +654,7 @@ def _qv_finish_out(st):
                "engine_check": engine_check,
                "scope_warnings": scope_warnings, "targets_resolved": targets_resolved,
                "datablocks": {"before": db_before, "after": db_after, "delta": db_delta},
-               "sheet": sheet_path, "sheet_tiles": sheet_metrics,
+               "sheet": sheet_path, "sheet_tiles": sheet_metrics, "sheet_budget": sheet_budget,
                "note": "每行 jsonl = 一张图；ms 是单张渲染耗时（首张含 EEVEE 着色器编译）；"
                        "device 是**实测**的渲染设备（null = 拿不到判据，见 device_source，绝不许猜）；"
                        "within_budget=false 表示累计超预算已停（已出的图保留）"}

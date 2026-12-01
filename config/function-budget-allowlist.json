@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "Function-level budget registry (two-level exception model): every 80-120 line function is registered with a real classification, reason, class owner and future reviewBy; unregistered, unclassified, expired and stale entries fail. Functions over 120 lines always fail. Path-level file-budget exceptions live in config/exceptions.json.",
-  "generatedAt": "2026-11-21T13:55:24.419Z",
+  "generatedAt": "2026-11-30T08:04:59.544Z",
   "functions": [
     {
       "file": "extension/dsh_blender_bridge/commands/core/describe.py",
@@ -69,7 +69,7 @@
     {
       "file": "runtime/core/engine-api/doctor.ts",
       "name": "createDoctorApi",
-      "lines": 93,
+      "lines": 94,
       "classification": "dispatch-table",
       "reason": "Gateway doctor/status API factory: one branch per reported surface (readiness, addon, bpy, virtualGui, sessions, diagnostics).",
       "owner": "runtime",
@@ -81,15 +81,6 @@
       "lines": 83,
       "classification": "dispatch-table",
       "reason": "Engine API factory: one handler per loop start/status/board/export op.",
-      "owner": "runtime",
-      "reviewBy": "2027-06-30"
-    },
-    {
-      "file": "runtime/foundation/kernel/api.ts",
-      "name": "injectModule",
-      "lines": 98,
-      "classification": "linear-pipeline",
-      "reason": "Runtime module injection: tree fingerprint, K probe, optional cache purge, source exec and module-map receipt; ordered stages.",
       "owner": "runtime",
       "reviewBy": "2027-06-30"
     },
@@ -132,7 +123,7 @@
     {
       "file": "runtime/core/queue/spawn-executor.ts",
       "name": "start",
-      "lines": 99,
+      "lines": 103,
       "classification": "orchestration",
       "reason": "Job start orchestration: resolve exe (runtime re-probe), build prelude/script files, spawn the child, then record job state and provenance in one readable sequence.",
       "owner": "runtime",
@@ -211,9 +202,18 @@
       "reviewBy": "2027-06-30"
     },
     {
+      "file": "runtime/foundation/kernel/api.ts",
+      "name": "injectModule",
+      "lines": 98,
+      "classification": "linear-pipeline",
+      "reason": "Runtime module injection: tree fingerprint, K probe, optional cache purge, source exec and module-map receipt; ordered stages.",
+      "owner": "runtime",
+      "reviewBy": "2027-06-30"
+    },
+    {
       "file": "runtime/gateway/app.ts",
       "name": "createGatewayApp",
-      "lines": 100,
+      "lines": 118,
       "classification": "dispatch-table",
       "reason": "Gateway app factory: the route-dependency table (29 routes worth of deps) plus transport/engine assembly and the close exit.",
       "owner": "runtime",
@@ -222,7 +222,7 @@
     {
       "file": "runtime/http/routes/session/api.ts",
       "name": "runSessionAction",
-      "lines": 97,
+      "lines": 98,
       "classification": "dispatch-table",
       "reason": "Session action dispatcher: one case per wire action (attach, grant, presence, human-edit readback, consent, virtual-gui start).",
       "owner": "runtime",
@@ -231,7 +231,7 @@
     {
       "file": "runtime/http/routes/session/control.ts",
       "name": "buildReloadReport",
-      "lines": 81,
+      "lines": 84,
       "classification": "formatting",
       "reason": "Reload receipt assembly: merges provenance layers, drain result, pid transition and needsRestart into the one ReloadReport shape shared by the tool and HTTP faces.",
       "owner": "host",
@@ -645,7 +645,7 @@
     {
       "file": "runtime/py/core/worker.py",
       "name": "_watch",
-      "lines": 94,
+      "lines": 97,
       "classification": "linear-pipeline",
       "reason": "Headless frame-watch op: ordered frame sampling/render/restore stages.",
       "owner": "runtime",
@@ -805,21 +805,21 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "runtime/py/render/montage.py",
-      "name": "montage",
-      "lines": 88,
-      "classification": "formatting",
-      "reason": "Montage image composition: grid, tile and label formatting.",
-      "owner": "host",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "runtime/py/render/qc_impl/metrics.py",
       "name": "qc_compare_auto",
       "lines": 117,
       "classification": "linear-pipeline",
       "reason": "QC comparison pipeline: mask/alignment search then metric computation.",
       "owner": "runtime",
+      "reviewBy": "2027-06-30"
+    },
+    {
+      "file": "runtime/py/render/qc_render_impl/help.py",
+      "name": "qc_render_help",
+      "lines": 91,
+      "classification": "formatting",
+      "reason": "QC render help text: one mode table plus the inspection quick-start block, kept as a single surface so the model reads exactly one document.",
+      "owner": "host",
       "reviewBy": "2027-06-30"
     },
     {
@@ -861,7 +861,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_finish_out",
-      "lines": 82,
+      "lines": 94,
       "classification": "linear-pipeline",
       "reason": "QC view render output finalization: aliases, resolution and payload.",
       "owner": "runtime",
@@ -870,7 +870,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_post",
-      "lines": 84,
+      "lines": 88,
       "classification": "linear-pipeline",
       "reason": "QC view render post phase: entries and engine restoration prep.",
       "owner": "runtime",
@@ -879,7 +879,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_restore",
-      "lines": 108,
+      "lines": 118,
       "classification": "linear-pipeline",
       "reason": "QC view render restore phase: hidden lights, lock and scene cleanup.",
       "owner": "runtime",
@@ -888,7 +888,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_scene",
-      "lines": 85,
+      "lines": 102,
       "classification": "linear-pipeline",
       "reason": "QC view render phase: scene and light preparation.",
       "owner": "runtime",
@@ -897,7 +897,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views.py",
       "name": "_qv_setup",
-      "lines": 120,
+      "lines": 99,
       "classification": "linear-pipeline",
       "reason": "QC view setup phase: parts, engine and scene configuration (band edge at 120 lines).",
       "owner": "runtime",
@@ -969,7 +969,7 @@
     {
       "file": "src/plugin-lifecycle.ts",
       "name": "registerLifecycle",
-      "lines": 85,
+      "lines": 87,
       "classification": "orchestration",
       "reason": "Host lifecycle wiring: manifest refresh, two-phase reload settle, 15s watchdog whose probe budget and backoff counters must stay in one closure (splitting would leak mutable state).",
       "owner": "runtime",
@@ -978,7 +978,7 @@
     {
       "file": "src/tools/run/execute.ts",
       "name": "executeRun",
-      "lines": 119,
+      "lines": 106,
       "classification": "dispatch-table",
       "owner": "runtime",
       "reason": "blender_run action dispatcher: one branch per action (submit/status/wait/collect/cancel/list/perf/tune/worker) whose length tracks the tool surface.",
@@ -999,15 +999,6 @@
       "lines": 81,
       "classification": "formatting",
       "reason": "TUI selection label formatter covering every selection kind.",
-      "owner": "host",
-      "reviewBy": "2027-06-30"
-    },
-    {
-      "file": "runtime/py/render/qc_render_impl/help.py",
-      "name": "qc_render_help",
-      "lines": 91,
-      "classification": "formatting",
-      "reason": "QC render help text: one mode table plus the inspection quick-start block, kept as a single surface so the model reads exactly one document.",
       "owner": "host",
       "reviewBy": "2027-06-30"
     }

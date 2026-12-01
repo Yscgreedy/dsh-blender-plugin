@@ -22,7 +22,7 @@
    注意：npm 发布已关闭（registry 同名包是第三方 3.0.6），安装走 `git clone` → `npm ci --legacy-peer-deps && npm run build` → `npm run dsh:install`；备选是 GitHub Release 的 tarball + SHA256SUMS。不要从 registry 安装同名包（全局 npm i -g 或用 registry 名字跑 dsh plugin add 都不行）。
 3. 严格按 §3 的 5 步执行；配置项只从 docs/配置参考.md 里取，不要自己编路径 / 端口 / 配置名。
 4. 验收判据（按路线二选一，另一条不适用时说明原因）：
-   · GUI 路线：curl -sS http://127.0.0.1:39877/doctor → kind=ok，且 blender_see(max_size=560) 回一帧图；
+   · GUI 路线：curl -sS http://127.0.0.1:39877/doctor → kind=ok，且 blender_see(aspect="16:9", max_size=1024) 回一帧图；
    · 纯无头路线（不装 addon）：blender_run(action="submit", kind="headless", script="print('ok')") →
      blender_run(action="wait", id="<jobId>") 回产物（doctor 的 bpy 往返不可达属预期，不是没装好）；
    两条路线都要：blender_op(op="catalog") 能列出 39 family / 275 op。

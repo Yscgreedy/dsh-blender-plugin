@@ -8,6 +8,7 @@ import { asRecord, text } from '../../contracts/dynamic.js'
 import type { HostContext } from '../../host/context.js'
 import { fetchFrame, fetchView } from '../../host/http.js'
 import { dedupeNote, frameDedupe } from '../../utils/frame-cache.js'
+import { assess, budgetFromMeta, budgetPayload } from '../../utils/image-budget.js'
 import { toAttachment } from '../../utils/image.js'
 import { toolError } from '../errors.js'
 import { frameKey } from '../shared/frame-key.js'
@@ -74,6 +75,9 @@ export async function captureCamera(
   let t = formatViewText('camera', dims, fv as unknown as ViewLike, {})
   if (dedupe.dup) t += dedupeNote(dedupe.repeats)
   const out: Record<string, unknown> = { text: appendEmptyFrameWarning(t, mt.warning) }
+  // 结构化预算块（文本行之外）：让调用方/编排层能直接判"这张图还能不能读细节"。
+  const budget = budgetPayload(assess(width, height, budgetFromMeta(mt)))
+  if (budget) out.budget = budget
   if (!dedupe.dup) {
     const img = await attach(ctx, fv.png, 'see-camera-' + String(Date.now()) + '.png')
     if (img) out.image = img.ref
@@ -120,6 +124,9 @@ export async function captureFull(
     String(fr.hash)
   if (dedupe.dup) t += dedupeNote(dedupe.repeats)
   const out: Record<string, unknown> = { text: t }
+  // full 走 /frame.png（没有 meta 头）：预算用默认档，尺寸取 PNG 头里的真实值。
+  const fullBudget = budgetPayload(assess(width, height, budgetFromMeta(null)))
+  if (fullBudget) out.budget = fullBudget
   if (!dedupe.dup) {
     const img = await attach(ctx, fr.png, 'see-full-' + String(Date.now()) + '.png')
     if (img) out.image = img.ref
@@ -207,6 +214,8 @@ export async function captureView(
   if (dedupe.dup) t += dedupeNote(dedupe.repeats)
   t = appendEmptyFrameWarning(t, mt.warning)
   const out: Record<string, unknown> = { text: t }
+  const budget = budgetPayload(assess(dims.width, dims.height, budgetFromMeta(mt)))
+  if (budget) out.budget = budget
   if (!dedupe.dup) {
     const img = await attach(
       ctx,

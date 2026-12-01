@@ -580,11 +580,13 @@ export const PLAN_CATALOG: PlanFamily[] = [
     requires_session: true,
     write_scope: 'exclusive',
     prefix: '',
-    when: '把多张对照图拼成一张给眼睛看（证据分级：只给少数格）',
+    when: '把多张对照图拼成一张给眼睛看（证据分级：只给少数格；预算默认按 image.maxPixels 的面积闸收敛）',
     not: '只有一张图时不需要',
-    sk: 'blender_op(op="montage", args={images:[...], out:"D:/.../montage.png"})',
+    sk: 'blender_op(op="montage", args={images:[...], out:".../montage.png"})（按 image.maxPixels 收敛）',
     ops: ['montage', 'help'],
-    key: '',
+    key:
+      '判据是面积+长边，不是总宽：tile 省略时先长到预算上限（不放大源图），超了才缩、再拆 <out>.partN.png；' +
+      '回执带 budget{fits,scale,effective_tile,auto_grow}',
   },
   {
     f: 'anim',

@@ -23,6 +23,7 @@ import { errorMessage } from './foundation/json.js'
 import { detectBlenderExe } from './blender-detect.js'
 import { GATEWAY_DEFAULT_PORT } from './transport/gateway-schema.generated.js'
 import { VIRTUAL_GUI_DEFAULT_MAX } from './display/limits.js'
+import { readImageBudget } from './config-image.js'
 import { readQueueSettings } from './config-queue.js'
 import {
   DISTRO,
@@ -373,6 +374,9 @@ const FEATURE_VIRTUAL_GUI_MAX = (() => {
 /** 队列容量（Q-1）：解析与四个键都在 runtime/config-queue.ts，这里只做组装。 */
 const QUEUE = readQueueSettings(FILE.cfg, process.env, FILE.from)
 
+/** 图像像素预算：解析与 profile 表都在 runtime/config-image.ts（供应商二次缩放的唯一口径）。 */
+const IMAGE = readImageBudget(FILE.cfg, process.env, FILE.from)
+
 /** blender.exe 探测在 runtime/blender-detect.ts（可注入依赖；Windows 含 Steam 库）。
  *  config.ts 不再转出 detectBlenderExe：需要探测结果的调用方直接 import blender-detect.js；
  *  这里只用一次（模块级 CFG），探测来源见 CFG.source.blenderExe。
@@ -462,6 +466,11 @@ export const CFG = {
     /** 每个容量键的来源：env:… / file:… / default / invalid:…（排错用，不参与调度）。 */
     queueSource: QUEUE.source,
   },
+  /**
+   * 图像像素预算（供应商对模型输入图的二次缩放口径）：maxPixels / maxEdge / profile 与来源。
+   * 生产者侧按它做面积闸，回执按它算"预计被压多少"。解析见 runtime/config-image.ts。
+   */
+  image: IMAGE,
   // 溯源（doctor/日志/教程排查用）
   source: { configFile: FILE.from, workDir: WORK.from, blenderExe: BLENDER.from },
 }
@@ -524,6 +533,8 @@ export function describeConfig(over: { httpPort?: number | string } = {}) {
     configFile: CFG.source.configFile,
     holder: CFG.holder,
     leaseTtlMs: CFG.leaseTtlMs,
+    // 图像像素预算（供应商二次缩放口径）：换 profile 或改 env 后看这里确认生效。
+    image: CFG.image,
     // 只列这 5 个排错入口（快照形状是 doctor 契约的一部分）：名字与取值都走
     // runtime/config/env.ts 的表，未设置就是 null。
     env: envSnapshot([

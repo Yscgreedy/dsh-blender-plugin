@@ -50,7 +50,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 | ⑥ | 浮空 | 0 悬空件（可见浮块 = 最长 bbox 边 ≥ 全模型 1%） | `audit_connectivity` → `gate.state=pass` **且** `floaters=[]`（⚠ 顶层**没有** `state`；**别拿"分量数=1"当判据** —— 贴而未焊天然是多分量）/ `audit_snap_floaters`（默认只报告）/ `audit_gate` 的 `state` |
 | ⑦ | 穿模 | 无异常互穿；允许的隐藏交叠白名单化 | `audit_interference` → `verdict` + `volume_mm3`（⚠ `unresolved` = **判不了**，不是"无干涉"；贴合接触常给 `unresolved`）+ `audit_overlap` → `pair_count`（⚠ 贴合会 ≥1；`analyzed=false` ≠ 无重叠） |
 | ⑧ | 隐藏交叠 | 逐接口交叠量对齐**本 spec 明文**的 `overlap_mm`（坑二：**无通用倍数 / 百分比 / 下限**；不改可见轮廓、不捅穿薄壳） | `audit_measure` → `pairs[].axis_overlap_mm`（**仅接口法线与世界轴一致且轴对齐盒适用时作粗筛**；旋转接口沿接口局部坐标量真实表面）+ `audit_connectivity`（同一对件若同时报浮空，"交叠"不成立） |
-| ⑨ | 形体 | 固定机位对照图 + 数值 bbox（两条都要） | `qc_render_views`（固定机位 + `max_size=900`）+ `audit_measure`；**IoU 只判轮廓**，盲区见 §0.6.2 |
+| ⑨ | 形体 | 固定机位对照图 + 数值 bbox（两条都要） | `qc_render_views`（固定机位 + `res=[1024,1024]`，单图 ≤1300×1300 的像素预算内）+ `audit_measure`；**IoU 只判轮廓**，盲区见 §0.6.2 |
 | ⑩ | 面数 | 对三角面预算 | `audit_scene` / `audit_gate` 的 `tris`（只看数，不看状态） |
 | — | 证据留档 | 源一变即作废 | `fingerprint.digest` + `.blend` 的 md5 |
 

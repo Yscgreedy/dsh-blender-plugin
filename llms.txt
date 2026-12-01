@@ -34,7 +34,7 @@
 ## 验收判据（没到就是没装好）
 
 - `curl -sS http://127.0.0.1:39877/doctor` → `kind=ok`
-- `blender_session(action="doctor")` → `kind=ok`；`blender_see(max_size=560)` → 能回一帧图
+- `blender_session(action="doctor")` → `kind=ok`；`blender_see(aspect="16:9", max_size=1024)` → 能回一帧图
 
 ## 文档
 

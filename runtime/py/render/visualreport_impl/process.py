@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Split from visualreport.py; behavior preserved by the facade."""
+import importlib.util
+
 from .common import *  # noqa: F401,F403
 from .image import _bbox_of, _components, _load_rgb_alpha, _make_overlay, _make_sheet, _mask_auto_own, _metrics_own, _resize_mask, _resize_rgb, _rgba_from_rgb, _save_png_rgba
 
@@ -254,15 +256,75 @@ def _pv_defects(rm, rn, view, canvas):
     return defects
 
 
+_BUDGET = None
+
+
+def _budget():
+    """加载同级 render/montage_impl/budget.py（纯算术，不 import bpy）。
+
+    与 montage.py 同一手法：按**文件路径**加载而不是按包名 —— Blender 里模块是 exec 注入的、
+    单测里是 direct import，两种方式都不保证包名存在，而 __file__ 两种都可靠。
+    缺文件直接抛错：三联 sheet 不允许在没有预算口径的情况下写盘（写完才被压，等于白看）。
+    """
+    global _BUDGET
+    if _BUDGET is None:
+        p = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                         "..", "montage_impl", "budget.py"))
+        if not os.path.isfile(p):
+            raise RuntimeError("图像预算模块缺失：%s（montage_impl/budget.py 必须随包分发）" % p)
+        spec = importlib.util.spec_from_file_location("dsh_visualreport_budget", p)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("图像预算模块加载失败：%s" % p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BUDGET = mod
+    return _BUDGET
+
+
+def _sheet_panels(ref_c, ren_c, overlay, canvas):
+    """把三联 sheet 压进供应商图像预算：返回 (三块面板, sheet_budget)。
+
+    为什么要在这里管：sheet 宽 = 3×画布宽 + 2×gap，同机位 QC 常见的 1280 画布拼出来是
+    3852×1280（4.93M px，是 1.69M 预算的 2.9 倍）。横排三联里**长边闸比面积闸更狠**
+    （1300/3852 ≈ 0.34 对 0.586）：不先缩就直接送，供应商会把每联压到 ~430 px，
+    细节在编码阶段就没了，verdict 判得再准也补不回来。
+    只缩**进 sheet 的三块面板**：全画布 overlay 由调用方另存（缺陷 crop 依赖它的像素坐标），
+    不能跟着缩；面板一律最近邻缩——对 overlay 而言等价于先缩两张掩膜再合成。
+    verdict 与预算无关（只多一个回执字段，不改 pass/fail/degraded 三态）。
+    回执口径：scale = 缩完之后还差多少（正常 1.0），applied_scale = 本次实际缩到多少，
+    requested = 缩之前的尺寸 —— 别让调用方把「已经缩过」读成「没有超预算」。
+    """
+    gap = 6  # 与 _make_sheet 的默认 gap 同值：预算必须按真实拼图尺寸算
+    sheet_w, sheet_h = 3 * int(canvas[1]) + 2 * gap, int(canvas[0])
+    budget = _budget()
+    full = budget.assess(sheet_w, sheet_h)
+    pw, ph, scale = int(canvas[1]), int(canvas[0]), 1.0
+    if not full["fits"]:
+        scale = float(full["scale"])
+        pw = max(1, int((int(sheet_w * scale) - 2 * gap) // 3))
+        ph = max(1, int(round(sheet_h * scale)))
+        # 取整会让边上多出几像素，而 px 是硬闸：不靠「差不多」过关，逐像素收到真合规为止
+        for _ in range(64):
+            if budget.assess(3 * pw + 2 * gap, ph)["fits"] or (pw <= 1 and ph <= 1):
+                break
+            pw, ph = max(1, pw - 1), max(1, ph - 1)
+    panels = [_rgba_from_rgb(_resize_rgb(ref_c, ph, pw)),
+              _rgba_from_rgb(_resize_rgb(ren_c, ph, pw)),
+              _resize_rgb(overlay, ph, pw)]
+    got = budget.assess(3 * pw + 2 * gap, ph)
+    got.update({"applied_scale": scale, "panel": {"width": pw, "height": ph},
+                "requested": {"width": sheet_w, "height": sheet_h, "px": full["px"]}})
+    return panels, got
+
+
 def _pv_images(ref_c, ren_c, rm, rn, canvas, run_dir, tag):
-    """叠加图 + 三联图（参考/渲染/叠加）；返回 (overlay, ov_rec, sh_rec)。"""
+    """叠加图 + 三联图（参考/渲染/叠加）；返回 (overlay, ov_rec, sh_rec, sheet_budget)。"""
     overlay = _make_overlay(rm, rn)
     ov_rec = _save_png_rgba(overlay, os.path.join(run_dir, "overlay_%s.png" % _safe_token(tag, "tag", 40)))
-    ref_panel = _rgba_from_rgb(_resize_rgb(ref_c, canvas[0], canvas[1]))
-    ren_panel = _rgba_from_rgb(_resize_rgb(ren_c, canvas[0], canvas[1]))
-    sh_rec = _save_png_rgba(_make_sheet([ref_panel, ren_panel, overlay]),
+    panels, sheet_budget = _sheet_panels(ref_c, ren_c, overlay, canvas)
+    sh_rec = _save_png_rgba(_make_sheet(panels),
                             os.path.join(run_dir, "sheet_%s.png" % _safe_token(tag, "tag", 40)))
-    return overlay, ov_rec, sh_rec
+    return overlay, ov_rec, sh_rec, sheet_budget
 
 
 def _pv_crosscheck(qc, img, ref_path, ref_box, view_path, opts, run_dir, tag, rm, rn, metrics, warnings):
@@ -308,7 +370,7 @@ def _process_view(ref_srgb, ref_alpha, ref_path, ref_box, view, run_dir, tag, qc
     metrics, metrics_source = _pv_metrics(qc, rm, rn, warnings)
     defects = _pv_defects(rm, rn, view, canvas)
     target_rows = _measure_targets(rn, opts.get("targets") or [], opts.get("px_per_mm"))
-    overlay, ov_rec, sh_rec = _pv_images(ref_c, ren_c, rm, rn, canvas, run_dir, tag)
+    overlay, ov_rec, sh_rec, sh_budget = _pv_images(ref_c, ren_c, rm, rn, canvas, run_dir, tag)
     cross = _pv_crosscheck(qc, img, ref_path, ref_box, view_path, opts, run_dir, tag, rm, rn, metrics, warnings)
     verdict, reasons, degraded = _judge(metrics, target_rows,
                                         {"resized": resized,
@@ -324,7 +386,7 @@ def _process_view(ref_srgb, ref_alpha, ref_path, ref_box, view, run_dir, tag, qc
                             "resized_ref_mask": bool(resized)},
               "mask_info": {"ref": rinfo, "render": ninfo},
               "targets": target_rows, "defects": defects, "crosscheck": cross,
-              "images": {"overlay": ov_rec, "sheet": sh_rec},
+              "images": {"overlay": ov_rec, "sheet": sh_rec}, "sheet_budget": sh_budget,
               "verdict": verdict, "reasons": reasons, "degraded_reasons": degraded,
               "warnings": warnings,
               "ms": int(round((time.perf_counter() - t0) * 1000.0))}
