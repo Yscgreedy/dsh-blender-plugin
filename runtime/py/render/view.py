@@ -321,29 +321,46 @@ def readback_verdict(rgba, w, h):
                    % (mean_r, mean_g, mean_b, margin, PROBE_MIN_MARGIN), "stats": stats}
 
 
-def _probe_gpu(size=PROBE_SIZE):
-    """真跑一次「清屏 → clear 纯红 → 读回」（唯一碰 gpu 的地方；抛错由 readback_probe 收成 probe_error）。
+def _offscreen_read(w, h, clear, draw=None):
+    """离屏 FBO 的唯一读回实现：建 → clear →（可选 draw）→ 读回 → free。
 
-    清屏+读回的写法与 _capture_viewport / selftest 完全一致：selftest 已在真机上钉死
-    "clear(25,153,51) → first_px == [25,153,51,255]"，所以探针失败就是真失败，不是探针自己在乱报。
+    探针（8×8 纯红）、视口捕获（draw_view3d）与 selftest（96×54）都走这里：读回形态只有一份，
+    不会三处各写一遍然后慢慢漂移。
     """
     import gpu
-    try:
-        gpu.init()
-    except Exception:
-        pass
-    off = gpu.types.GPUOffScreen(size, size)
+    off = gpu.types.GPUOffScreen(int(w), int(h))
     try:
         with off.bind():
-            fb = gpu.state.active_framebuffer_get()
-            fb.clear(color=(1.0, 0.0, 0.0, 1.0), depth=1.0)
-            rgba = bytes(memoryview(off.texture_color.read()))
+            gpu.state.active_framebuffer_get().clear(color=clear, depth=1.0)
+            if draw is not None:
+                draw(off)
+            return bytes(memoryview(off.texture_color.read()))
     finally:
         try:
             off.free()
         except Exception:
             pass
-    return rgba, size, size
+
+
+def _probe_gpu():
+    """真跑一次「清屏 → clear 纯红 → 读回」（抛错由 readback_probe 收成 probe_error）。"""
+    try:
+        import gpu
+        gpu.init()
+    except Exception:
+        pass
+    return _offscreen_read(PROBE_SIZE, PROBE_SIZE, (1.0, 0.0, 0.0, 1.0)), PROBE_SIZE, PROBE_SIZE
+
+
+def readback_cache_get():
+    """进程级探针缓存的只读快照（还没有结论 → None）。"""
+    hit = _READBACK_CACHE.get("verdict")
+    return dict(hit) if hit else None
+
+
+def readback_cache_clear():
+    """清空进程级探针缓存（换了 GPU / GL 上下文后强制重探）。"""
+    _READBACK_CACHE.clear()
 
 
 def readback_probe(run=None, cache=None, force=False):
@@ -417,24 +434,17 @@ def _capture_viewport(s, vm=None, pm=None, width=None, height=None):
         if s["overlays"] is not None:
             old_overlays = space.overlay.show_overlays
             space.overlay.show_overlays = bool(s["overlays"])
-        off = gpu.types.GPUOffScreen(w, h)
-        try:
-            with off.bind():
-                fb = gpu.state.active_framebuffer_get()
-                c = s["clear"]
-                fb.clear(color=(float(c[0]), float(c[1]), float(c[2]), float(c[3]) if len(c) > 3 else 1.0), depth=1.0)
-                scene = getattr(win, "scene", None) or bpy.context.scene
-                vl = getattr(win, "view_layer", None) or bpy.context.view_layer
-                off.draw_view3d(scene, vl, space, reg, vm, pm,
-                                do_color_management=bool(s["color_management"]),
-                                draw_background=bool(s["background"]))
-                buf = off.texture_color.read()
-                rgba = bytes(memoryview(buf))
-        finally:
-            try:
-                off.free()
-            except Exception:
-                pass
+        c = s["clear"]
+        clear = (float(c[0]), float(c[1]), float(c[2]), float(c[3]) if len(c) > 3 else 1.0)
+        scene = getattr(win, "scene", None) or bpy.context.scene
+        vl = getattr(win, "view_layer", None) or bpy.context.view_layer
+
+        def _draw(off):
+            off.draw_view3d(scene, vl, space, reg, vm, pm,
+                            do_color_management=bool(s["color_management"]),
+                            draw_background=bool(s["background"]))
+
+        rgba = _offscreen_read(w, h, clear, _draw)
     finally:
         if old_shading is not None:
             try:
@@ -542,14 +552,18 @@ def camera_from_matrices(vm, pm, w, h, sensor=36.0, sensor_fit="AUTO"):
 
 
 def _frame_from_matrices(s, vm, pm, w, h):
-    """把 vm/pm 反解回临时相机参数并写回 spec（回执里记 framing_inverse，失败不改 spec）。"""
+    """把 vm/pm 反解回临时相机参数并写回 spec → 状态串（"ok" / "skipped: …" / "<异常>"）。
+
+    状态串由调用方写进 meta.framing_inverse（只此一处）；失败时**不改 spec**，
+    由 current / camera 分支据此 fail-closed，绝不拿默认机位出图。
+    """
     if vm is None or pm is None:
-        return {"framing_inverse": "skipped: no matrices"}
+        return "skipped: no matrices"
     try:
         inv = camera_from_matrices(vm, pm, int(w or s["width"]), int(h or s["height"]),
                                    sensor=s["sensor"], sensor_fit=s["sensor_fit"])
     except Exception as e:
-        return {"framing_inverse": "%s: %s" % (type(e).__name__, e)}
+        return "%s: %s" % (type(e).__name__, e)
     s["from"] = inv["from"]; s["look_at"] = inv["look_at"]
     if inv["lens"]:
         s["lens"] = inv["lens"]
@@ -557,7 +571,7 @@ def _frame_from_matrices(s, vm, pm, w, h):
     if inv["ortho_scale"]:
         s["ortho_scale"] = inv["ortho_scale"]
     s["shift_x"] = inv["shift_x"]; s["shift_y"] = inv["shift_y"]
-    return {"framing_inverse": "ok"}
+    return "ok"
 
 
 class _HardCaptureError(RuntimeError):
@@ -579,46 +593,83 @@ def _resolve_camera(s):
     return cam
 
 
+_FRAMING_HINT = ("current / camera 的机位只能来自真实视口或相机矩阵：请改用 viewpoint=viewport / render，"
+                 "或显式给 from + look_at")
+
+
+def _framing_unavailable(reason):
+    """current / camera 拿不到可信机位 → fail-closed（不许用 spec 默认机位冒充）。"""
+    return "framing_unavailable: %s" % reason
+
+
+def _framing(s, mode):
+    """→ (vm, pm, w, h, extra)。viewport 的机位本来就来自 spec，返回全 None。"""
+    if mode == "camera":
+        vm, pm, w, h, cam_extra = _camera_matrices(s, bpy.context.scene, _resolve_camera(s))
+        s["width"], s["height"] = w, h
+        return vm, pm, w, h, (cam_extra or {})
+    if mode == "current":
+        _win, _area, reg, space = _find_view3d(s.get("area"))
+        vm, pm = _current_matrices(space, reg, s["width"], s["height"], float(s.get("clip_start") or 0.1))
+        return vm, pm, None, None, {}
+    return None, None, None, None, {}
+
+
+def _degrade(s, mode, probe, msg, vm, pm, w, h, meta):
+    """降级决策 + 机位保障 → (err, hard)；都为 None 表示"不降级，继续走离屏"。
+
+    current / camera 反解不出可信机位时返回 hard —— 它们没有"spec 机位"这条合理退路，
+    拿默认的 (7,-7,5)→(0,0,1) 出图正是 issue #14 要消灭的"机位与视野不一致还回 ok"。
+    """
+    fb = fallback_for(mode, probe, msg)
+    if not fb["fallback"]:
+        return None, (msg or None)
+    meta["framing_inverse"] = _frame_from_matrices(s, vm, pm, w, h)
+    if mode in ("current", "camera") and meta["framing_inverse"] != "ok":
+        return None, _framing_unavailable(meta["framing_inverse"])
+    return fb["reason"], None
+
+
 def _offscreen_frame(s, mode, probe):
     """viewport / current / camera 的统一离屏尝试 → (rgba, meta, err, hard, extra, (vm, pm))。
 
     err 非空 = 该走 render.opengl 兜底（探针不可信 / 绘制抛异常）；
-    hard 非空 = 语义错误，调用方直接回 ok:false（不换机位、不吞错）。
-    探针不可信时**先**反解机位再返回 err —— current 模式的 from/look_at 是默认值，
-    不反解就会用错机位出一张"对但不对"的图。
+    hard 非空 = 直接 ok:false：语义错误（PANO / 没有相机），或 current/camera 拿不到可信机位。
+    viewport 没有 3D 视口时按 spec 的 from/look_at 兜底是合理的（它本来就是 spec 驱动），
+    current/camera 不行 —— 那会把默认机位当成用户机位。
     """
     vm = pm = w = h = None
+    meta = {}
     extra = {}
     try:
+        vm, pm, w, h, framing_extra = _framing(s, mode)
+    except Exception as e:
+        msg = "%s: %s" % (type(e).__name__, e)
+        if isinstance(e, _HardCaptureError) or "unsupported:" in msg:
+            return None, meta, None, msg, extra, (None, None)
+        if mode in ("current", "camera"):
+            meta["framing_inverse"] = "skipped: %s" % msg
+            return None, meta, None, _framing_unavailable(meta["framing_inverse"]), extra, (None, None)
+        err, hard = _degrade(s, mode, probe, msg, None, None, None, None, meta)
+        return None, meta, err, hard, extra, (None, None)
+    extra.update(framing_extra)
+    err, hard = _degrade(s, mode, probe, None, vm, pm, w, h, meta)
+    if err or hard:
+        return None, meta, err, hard, extra, (vm, pm)
+    try:
         if mode == "camera":
-            vm, pm, w, h, cam_extra = _camera_matrices(s, bpy.context.scene, _resolve_camera(s))
-            extra.update(cam_extra or {})
-            s["width"], s["height"] = w, h
+            rgba, cap_meta = _capture_viewport(s, vm, pm, w, h)
         elif mode == "current":
-            _win, _area, reg, space = _find_view3d(s.get("area"))
-            vm, pm = _current_matrices(space, reg, s["width"], s["height"], float(s.get("clip_start") or 0.1))
-        fb = fallback_for(mode, probe)
-        if fb["fallback"]:
-            extra.update(_frame_from_matrices(s, vm, pm, w, h))
-            return None, {}, fb["reason"], None, extra, (vm, pm)
-        if mode == "camera":
-            rgba, meta = _capture_viewport(s, vm, pm, w, h)
-        elif mode == "current":
-            rgba, meta = _capture_viewport(s, vm, pm)
+            rgba, cap_meta = _capture_viewport(s, vm, pm)
         else:
-            rgba, meta = _capture_viewport(s)
-        return rgba, meta or {}, None, None, extra, (vm, pm)
-    except _HardCaptureError as e:
-        return None, {}, None, str(e), extra, (vm, pm)
+            rgba, cap_meta = _capture_viewport(s)
     except Exception as e:
         msg = "%s: %s" % (type(e).__name__, e)
         if "unsupported:" in msg:
-            return None, {}, None, msg, extra, (vm, pm)
-        fb = fallback_for(mode, probe, msg)
-        if not fb["fallback"]:
-            return None, {}, None, msg, extra, (vm, pm)
-        extra.update(_frame_from_matrices(s, vm, pm, w, h))
-        return None, {}, fb["reason"], None, extra, (vm, pm)
+            return None, meta, None, msg, extra, (vm, pm)
+        err, hard = _degrade(s, mode, probe, msg, vm, pm, w, h, meta)
+        return None, meta, err, hard, extra, (vm, pm)
+    return rgba, (cap_meta or {}), None, None, extra, (vm, pm)
 
 
 def _capture_render(s):
@@ -1236,8 +1287,12 @@ def _near_clip_note(s, bbox, cov):
     }
 
 
-def capture(spec_json):
-    """出图主入口：按 spec 出一帧 PNG，返回 JSON（含路径/尺寸/矩阵/耗时）。"""
+def capture(spec_json, probe=None):
+    """出图主入口：按 spec 出一帧 PNG，返回 JSON（含路径/尺寸/矩阵/耗时/verdict）。
+
+    probe 可选注入（单测 / 上层复用自己的探针结论）；缺省时离屏模式自己跑一次探针。
+    mode=render 是兜底终点，不跑探针。
+    """
     t0 = time.perf_counter()
     s = _spec(json.loads(spec_json) if isinstance(spec_json, str) else spec_json)
     path = s["path"]
@@ -1254,33 +1309,43 @@ def capture(spec_json):
         try:
             extra["fit"] = _fit_camera(s)
         except Exception as e:
-            return _j({"ok": False, "mode": mode, "error": "%s: %s" % (type(e).__name__, e),
+            return _j({"ok": False, "verdict": "fail", "mode": mode,
+                       "error": "%s: %s" % (type(e).__name__, e),
                        "hint": "fit=object|scene 或 fit=<对象名>；也可以显式给 from/look_at"})
     # 读回自检（#14）：首次真跑一次 8×8 纯红探针，之后读缓存；判定不可信就三种模式统一下沉到
     # render.opengl —— 静默花屏（ok:true 但画面是噪点/条纹）不该再被当成"看得到"。
-    probe = readback_probe()
+    # mode=render 本身是兜底终点，不探（探了也没有第二条路可走）。
     if mode in ("viewport", "current", "camera"):
+        if probe is None:
+            probe = readback_probe()
         rgba, meta, err, hard, extra2, (vm, pm) = _offscreen_frame(s, mode, probe)
         extra.update(extra2)
+        meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
         if hard:
-            return _j({"ok": False, "mode": mode, "error": hard})
+            bad = {"ok": False, "verdict": "fail", "verdict_reason": hard, "mode": mode,
+                   "error": hard, "meta": meta}
+            if hard.startswith("framing_unavailable:"):
+                bad["hint"] = _FRAMING_HINT
+            return _j(bad)
         if err:
             mode = "render"          # 自动降级：探针不可信 / 没有 3D 视口 / 绘制抛异常
-    meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
+    meta["fallback_from"] = err      # 唯一一份（issue #14 要求放 meta）
     if rgba is None:
         rgba, meta2 = _capture_render(s)
         meta.update(meta2 or {})
         if not os.path.isfile(path):
-            return _j({"ok": False, "error": err or "出图失败（viewport 与 render 两条路都没产出）", "mode": mode,
-                       "meta": meta})
+            reason = err or "出图失败（viewport 与 render 两条路都没产出）"
+            return _j({"ok": False, "verdict": "fail", "verdict_reason": reason,
+                       "error": reason, "mode": mode, "meta": meta})
         size = os.path.getsize(path)
         bbox_r = _scene_bbox()
         metrics_r = _frame_metrics(s, bbox_r)
         # 近空帧/显式 diagnostics 才补跑逐对象投影（403 物体 ~18 ms×2）。
         need_diag_r = bool(s.get("diagnostics")) or int(size) < EMPTY_PNG_BYTES
         warn_r = _near_clip_note(s, bbox_r, 0.0) if need_diag_r else None
-        out_r = {"ok": True, "mode": mode, "path": path, "bytes": size,
-                 "width": s["width"], "height": s["height"], "fallback_from": err,
+        out_r = {"ok": True, "verdict": "degraded" if err else "pass", "verdict_reason": err,
+                 "mode": mode, "path": path, "bytes": size,
+                 "width": s["width"], "height": s["height"],
                  "diagnostics": need_diag_r,
                  "coverage_estimate": None, "scene_bbox": bbox_r,
                  "warning": (warn_r or (None if bbox_r else (_empty_frame_note(0.0, None, s) if need_diag_r else None))),
@@ -1309,9 +1374,10 @@ def capture(spec_json):
     warn = _near_clip_note(s, bbox, cov) if need_diag else None
     if warn is None and need_diag:
         warn = _empty_frame_note(cov, bbox, s, in_frame)
-    out = {"ok": True, "mode": mode, "path": path, "bytes": n,
+    out = {"ok": True, "verdict": "pass", "verdict_reason": None,
+           "mode": mode, "path": path, "bytes": n,
            "diagnostics": need_diag,
-           "width": s["width"], "height": s["height"], "fallback_from": err,
+           "width": s["width"], "height": s["height"],
            "coverage_estimate": round(float(cov), 6), "scene_bbox": bbox,
            "objects_in_frame": in_frame, "min_margin_px": margin_px, "warning": warn,
            "px_per_mm": metrics["px_per_mm"],
@@ -1337,9 +1403,10 @@ def selftest():
     except Exception as e:
         out["gpu_init"] = "ERR " + str(e)[:120]
     # 读回探针（#14）：真机上这是"这台机器的颜色读回到底能不能用"的机械判据。
+    # 用**独立缓存**跑（force + cache={}）：selftest 不污染后续取帧路径的探针结论。
     # 单独一项，不并进 out["ok"] —— 探针不可信时 capture 会自己降级到 render.opengl，
     # 那是可用的交付路径；这里只负责把事实说清楚。
-    out["readback_probe"] = readback_probe(force=True)
+    out["readback_probe"] = readback_probe(force=True, cache={})
     out["readback_ok"] = bool(out["readback_probe"].get("ok"))
     from mathutils import Vector
     cam_data = bpy.data.cameras.new("st")
@@ -1369,14 +1436,7 @@ def selftest():
         bpy.data.objects.remove(cam, do_unlink=True)
         bpy.data.cameras.remove(cam_data)
     W, H = 96, 54
-    off = gpu.types.GPUOffScreen(W, H)
-    try:
-        with off.bind():
-            fb = gpu.state.active_framebuffer_get()
-            fb.clear(color=(25 / 255.0, 153 / 255.0, 51 / 255.0, 1.0), depth=1.0)
-            rgba = bytes(memoryview(off.texture_color.read()))
-    finally:
-        off.free()
+    rgba = _offscreen_read(W, H, (25 / 255.0, 153 / 255.0, 51 / 255.0, 1.0))
     p = os.path.join(os.path.dirname(WIN_DEFAULT), "dsh_view_selftest.png")
     out["png_bytes"] = write_png(p, W, H, rgba)
     out["png_path"] = p
@@ -1421,15 +1481,16 @@ def help():
                     "实测省 45 ms（空场景）～488 ms（2240×1260）/次" % EMPTY_PNG_BYTES,
         },
         "notes": "viewport 模式完全不改场景（物体/相机/选择都不动）；render 模式临时加相机，结束即删并逐项还原渲染设置",
-        "readback_v4": {
-            "probe": "首次捕获前做一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于 G/B（约 1 ms，按进程缓存）",
+        "readback": {
+            "probe": "首次捕获前做一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于 G/B（按进程缓存）",
             "codes": "ok / blank / channel_collapse / noise / not_red / buffer_size / probe_error"
                      "（probe_error 不缓存：那是'还不知道'，不是'读回坏了'）",
             "fallback": "探针不可信或离屏绘制抛异常 → viewport / current / camera 统一下沉 render.opengl；"
                         "回执 fallback_from = readback_probe:<code> — <why> 或 <mode>_error: …",
             "evidence": "回执 meta.readback_probe 带 ok/code/why/stats/ms/cached，禁止静默花屏",
             "framing": "current / camera 兜底时从 vm/pm 反解临时相机（framing_inverse=ok），机位与视野不变",
-            "selftest": "selftest() 里 readback_probe / readback_ok 可当无 GUI 回归脚本用",
+            "selftest": "selftest() 里带 readback_probe / readback_ok（真机自检需要 GPU；CI 侧用单测驱动）",
+            "verdict": "回执 verdict=pass|degraded|fail：degraded = 这一帧不是原路径出的（原因见 meta.fallback_from）",
         },
     })
 
