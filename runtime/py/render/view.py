@@ -1486,9 +1486,10 @@ def help():
             "codes": "ok / blank / channel_collapse / noise / not_red / buffer_size / probe_error"
                      "（probe_error 不缓存：那是'还不知道'，不是'读回坏了'）",
             "fallback": "探针不可信或离屏绘制抛异常 → viewport / current / camera 统一下沉 render.opengl；"
-                        "回执 fallback_from = readback_probe:<code> — <why> 或 <mode>_error: …",
-            "evidence": "回执 meta.readback_probe 带 ok/code/why/stats/ms/cached，禁止静默花屏",
-            "framing": "current / camera 兜底时从 vm/pm 反解临时相机（framing_inverse=ok），机位与视野不变",
+                        "回执 meta.fallback_from = readback_probe:<code> — <why> 或 <mode>_error: …",
+            "evidence": "回执 meta.readback_probe 带 ok/code/why/stats/ms/cached，不让花屏静默通过",
+            "framing": "current / camera 兜底时从 vm/pm 反解临时相机（meta.framing_inverse=ok）；"
+                       "反解不出可信机位则 fail-closed：ok:false + error=framing_unavailable: <原因> + hint",
             "selftest": "selftest() 里带 readback_probe / readback_ok（真机自检需要 GPU；CI 侧用单测驱动）",
             "verdict": "回执 verdict=pass|degraded|fail：degraded = 这一帧不是原路径出的（原因见 meta.fallback_from）",
         },
