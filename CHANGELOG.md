@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### 2026-12-01 渲染前置参数失败不再静默（#19）
+
+- **fail-closed**：render 前导任一字段落地失败 → 打印 `DSH_RENDER_ERROR {ok:false,code,field,failures}`
+  并硬退出；队列执行器把该标记当权威结论（作业 `failed`），不再出现「Blender exit=0 + 参数静默丢失 +
+  作业 completed」。错误码分层：`render_config_invalid`（入参非法，起进程前）/
+  `render_config_apply_failed`（落地失败，含 Python 模块加载失败）。
+- **前置脚本**：render argv 增加 `--python-exit-code 1`，`-P pre.py` 与 `--python-expr` 的 Python
+  异常都会让作业失败（以前被吞）。`pre_script` 的调用方会看到行为变化。
+- **参数校验**：resolution / samples / engine / device / compute_device_type / format / output / camera
+  非法值在起进程之前拒绝（结构化错误码 + 失败字段），不再悄悄改成默认值。
+- **语义补齐**：`samples` 在无采样引擎上显式请求即失败（不再只 warning）；`camera=true` 但场景无相机、
+  相机名不存在都算失败；`compute_device_type=NONE` 四层同口径（TS 白名单 / 校验 / Python / presenter）。
+  设备绑不上 GPU 仍是 degraded（warning + `fell_back_to_cpu`），不是失败。
+- **测试**：真执行生成的前导（子进程 + 伪 bpy）断言退出码 1 + `DSH_RENDER_ERROR` 内容；同一段 stdout
+  回放给队列执行器断言作业终态 `failed`；结构化 `failures` 保留在 `evidence.failures`，rootCause 只是摘要。
+- **验证**：`npm run test:unit` / `pytest tests/unit/python` / typecheck / lint / contract 全绿；
+  真机 Blender E2E 未覆盖（本机无 GUI/GPU）。
+
 ### 2026-12-01 渲染参数注入改为结构化 JSON（#19，行为不变）
 
 - **渲染前导**：`renderPrelude` 不再逐行拼 Python 赋值，engine / resolution / samples / device /

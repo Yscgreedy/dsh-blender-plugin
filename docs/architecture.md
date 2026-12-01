@@ -140,16 +140,21 @@ The channel vocabulary has one source, `runtime/py/render/channels_impl/channels
 postlude and the Python metrics both read that file, and the host allowlist in
 `src/tools/run/execute.ts` is kept in parity by `tests/unit/js/contract/channel-vocabulary.test.ts`.
 
-Every render parameter (engine / resolution / samples / device / format / output / camera) travels as
-**one structured JSON payload**, built by `runtime/execution/render-config.ts` and applied by
-`runtime/py/render/config_impl/apply.py` (`apply_render_config`). Field order and normalization mirror
-the legacy line-by-line prelude (including the `output` trailing-separator rule and the
-`camera` undefined/true/name states); `DSH_RENDER {json}` is still the single receipt, so
-`parseRenderDeviceMarker` and the presenter are untouched. `device=auto` still tries
-OPTIX→CUDA→HIP→ONEAPI→METAL, enables only the chosen backend's devices, and reports
-`applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`; an unavailable GPU is a
-warning, not a failure. The headless device prelude in `runtime/execution/render-device.ts` keeps its
-existing shape.
+Every render parameter (engine / resolution / samples / device / compute_device_type / format / output /
+camera) travels as **one structured JSON payload**, built by `runtime/execution/render-config.ts` and
+applied by `runtime/py/render/config_impl/apply.py` (`apply_render_config`). Invalid parameters are
+rejected **before spawning** with `render_config_invalid` + the offending `field`; the Python side applies
+each field independently and returns a structured receipt instead of swallowing errors. On any apply
+failure it prints `DSH_RENDER_ERROR {ok:false,code,field,failures}` and hard-exits, and the queue
+executor treats that marker as authoritative — a Python traceback that still exits 0 can no longer become
+`completed`. The render argv also carries `--python-exit-code 1`, so a raising `pre_script` fails the job
+too. `DSH_RENDER {json}` remains the success receipt (legacy fields unchanged; `ok/field/failures` and
+`resolution/format/output/camera` are additive). `device=auto` still tries OPTIX→CUDA→HIP→ONEAPI→METAL,
+enables only the chosen backend's devices, and reports
+`applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`; an unavailable GPU stays a
+warning (`degraded`), not a failure, and `compute_device_type=NONE` is legal across the TS allowlist,
+validation, Python apply and the presenter help text. The headless device prelude in
+`runtime/execution/render-device.ts` keeps its existing shape.
 A `//` output is resolved against the .blend directory before any directory is created; without a `file`
 the tool rejects it in argument validation instead of letting `mkdir '//'` fail as EPERM.
 

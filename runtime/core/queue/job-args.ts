@@ -259,7 +259,10 @@ function renderEntryArgs(
   tempDir: string,
   renderParams: Record<string, unknown>,
 ): string[] {
-  const args = ['-b', '--factory-startup']
+  // issue #19：--python-exit-code 1 让前置脚本（-P pre.py 与 --python-expr 前导）里的
+  // Python 异常变成非零退出。旧现场是 Blender 打了 traceback 仍 exit=0，作业 completed，
+  // 分辨率/采样/输出静默丢失。这是本次唯一的行为变化：失败不再静默。
+  const args = ['-b', '--factory-startup', '--python-exit-code', '1']
   const preScript = asString(params.pre_script)
   if (preScript.trim()) {
     const prePath = path.join(tempDir, 'pre.py')

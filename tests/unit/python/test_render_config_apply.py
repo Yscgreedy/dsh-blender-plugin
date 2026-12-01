@@ -7,7 +7,6 @@ EEVEE 跨版本别名、GPU 可用/不可用两条设备路径、camera 三态�
 
 失败显性化（DSH_RENDER_ERROR / 非零退出 / fail-closed）在 19b 才加，这里不测。
 """
-import json
 import sys
 from pathlib import Path
 
@@ -51,17 +50,16 @@ def _config(**over):
     return base
 
 
-def _receipt(capsys):
-    for line in reversed(capsys.readouterr().out.splitlines()):
-        if line.startswith("DSH_RENDER "):
-            return json.loads(line[len("DSH_RENDER "):])
-    raise AssertionError("没有 DSH_RENDER 回执")
+def _receipt(receipt):
+    """19b 起 apply_render_config 直接返回回执（打印在队列前导里）。"""
+    assert "applied" in receipt
+    return receipt["applied"]
 
 
-def test_engine_alias_switches_name_without_new_failure(capsys):
+def test_engine_alias_switches_name_without_new_failure():
     render = fake_bpy.FakeRender(accepted_engines=("CYCLES", "BLENDER_EEVEE_NEXT"))
     scene = fake_bpy.FakeScene(render=render)
-    CFG.apply_render_config(
+    receipt = CFG.apply_render_config(
         _config(engine="BLENDER_EEVEE", engine_requested=True, samples=32),
         scene,
         fake_bpy.FakeData(),
@@ -70,16 +68,16 @@ def test_engine_alias_switches_name_without_new_failure(capsys):
         fake_bpy.prefs_for(gpu=False),
     )
     assert render.engine == "BLENDER_EEVEE_NEXT"
-    receipt = _receipt(capsys)
-    assert receipt["engine_alias"] == "BLENDER_EEVEE_NEXT"
-    assert receipt["engine_requested_value"] == "BLENDER_EEVEE"
-    assert any(w.startswith("engine_alias") for w in receipt["warnings"])
+    applied = _receipt(receipt)
+    assert applied["engine_alias"] == "BLENDER_EEVEE_NEXT"
+    assert applied["engine_requested_value"] == "BLENDER_EEVEE"
+    assert any(w.startswith("engine_alias") for w in applied["warnings"])
     assert scene.eevee.taa_render_samples == 32
 
 
-def test_gpu_paths_bind_optix_or_fall_back_with_warning(capsys):
+def test_gpu_paths_bind_optix_or_fall_back_with_warning():
     prefs = fake_bpy.prefs_for(gpu=True)
-    CFG.apply_render_config(
+    receipt = CFG.apply_render_config(
         _config(engine="CYCLES", engine_requested=True, device="gpu", compute_device_type="OPTIX"),
         fake_bpy.FakeScene(),
         fake_bpy.FakeData(),
@@ -87,13 +85,13 @@ def test_gpu_paths_bind_optix_or_fall_back_with_warning(capsys):
         (4, 2, 0),
         prefs,
     )
-    receipt = _receipt(capsys)
-    assert receipt["compute_device_type"] == "OPTIX"
-    assert receipt["devices_used"] == ["RTX 4060"]
-    assert receipt["scene_device"] == "GPU"
-    assert receipt["fell_back_to_cpu"] is False
+    applied = _receipt(receipt)
+    assert applied["compute_device_type"] == "OPTIX"
+    assert applied["devices_used"] == ["RTX 4060"]
+    assert applied["scene_device"] == "GPU"
+    assert applied["fell_back_to_cpu"] is False
 
-    CFG.apply_render_config(
+    receipt = CFG.apply_render_config(
         _config(engine="CYCLES", engine_requested=True, device="gpu"),
         fake_bpy.FakeScene(),
         fake_bpy.FakeData(),
@@ -101,15 +99,15 @@ def test_gpu_paths_bind_optix_or_fall_back_with_warning(capsys):
         (4, 2, 0),
         fake_bpy.prefs_for(gpu=False),
     )
-    receipt = _receipt(capsys)
-    assert receipt["fell_back_to_cpu"] is True
-    assert receipt["scene_device"] == "CPU"
-    assert any(w.startswith("gpu_unavailable") for w in receipt["warnings"])
+    applied = _receipt(receipt)
+    assert applied["fell_back_to_cpu"] is True
+    assert applied["scene_device"] == "CPU"
+    assert any(w.startswith("gpu_unavailable") for w in applied["warnings"])
 
 
-def test_camera_true_keeps_scene_camera(capsys):
+def test_camera_true_keeps_scene_camera():
     scene = fake_bpy.FakeScene(camera=fake_bpy.FakeCamera("Keep"))
-    CFG.apply_render_config(
+    receipt = CFG.apply_render_config(
         _config(camera=True),
         scene,
         fake_bpy.FakeData(["Keep"]),
@@ -118,4 +116,4 @@ def test_camera_true_keeps_scene_camera(capsys):
         fake_bpy.prefs_for(gpu=False),
     )
     assert scene.camera.name == "Keep"
-    _receipt(capsys)
+    _receipt(receipt)
