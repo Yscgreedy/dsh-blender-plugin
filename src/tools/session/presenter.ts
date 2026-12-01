@@ -2,6 +2,7 @@
 import { asRecord, isRecord, text } from '../../contracts/dynamic.js'
 import type { SessionRow } from '../shared/session.js'
 import { formatLocalEvidence } from './evidence-presenter.js'
+import { formatLockResult } from './lock-receipt.js'
 
 const LF = String.fromCharCode(10)
 const CLIP = 6000
@@ -230,6 +231,7 @@ export function formatSessionList(
         String(agents) +
         (s.paused ? ' · PAUSED(human)' : '') +
         (s.humanModified ? ' · human_modified' : '') +
+        (s.humanLocked ? ' · human_locked' : '') +
         (s.owner_expired === true ? ' · owner_expired → re-attach' : '') +
         // 反馈 2: show the reclaim contract instead of an opaque 15-20 min wait.
         (asRecord(s.owner).stale === true
@@ -311,6 +313,8 @@ export function formatSessionResult(action: string, body: Record<string, unknown
   )
     return formatConsentState(action, body)
   if (action === 'grant') return head + LF + clip(body.grant ?? body.grants ?? body)
+  if (action === 'lock' || action === 'locks' || action === 'unlock')
+    return formatLockResult(action, body, head)
   if (action === 'revoke') return head + (body.revoked === false ? ' · 未找到该 grant' : '')
   const rest: Record<string, unknown> = {}
   for (const k of Object.keys(body)) if (k !== 'ok') rest[k] = body[k]
@@ -575,6 +579,7 @@ export function sessionHelp(): string {
     '  grant / revoke / grants（写权限 scope：exclusive | collection:名 | prefix:名 | object:名）',
     '  pause / resume（只有人类能暂停；agent 调用返回 human_action_required）',
     '  mark_read（清掉 human_modified 冲突）| presence | heartbeat',
+    '  lock / unlock / locks（对象/集合协作锁：人精修 A 时锁住 A，AI 对 A 的写返回 human_locked；mark_read 不拆锁）',
     '  start / stop（只作用 virtual-gui；manual 下 start 落待批准请求并在会话「Blender 会话」面板弹卡片，人点批准即让这次 start 成功；wait_ms 调等待窗口）',
     '  consent_request / consent_status（查看本 agent 的待批准请求 + 当前 mode/auto/policy_source）',
     '  批准/拒绝是人类动作：会话面板点按钮，或终端执行回执里的命令（agent 调 consent_approve/deny 会被拒 consent_human_only）',

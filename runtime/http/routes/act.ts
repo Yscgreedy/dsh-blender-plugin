@@ -15,29 +15,77 @@ type ActRouteDeps = WriteRouteDeps<{
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { currentCaller } from '../caller.js'
 import { gateResponse } from '../session-gate.js'
-import { scopeCoversObject } from '../../core/sessions/scopes.js'
+import { parseScopeTokens, scopeCoversObject } from '../../core/sessions/scopes.js'
+import type { ScopeSpec } from '../../core/sessions/scopes.js'
+import { formatScopeViolation } from '../../core/sessions/scope-receipt.js'
 import type { AvailabilityFailure } from '../../core/availability.js'
-import type { CallerIdentity } from '../../core/sessions/types.js'
+import { callerMatchesHolder } from '../../core/sessions/types.js'
+import type { CallerIdentity, SessionRecord } from '../../core/sessions/types.js'
 // HTTP 路由 /act：Python 执行
+/**
+ * The scopes this call declares. The owner path used to pass null to the engine, so
+ * an owner declaring aspect:lights was treated as exclusive and the audit never ran.
+ * "No declared scope" stays null (exclusive); "declared but not passed" is gone.
+ */
+export function declaredWriteScopes(payload: Record<string, unknown>): ScopeSpec[] {
+  return parseScopeTokens(payload.write_scope ?? payload.write_scopes ?? payload.scope).scopes
+}
+
+/** The registry surface the post-write object re-check needs (exported for tests). */
+export interface PyScopeDeps {
+  sessionRegistry?: { getSession(sessionId: string): SessionRecord | null } | null
+}
+
 /** Changed objects that fall outside the grant that authorized this Python call. */
-function pyScopeViolations(
-  E: ActRouteDeps,
+export function pyScopeViolations(
+  E: PyScopeDeps,
   grant: { sessionId: string; grantId: string } | null,
   out: Record<string, unknown>,
 ): string[] {
   if (!grant) return []
   const session = E.sessionRegistry ? E.sessionRegistry.getSession(grant.sessionId) : null
-  const record = session ? session.grants.get(grant.grantId) : null
+  if (!session) return []
+  const record = session.grants.get(grant.grantId)
   if (!record) return []
   const names = Array.isArray(out.changedObjects) ? out.changedObjects.map(String) : []
+  // issue #34: aspect scopes own their object types (LIGHT / CAMERA); without the
+  // type an aspect grant could never cover the light objects it is meant to build.
+  const rawTypes =
+    out.changedObjectTypes && typeof out.changedObjectTypes === 'object'
+      ? (out.changedObjectTypes as Record<string, unknown>)
+      : {}
   const rawCols =
     out.changedObjectCollections && typeof out.changedObjectCollections === 'object'
       ? (out.changedObjectCollections as Record<string, unknown>)
       : {}
+  // cross-holder: an aspect claims objects by TYPE, but another holder may claim the same name
+  // through prefix/collection/object. Grant-time overlap cannot see object names, so
+  // the collision is enforced here, where both the real names and every grant exist.
+  const otherGrants = [...session.grants.values()].filter(
+    (g) => g.id !== grant.grantId && !callerMatchesHolder(g.holder, record.holder),
+  )
+  const claimedByOther = (name: string, cols: string[], type?: string): boolean =>
+    otherGrants.some((g) =>
+      g.scopes.some(
+        (scope) => scope.kind !== 'aspect' && scopeCoversObject(scope, name, cols, type),
+      ),
+    )
   const violations: string[] = []
   for (const name of names) {
     const cols = Array.isArray(rawCols[name]) ? (rawCols[name] as unknown[]).map(String) : []
-    if (!record.scopes.some((scope) => scopeCoversObject(scope, name, cols))) violations.push(name)
+    const type =
+      rawTypes[name] === undefined || rawTypes[name] === null ? undefined : String(rawTypes[name])
+    const byAspect = record.scopes.some(
+      (scope) => scope.kind === 'aspect' && scopeCoversObject(scope, name, cols, type),
+    )
+    const byObjectScope = record.scopes.some(
+      (scope) => scope.kind !== 'aspect' && scopeCoversObject(scope, name, cols, type),
+    )
+    if (!byAspect && !byObjectScope) {
+      violations.push(name)
+    } else if (byAspect && !byObjectScope && claimedByOther(name, cols, type)) {
+      violations.push(name)
+    }
   }
   return violations
 }
@@ -47,8 +95,12 @@ function actResponseBody(
   scopeViolations: string[],
   fallbackMs: number,
 ): Record<string, unknown> {
+  const datablockViolations = Array.isArray(o.datablockViolations)
+    ? o.datablockViolations.map(String)
+    : []
+  const datablockChanges = Array.isArray(o.datablockChanges) ? o.datablockChanges.map(String) : []
   return {
-    ok: o.ok !== false && scopeViolations.length === 0,
+    ok: o.ok !== false && scopeViolations.length === 0 && datablockViolations.length === 0,
     ms: o.ms != null ? o.ms : fallbackMs,
     mainThreadMs: o.mainThreadMs != null ? o.mainThreadMs : null,
     executed: !!o.executed,
@@ -85,27 +137,27 @@ function actResponseBody(
     file_ops: o.fileOps === true,
     // 反馈 1: outside the grant = visible refusal, not a silent write.
     scope_violations: scopeViolations,
+    // issue #34: the datablock part is named by exact path (lights:Sun / materials:M_A).
+    datablock_changes: datablockChanges,
+    datablock_changes_truncated: o.datablockChangesTruncated === true,
+    datablock_violations: datablockViolations,
+    material_audit: 'partial',
+    changed_object_types:
+      o.changedObjectTypes && typeof o.changedObjectTypes === 'object' ? o.changedObjectTypes : {},
     rolled_back: Array.isArray(o.rolledBack) ? o.rolledBack : [],
     unrolled: Array.isArray(o.unrolled) ? o.unrolled : [],
     purged_meshes: Array.isArray(o.purgedMeshes) ? o.purgedMeshes : [],
     purged_materials: Array.isArray(o.purgedMaterials) ? o.purgedMaterials : [],
     rollback_complete: o.rollbackComplete !== false,
-    ...(scopeViolations.length
+    ...(scopeViolations.length || datablockViolations.length
       ? {
-          error:
-            'scope_violation: ' +
-            String(scopeViolations.length) +
-            ' 个改动对象不在本次 grant 声明的写作用域内：' +
-            scopeViolations.slice(0, 8).join(', ') +
-            (Array.isArray(o.rolledBack) && o.rolledBack.length
-              ? '；已回滚新建对象: ' + o.rolledBack.slice(0, 8).join(', ')
-              : '') +
-            (Array.isArray(o.purgedMeshes) && o.purgedMeshes.length
-              ? '；已清 datablock: ' + o.purgedMeshes.slice(0, 8).join(', ')
-              : '') +
-            (Array.isArray(o.unrolled) && o.unrolled.length
-              ? '；未回滚（已存在对象被改）: ' + o.unrolled.slice(0, 8).join(', ')
-              : ''),
+          error: formatScopeViolation({
+            objects: scopeViolations,
+            datablocks: datablockViolations,
+            rolledBack: o.rolledBack,
+            purgedMeshes: o.purgedMeshes,
+            unrolled: o.unrolled,
+          }),
           errorKind: 'scope_violation',
         }
       : {}),
@@ -161,6 +213,7 @@ export function createActRoutes(E: ActRouteDeps) {
         json(res, 409, gate)
         return
       }
+      const declaredScopes = declaredWriteScopes(payload)
       const registry = caller ? E.sessionRegistry : null
       let pyHeld = false
       // 反馈 1: a grant-holder runs Python under its declared scope; the objects
@@ -182,7 +235,9 @@ export function createActRoutes(E: ActRouteDeps) {
             payload.code || '',
             Number(payload.timeoutMs) || 120000,
             payload.file || null,
-            pyGrant ? pyGrant.scopes : null,
+            // A grant holder is fenced by its declared scopes; the owner is fenced by
+            // its own declaration too (only a truly empty declaration means exclusive).
+            declaredScopes.length ? declaredScopes : pyGrant ? pyGrant.scopes : null,
           ),
         )
         stats.acts++

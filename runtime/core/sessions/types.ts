@@ -88,6 +88,43 @@ export interface HumanEdit {
   name: string
   revision: number
   at: number
+  /**
+   * Known membership reported by the add-on (#27): for an object record the
+   * collections it belongs to, for a collection record its member objects. It is
+   * what makes the human_modified intersection object-level instead of
+   * "the whole scene was touched": a member conflicts, a sibling does not.
+   */
+  members?: string[]
+  /** Why the Gateway classified this record as data (add-on evidence + host decision). */
+  reason?: string
+}
+
+/**
+ * One record the Gateway **observed but does not block on** (#27 review G1):
+ * updates produced inside an agent command window, or add-on records whose
+ * evidence says "observation". They stay visible so a human edit that raced an
+ * agent command is not silently lost, and the policy can tighten later.
+ */
+export interface HumanObserved {
+  kind: 'object' | 'collection' | 'view'
+  name: string
+  at: number
+  reason: string
+}
+
+/**
+ * One object/collection the human fenced off from agent writes (#27).
+ *
+ * A lock is an explicit declaration, not a dirty set: it survives mark_read and
+ * only unlock (or the human) removes it.
+ */
+export interface HumanLock {
+  kind: 'object' | 'collection'
+  name: string
+  at: number
+  note: string | null
+  /** 'human' locks cannot be released by an agent (human_action_required). */
+  origin: 'human' | 'agent'
 }
 
 export interface GrantRecord {
@@ -151,6 +188,59 @@ export interface SessionDegradation {
   limit: number
 }
 
+/**
+ * The human-side signals of one session, redacted to names/revisions.
+ *
+ * Two different questions, two different keys: `humanModified` is "what the human
+ * changed and an agent must re-read", `humanLocked` is "what the human fenced off"
+ * (#27). Kept out of `sessionView` so its body stays a projection list, not a
+ * nested formatter.
+ */
+function humanSignalView(s: SessionRecord): {
+  humanLocked: Record<string, unknown> | null
+  humanModified: Record<string, unknown> | null
+  humanObserved: Record<string, unknown> | null
+} {
+  const locked = s.humanLocks.size ? [...s.humanLocks.values()] : []
+  const edits = s.humanEdits.size ? [...s.humanEdits.values()] : []
+  const observed = s.humanObserved.size ? [...s.humanObserved.values()] : []
+  return {
+    humanObserved: observed.length
+      ? {
+          at: Math.max(...observed.map((row) => row.at)),
+          count: observed.length,
+          items: observed.slice(-8).map((row) => ({
+            kind: row.kind,
+            name: row.name,
+            reason: row.reason,
+          })),
+        }
+      : null,
+    humanLocked: locked.length
+      ? {
+          at: Math.max(...locked.map((lock) => lock.at)),
+          objects: locked
+            .filter((lock) => lock.kind === 'object')
+            .map((lock) => ({ name: lock.name, note: lock.note })),
+          collections: locked
+            .filter((lock) => lock.kind === 'collection')
+            .map((lock) => ({ name: lock.name, note: lock.note })),
+        }
+      : null,
+    humanModified: edits.length
+      ? {
+          at: s.humanModifiedAt,
+          objects: edits
+            .filter((edit) => edit.kind === 'object')
+            .map((edit) => ({ name: edit.name, revision: edit.revision })),
+          collections: edits
+            .filter((edit) => edit.kind === 'collection')
+            .map((edit) => ({ name: edit.name, revision: edit.revision })),
+        }
+      : null,
+  }
+}
+
 export interface SessionRecord {
   id: string
   kind: SessionKind
@@ -164,6 +254,10 @@ export interface SessionRecord {
   activePy: { caller: CallerIdentity; startedAt: number } | null
   humanEdits: Map<string, HumanEdit>
   humanModifiedAt: number | null
+  /** Object/collection collaboration fences declared by the human (#27). */
+  humanLocks: Map<string, HumanLock>
+  /** Facts observed but not blocked on (agent-window edits, observations). */
+  humanObserved: Map<string, HumanObserved>
   /** Set for virtual-gui: the provider handle and the provider that owns it. */
   display: DisplayInstance | null
   provider: DisplayProvider | null
@@ -404,17 +498,7 @@ export function sessionView(s: SessionRecord, caller?: CallerIdentity): Record<s
       : null,
     // Additive: only a virtual-gui whose post-ready recheck failed carries it.
     ...(s.degradation ? { degradation: s.degradation } : {}),
-    humanModified: s.humanEdits.size
-      ? {
-          at: s.humanModifiedAt,
-          objects: [...s.humanEdits.values()]
-            .filter((edit) => edit.kind === 'object')
-            .map((edit) => ({ name: edit.name, revision: edit.revision })),
-          collections: [...s.humanEdits.values()]
-            .filter((edit) => edit.kind === 'collection')
-            .map((edit) => ({ name: edit.name, revision: edit.revision })),
-        }
-      : null,
+    ...humanSignalView(s),
     createdAt: s.createdAt,
     lastActivityAt: s.lastActivityAt,
   }

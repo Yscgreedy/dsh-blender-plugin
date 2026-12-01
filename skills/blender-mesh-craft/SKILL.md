@@ -53,6 +53,8 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 | 参考图量尺寸 | img_digest → probe/measure/calib | numpy 读像素 | 标定误差 + 复算 |
 | 轮廓反推 | shapesolve_solve | 手工量点 | 换通路复核 |
 | 网格修复 | audit_mesh → fix_repair | bmesh 清理 | 修复前后计数 |
+| 编辑模式改拓扑 | geo_extrude / geo_inset / geo_bevel_edges / geo_loopcut / geo_knife_cut / geo_bridge_loops | bpy.ops.mesh.*（需编辑模式） | mesh_stats_before/after + audit_mesh |
+| 布尔后四边化 | fix_quads（去退化面 → 有限溶解 → tris_to_quads，同调用复检）· 单步 fix_tris_to_quads | bpy.ops.mesh.tris_to_quads / limited dissolve | 回执里的 audit_state=pass |
 | UV/材质 | uv_* / material_* | bpy.ops uv | uv_stats + 材质检查 |
 | 装配 | asm_manifest → scan → repair → gate | 手工对齐 | asm_gate verdict |
 | 视觉 QC | visualreport_report / qc_compare | 人眼看图 | 同机位 IoU + 缺陷 |
@@ -308,7 +310,7 @@ panel 级根本没法 QC —— 最后是组员自己改成"**灰材质 + 单侧
 | **装甲棱边被圆掉、像塑料玩具** | 这是分面件误用了 SubSurf → 删掉 SubSurf，改走配方 2a（小倒角 + 平坦着色） |
 | 圆形上出现夹点 | Bevel 要在 SubSurf **之前** |
 | 渲染出黑面 | 重算法线（坑五）；先查有符号体积判断是不是整体朝内 |
-| 布尔产生 n-gon | apply 布尔后进编辑模式改回四边面，再 SubSurf |
+| 布尔产生 n-gon | apply 布尔后跑 `fix_quads`（去退化面 → 有限溶解 → tris_to_quads，回执自带 audit 复检；只要单步就 `fix_tris_to_quads`），再 SubSurf |
 | 对称破掉 | 用 Mirror 修改器，不要复制再翻转 |
 | **网格里有看不见的内部面 / 埋在实体里的面** | ★ **不是 `Delete Loose`**（它只删"不属于任何面的点/边"，一个面都不删）→ 见下方专条 |
 | 细分后发皱 / 塌陷 | 缺支撑边：加环切固定结构，别继续加细分层级 |

@@ -341,6 +341,8 @@ export class VirtualGuiLifecycle {
       activePy: null,
       humanEdits: new Map(),
       humanModifiedAt: null,
+      humanLocks: new Map(),
+      humanObserved: new Map(),
       display,
       provider,
       createdAt: now,

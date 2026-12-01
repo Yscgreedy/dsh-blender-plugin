@@ -25,7 +25,7 @@ There are three logical processes and one inbound endpoint:
 - the host owns the model-facing tools and the headless/fallback policy.
 
 The public model surface is 6 tools (blender_session, blender_op, blender_py, blender_see,
-blender_run, blender_inspect), 39 planning families, 275 operations, 25 addon commands
+blender_run, blender_inspect), 39 planning families, 283 operations, 25 addon commands
 (25 registered commands; the transport-only ping makes 26 wire commands), 29 HTTP routes, and
 protocol 12. These counts are facts, not goals; changing one requires updating the catalog, lock,
 tests, and migration notes in the same change.
@@ -136,9 +136,25 @@ appends one `--python-expr` postlude after `-a`; `runtime/py/render/channels_imp
 cv2) reports `foreground_px / coverage / n_components / bbox` per channel, and the job folds a single
 `CHANNELS {json}` marker into the three-state verdict. A missing ink object is `skipped` and downgrades the
 job to `degraded`, never `fail`; the command line is byte-identical when `channels` is absent.
-`runtime/execution/render-device.ts` prepends the Cycles device/sample setup and prints one
-`DSH_RENDER {json}` marker: `device=auto` tries OPTIX→CUDA→HIP→ONEAPI→METAL, enables only the chosen
-backend's devices, and reports `applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`.
+The channel vocabulary has one source, `runtime/py/render/channels_impl/channels.json`: the runtime
+postlude and the Python metrics both read that file, and the host allowlist in
+`src/tools/run/execute.ts` is kept in parity by `tests/unit/js/contract/channel-vocabulary.test.ts`.
+
+Every render parameter (engine / resolution / samples / device / compute_device_type / format / output /
+camera) travels as **one structured JSON payload**, built by `runtime/execution/render-config.ts` and
+applied by `runtime/py/render/config_impl/apply.py` (`apply_render_config`). Invalid parameters are
+rejected **before spawning** with `render_config_invalid` + the offending `field`; the Python side applies
+each field independently and returns a structured receipt instead of swallowing errors. On any apply
+failure it prints `DSH_RENDER_ERROR {ok:false,code,field,failures}` and hard-exits, and the queue
+executor treats that marker as authoritative — a Python traceback that still exits 0 can no longer become
+`completed`. The render argv also carries `--python-exit-code 1`, so a raising `pre_script` fails the job
+too. `DSH_RENDER {json}` remains the success receipt (legacy fields unchanged; `ok/field/failures` and
+`resolution/format/output/camera` are additive). `device=auto` still tries OPTIX→CUDA→HIP→ONEAPI→METAL,
+enables only the chosen backend's devices, and reports
+`applied{compute_device_type,devices_used,samples,fell_back_to_cpu,warnings}`; an unavailable GPU stays a
+warning (`degraded`), not a failure, and `compute_device_type=NONE` is legal across the TS allowlist,
+validation, Python apply and the presenter help text. The headless device prelude in
+`runtime/execution/render-device.ts` keeps its existing shape.
 A `//` output is resolved against the .blend directory before any directory is created; without a `file`
 the tool rejects it in argument validation instead of letting `mkdir '//'` fail as EPERM.
 
@@ -266,8 +282,39 @@ never tolerated at a compare site, the addition itself is what gets reviewed.
 ### GUI sessions and presence
 
 The Gateway keeps an in-memory session per attached GUI Blender instance: owner, caller agents,
-scope grants, human pause, human edits, and presence. A session is best-effort state, not scene
-data: it disappears on release or Gateway restart and is rebuilt from addon handshakes.
+scope grants, human pause, human edits, collaboration locks, and presence. A session is best-effort
+state, not scene data: it disappears on release or Gateway restart and is rebuilt from addon
+handshakes.
+
+The human-edit signal has four properties, and the write gate depends on all four
+(`runtime/core/sessions/human-edits.ts`, `write-gate.ts`):
+
+- **Data flags always win.** A depsgraph update that carries `is_updated_geometry`,
+  `is_updated_transform` or `is_updated_shading` is a data edit, even when a visibility toggle
+  happened in the same batch. An observation needs a silent flag set **and** a changed fingerprint:
+  the id-block's own view state (`hide_viewport` / `hide_render` / `hide_get` / `display_type` for
+  objects, `hide_viewport` / `hide_render` for collections) or the scene-level set
+  (`scene.camera`, view-layer name, excluded layer collections). Anything unexplained stays a data
+  edit. Viewport orbit/zoom is not observable at all: the add-on registers no navigation/draw
+  handler and navigation is not an ID data change, so it cannot produce a record either way.
+- **The add-on reports facts, the Gateway decides.** Every record carries `evidence` (data flags,
+  changed fingerprints, truncation) and observations ride their own `views` array; the pure
+  `decideHumanEvent` re-derives the bucket and promotes a mislabelled observation back to a data
+  edit. The first batch after a (re)connect only seeds the baseline, and a snapshot beyond
+  `HUMAN_VIEW_TRACK_MAX` is recorded with `degraded=coverage_truncated` instead of being trusted as
+  an observation. Updates produced inside an agent command window are kept in the non-blocking
+  `humanObserved` bucket (visible, never self-blocking).
+- **Granularity is the object identity, not the scene.** Each record carries the membership the
+  add-on reported (an object's collections, a collection's objects), so a write conflicts only when
+  its target intersects the touched identity: a member object conflicts in both directions, a
+  sibling in the same collection does not. One `overlaps` rule serves both human_modified and the
+  locks.
+- **Locks are declarations, not hints.** An `object:`/`collection:` lock refuses any overlapping
+  write with `human_locked` and survives `mark_read`; only `unlock` removes it, and an agent cannot
+  release a lock the human declared (`human_action_required`, same origin rule as pause). The
+  precedence in the gate is `human_paused` → `human_locked` → `human_modified` → the rest.
+  `exclusive` is the whole scene, so it conflicts with any lock or edit by definition; `aspect:` and
+  `frames:` carry no object identity and are never fenced by a lock.
 
 Presence rows hold each caller's display name, colour, view pose, selected `session_uid`s, activity,
 and held scopes. On every view/selection update the Gateway pushes the current snapshot to the add-on
@@ -360,7 +407,7 @@ gate.
 
 These are the rules that protect the architecture:
 
-- 6 tools / 7 capabilities / 39 families / 275 ops / 25 addon commands / 29 routes / protocol 12 stay stable unless a
+- 6 tools / 7 capabilities / 39 families / 283 ops / 25 addon commands / 29 routes / protocol 12 stay stable unless a
   declared migration changes them. The 25 addon commands are the registered dispatch surface; the
   transport-only ping is the 26th wire command.
 - src/index.ts stays entry-only; production files stay under the line budgets enforced by

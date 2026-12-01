@@ -156,6 +156,7 @@ const TARGET_FILES = [
   'src/tools/session/evidence-presenter.ts',
   'src/tools/session/txn.ts',
   'src/tools/session/txn-response.ts',
+  'src/tools/session/lock-receipt.ts',
   'src/tools/session/reload.ts',
   'src/tools/op/index.ts',
   'src/tools/op/execute.ts',

@@ -715,15 +715,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "runtime/py/geometry/geo_impl/units.py",
-      "name": "_convert_op_args",
-      "lines": 114,
-      "classification": "validation",
-      "reason": "Unit gate at the dispatch boundary: per-op length-param conversion (mm -> BU), *_mm pass-through and sub_mm_feature warnings, one entry per geo op family.",
-      "owner": "qa",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "runtime/py/geometry/shapegen.py",
       "name": "shape_draft_check",
       "lines": 94,

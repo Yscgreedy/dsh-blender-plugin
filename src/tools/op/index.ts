@@ -12,7 +12,7 @@ function buildOpTool(ctx: HostContext, port: number) {
   return vTool({
     name: 'blender_op',
     description:
-      '【算子】执行 catalog 的 plan 算子（39 family / 275 op；op=catalog 看目录），以及参数搜索 loop、对象精简 opt、配方库 preset。' +
+      '【算子】执行 catalog 的 plan 算子（39 family / 283 op；op=catalog 看目录），以及参数搜索 loop、对象精简 opt、配方库 preset。' +
       '执行型 op 需要 ready 的 GUI 会话；catalog / 只读 op / args.dry_run=true 不需要会话，也不会启动 Blender。' +
       '无会话 + file：转本地作业；headless=true 强制无头（有 GUI 也不抢）。' +
       '写类操作需人类未暂停；写 scope 须有 grant。',
@@ -36,7 +36,7 @@ function buildOpTool(ctx: HostContext, port: number) {
       write_scope: {
         type: 'json',
         description:
-          '写作用域：exclusive（默认）| collection:名 | prefix:前缀 | object:uid | aspect:名 | frames:START-END；须与父 grant 一致，否则 scope_required',
+          '写作用域：exclusive | collection:名 | prefix:前缀 | object:uid | aspect:七面白名单 | frames:START-END；拼错回 invalid_params；须与父 grant 一致',
       },
       attach_images: {
         type: 'boolean',
