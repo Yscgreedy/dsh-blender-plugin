@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 import sys
 import types
@@ -252,6 +253,105 @@ def test_topo_loads_from_disk_without_inline_source(tmp_path):
         assert callable(topo["extrude"])
         assert callable(topo["_bop"])
         assert "shared" in topo
+    finally:
+        from bmesh_stub import uninstall as uninstall_bmesh_stub
+
+        uninstall_bmesh_stub()
+        if saved is None:
+            sys.modules.pop("dsh_rt_kernel", None)
+        else:
+            sys.modules["dsh_rt_kernel"] = saved
+
+def _exec_geo_without_file(ns_extra, monkeypatch, kernel):
+    """按 GUI /act 的形态加载 geo.py：ns 里没有 __file__，find_runtime_file 也拿不到答案，
+    只剩调用方显式给的那条线索（kernel_boot_path 或 _dsh_win_path）。"""
+    kit = sys.modules["dsh_rt_kernel"].dsh_kit
+    monkeypatch.setattr(kit, "find_runtime_file", lambda name: None)
+    src = GEO.read_text(encoding="utf-8")
+    ns = {"__name__": "dsh_geo_inline_no_file_under_test", "K": kernel}
+    ns.update(ns_extra)
+    exec(compile(src, "<inline geo.py · no __file__>", "exec"), ns)
+    return ns
+
+
+def test_geo_impl_path_resolves_from_kernel_boot_path_without_dunder_file(monkeypatch):
+    """内联 exec（无 __file__）时，K.kernel_boot_path 是唯一线索 —— topo 必须还能加载出来。"""
+    install_bpy_stub()
+    install_bmesh_stub()
+    saved = sys.modules.get("dsh_rt_kernel")
+    kernel = _boot_kernel()
+    kernel.kernel_boot_path = str(PY / "core" / "kernel_boot.py")
+    try:
+        ns = _exec_geo_without_file({"K": kernel}, monkeypatch, kernel)
+        path = ns["_geo_impl_path"]("topo")
+        assert os.path.isfile(path), path
+        assert path.endswith(os.path.join("geo_impl", "topo.py")), path
+        topo = ns["_topo"]()
+        for name in TOPO_OPS:
+            assert callable(topo[name]), name
+        assert "shared" in topo
+    finally:
+        from bmesh_stub import uninstall as uninstall_bmesh_stub
+
+        uninstall_bmesh_stub()
+        if saved is None:
+            sys.modules.pop("dsh_rt_kernel", None)
+        else:
+            sys.modules["dsh_rt_kernel"] = saved
+
+
+def test_geo_impl_path_fails_closed_with_no_clue_at_all(monkeypatch):
+    """三条线索全无（无 __file__ / 无 kernel_boot_path / find_runtime_file 给不出路径）⇒ 可执行建议的 RuntimeError。"""
+    install_bpy_stub()
+    install_bmesh_stub()
+    saved = sys.modules.get("dsh_rt_kernel")
+    kernel = _boot_kernel()
+    assert getattr(kernel, "kernel_boot_path", None) is None
+    try:
+        with pytest.raises(RuntimeError) as excinfo:
+            _exec_geo_without_file({"K": kernel}, monkeypatch, kernel)
+        text = str(excinfo.value)
+        assert "加载不到 geo_impl/" in text, text
+        assert "preload=\"geo\"" in text, text
+    finally:
+        from bmesh_stub import uninstall as uninstall_bmesh_stub
+
+        uninstall_bmesh_stub()
+        if saved is None:
+            sys.modules.pop("dsh_rt_kernel", None)
+        else:
+            sys.modules["dsh_rt_kernel"] = saved
+
+
+def test_geo_impl_path_uses_dsh_win_path_rewrite(monkeypatch):
+    """WSL 宿主 + Windows 侧 Blender：/home/... 形态的 __file__ 经 _dsh_win_path 改写后仍可 isfile。"""
+    install_bpy_stub()
+    install_bmesh_stub()
+    saved = sys.modules.get("dsh_rt_kernel")
+    kernel = _boot_kernel()
+    real_dir = str(PY / "geometry")
+    fake_dir = "/home/agent/plugin/runtime/py/geometry"
+    # Windows 上 abspath("/home/...") 会带盘符，所以前缀也按 abspath 归一后再比。
+    fake_root = os.path.dirname(os.path.abspath(fake_dir + "/geo.py"))
+    calls = []
+
+    def fake_win(path):
+        calls.append(path)
+        if path.startswith(fake_root):
+            rest = path[len(fake_root):].lstrip("\\/")
+            return os.path.join(real_dir, rest)
+        return None
+
+    try:
+        ns = _exec_geo_without_file(
+            {"K": kernel, "__file__": fake_dir + "/geo.py", "_dsh_win_path": fake_win},
+            monkeypatch,
+            kernel,
+        )
+        path = ns["_geo_impl_path"]("topo")
+        assert os.path.isfile(path), path
+        assert path.startswith(real_dir), path
+        assert any(p.startswith(fake_root) for p in calls), calls
     finally:
         from bmesh_stub import uninstall as uninstall_bmesh_stub
 
