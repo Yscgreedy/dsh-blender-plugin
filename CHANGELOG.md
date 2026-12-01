@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### 2026-12-01 aspect 强枚举与 blender_py datablock 级写后审计（#34）
+
+- **scope 校验**：`aspect:` 改为白名单闭集（world / render / camera / lights / materials / compositor /
+  scene_settings）；拼错、未知 kind、坏 frames 区间在写门与 `grant` 都回 `invalid_params`（回执带
+  `invalid` / `valid_kinds` / `valid_aspects`），不再被静默丢弃后退化成 `exclusive`。
+- **blender_py**：可声明 `aspect:*`；写后守卫按 `ASPECTS` 单一表做 datablock 级指纹比对（lights / cameras /
+  worlds / materials / `scene.node_tree` / `scene.render` / `scene.unit_settings` / `scene.gravity` /
+  `scene.world` / `scene.camera` / 场景帧窗口），越界精确报对象名与 datablock 路径。`frames:` 仍只用于静态 op。
+- **单一表**：`runtime/core/sessions/scopes.ts` 的 `ASPECTS` 同时驱动互斥名字空间、对象类型归属
+  （LIGHT / CAMERA）与 `auditAspectDatablocks`；Python 侧只拿投影表并采集指纹（`kit.aspect_probe`），
+  不复制 membership。
+- **文档**：多代理并行分工协议 §0/§2/§4/§8/§9 与操作教程同步；`blender_py` / `blender_op` / `grant`
+  的参数说明按新枚举更新。
+
 ### 2026-12-01 渲染前置参数失败不再静默（#19）
 
 - **fail-closed**：render 前导任一字段落地失败 → 打印 `DSH_RENDER_ERROR {ok:false,code,field,failures}`
