@@ -242,6 +242,25 @@ describe('blender_py: aspect is authorized, frames stays static-op only', () => 
   })
 })
 
+describe('py-lock: aspect py and prefix static writes coexist; py-py stays serial', () => {
+  it('lets an aspect py lock and a prefix static write run together', async () => {
+    const { registry, sessionId } = owned()
+    expect(registry.grant(main(), sessionId, 'prefix:Lamp', child('modeller')).ok).toBe(true)
+    expect(registry.grant(main(), sessionId, 'aspect:lights', child('lighter')).ok).toBe(true)
+    const held = await registry.beginPy(child('lighter'), sessionId, 0, ['aspect:lights'])
+    expect(held.ok).toBe(true)
+    // A static-op write by another holder is not blocked by the Python lock.
+    expect(registry.authorizeWrite(child('modeller'), sessionId, 'prefix:Lamp').ok).toBe(true)
+    // Python is still serial per session.
+    const blocked = await registry.beginPy(child('modeller'), sessionId, 0, ['prefix:Lamp'])
+    expect(blocked.ok).toBe(false)
+    if (!blocked.ok) expect(blocked.code).toBe('py_busy')
+    expect(registry.endPy(child('lighter'), sessionId).ok).toBe(true)
+    expect((await registry.beginPy(child('modeller'), sessionId, 0, ['prefix:Lamp'])).ok).toBe(true)
+    expect(registry.endPy(child('modeller'), sessionId).ok).toBe(true)
+  })
+})
+
 describe('scopeCoversObject: aspect owns its datablocks and its object types', () => {
   it('covers light/camera objects only for the matching aspect', () => {
     expect(scopeCoversObject(aspect('lights'), 'LGT-Key', [], 'LIGHT')).toBe(true)

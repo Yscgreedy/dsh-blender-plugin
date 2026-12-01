@@ -1,30 +1,9 @@
 import type { CallerIdentity, GrantRecord, SessionRecord, SessionResult } from './types.js'
 import { callerKey, callerMatchesHolder, fail } from './types.js'
-import { ASPECT_NAMES, SCOPE_KINDS, parseScopeTokens, scopesCover } from './scopes.js'
+import { parseScopeTokens, scopesCover } from './scopes.js'
+import { invalidScopeFailure } from './scope-errors.js'
 import { conflictingHumanEdits } from './human-edits.js'
 import type { ScopeSpec } from './scopes.js'
-
-/** Refuse a declaration the grammar cannot parse — never shrink it into exclusive. */
-function invalidScopeFailure(
-  sessionId: string,
-  tokens: { scopes: ScopeSpec[]; invalid: string[] },
-) {
-  return fail(
-    'invalid_params',
-    'session',
-    'unknown or malformed write scope: ' + tokens.invalid.join(', '),
-    'use exclusive | collection:NAME | prefix:PREFIX | object:NAME | ' +
-      ASPECT_NAMES.map((name) => 'aspect:' + name).join(' | ') +
-      ' | frames:START-END (exact spelling; a typo is refused, never widened to exclusive)',
-    {
-      sessionId,
-      invalid: tokens.invalid,
-      requested: tokens.scopes,
-      valid_kinds: [...SCOPE_KINDS],
-      valid_aspects: [...ASPECT_NAMES],
-    },
-  )
-}
 
 /** frames: stays static-op only; aspect: is authorized and audited after the write. */
 function framesForPyFailure(sessionId: string, writes: ScopeSpec[], offending: ScopeSpec[]) {
@@ -57,7 +36,7 @@ export function evaluateWriteGate(
   // Fail-closed: an unparseable token must not silently shrink the list and let the
   // gate default to exclusive (旧行为：aspect:light → 空列表 → exclusive，拼错反而扩权）。
   const parsed = parseScopeTokens(scopes)
-  if (parsed.invalid.length) return invalidScopeFailure(session.id, parsed)
+  if (parsed.invalid.length) return invalidScopeFailure(parsed, 'write', session.id)
   const writes = parsed.scopes
   // frames: 仍是静态 op 的声明式写作用域，Python 没有帧区间可审计，继续 fail-closed。
   // aspect: 已放行：/act 的写后守卫按 ASPECTS 的 datablock 表 + 对象类型判定越界。

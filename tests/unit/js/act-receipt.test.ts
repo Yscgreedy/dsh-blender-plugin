@@ -135,7 +135,8 @@ describe('blender_py receipt truth (feedback 4)', () => {
     expect(r.datablockViolations).toEqual(['materials:M_Metal', 'scene.render'])
     expect(r.datablockChanges).toEqual(['lights:Key', 'materials:M_Metal', 'scene.render'])
     expect(String(r.error)).toContain('materials:M_Metal')
-    expect(String(r.error)).toContain('aspect:lights')
+    expect(String(r.error)).toContain('datablock 越界')
+    expect(r.datablockChangesTruncated).toBe(false)
   })
 
   it('allows a datablock change inside the declared aspect (no false violation)', async () => {

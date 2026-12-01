@@ -941,6 +941,13 @@ def _aspect_scene(out, scene):
     except Exception:
         pass
     try:
+        out["scene.view_settings"] = _state_attr_sig(
+            getattr(scene, "view_settings", None) or scene,
+            ("view_transform", "look", "exposure", "gamma"),
+        )
+    except Exception:
+        pass
+    try:
         out["scene.gravity"] = _state_attr_sig(scene, ("gravity",))
         out["scene.frame_start"] = str(getattr(scene, "frame_start", ""))
         out["scene.frame_end"] = str(getattr(scene, "frame_end", ""))
@@ -949,6 +956,51 @@ def _aspect_scene(out, scene):
         out["scene.camera"] = str(getattr(getattr(scene, "camera", None), "name", ""))
     except Exception:
         pass
+
+
+def _scope_covers(scope, name, collections, object_type, table):
+    """一个 scope 是否覆盖某个改动对象；aspect 只认自己面的对象类型。"""
+    for item in (scope or []):
+        try:
+            kind = str(item.get("kind") or "")
+            value = str(item.get("value") or "")
+        except Exception:
+            continue
+        if kind == "exclusive":
+            return True
+        if kind == "object" and name == value:
+            return True
+        if kind == "prefix" and value and name.startswith(value):
+            return True
+        if kind == "collection" and value and value in (collections or []):
+            return True
+        if kind == "aspect" and value and object_type:
+            spec = (table or {}).get(value) or {}
+            if str(object_type) in [str(x) for x in (spec.get("objects") or [])]:
+                return True
+    return False
+
+
+def scope_split(before_sigs, after_sigs, collections=None, types=None, scope=None, table=None):
+    """把改动对象分成 mine / outside —— 纯数据，不碰 bpy，可单独测。
+
+    before/after 是 state_probe 的 sigs；types 是 {对象名: 类型}；scope 是本次写声明的
+    ScopeSpec 列表；table 是 scopes.ts 投影过来的 aspect 表（只用于对象类型归属，
+    归属本身不在这里定义）。outside 的每个名字都是越界的对象名。
+    """
+    b = before_sigs or {}
+    a = after_sigs or {}
+    cols = collections or {}
+    typ = types or {}
+    changed = sorted(n for n in set(b) | set(a) if b.get(n) != a.get(n))
+    exclusive = (not scope) or any(str(item.get("kind")) == "exclusive" for item in scope)
+    if exclusive:
+        return {"mine": changed, "outside": []}
+    mine = [
+        n for n in changed
+        if _scope_covers(scope, n, cols.get(n) or [], typ.get(n) or "", table)
+    ]
+    return {"mine": mine, "outside": [n for n in changed if n not in mine]}
 
 
 def aspect_probe(state=None):
@@ -1214,6 +1266,7 @@ _K.dsh_kit = types.SimpleNamespace(
     norm_evidence=norm_evidence,
     # 反馈 4：回执自证（changed/faces_delta）走这两个纯函数
     state_probe=state_probe, state_delta=state_delta, aspect_probe=aspect_probe,
+    scope_split=scope_split,
 )
 # ─────────────────────────── 共享内核取用入口（kernel_boot） ───────────────────────────
 # require_kit / kernel_or_none 的唯一实现在 core/kernel_boot.py；由 kit 装载的理由：运行时模块被

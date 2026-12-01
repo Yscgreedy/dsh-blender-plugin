@@ -12,10 +12,15 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 import types
+from pathlib import Path
 
 from runtime.py.core import kit
+
+ROOT = Path(__file__).resolve().parents[3]
+ASPECT_CONTRACT = ROOT / 'tests' / 'fixtures' / 'aspect-contract.json'
 
 
 class FakeNode:
@@ -83,6 +88,14 @@ class FakeWorld:
         self.node_tree = node_tree
 
 
+class FakeViewSettings:
+    def __init__(self):
+        self.view_transform = "AgX"
+        self.look = "None"
+        self.exposure = 0.0
+        self.gamma = 1.0
+
+
 class FakeUnitSettings:
     def __init__(self):
         self.system = "METRIC"
@@ -120,6 +133,7 @@ class FakeScene:
         self.use_nodes = True
         self.compositing_node_group = None
         self.unit_settings = FakeUnitSettings()
+        self.view_settings = FakeViewSettings()
         self.gravity = (0.0, 0.0, -9.81)
         self.frame_start = 1
         self.frame_end = 250
@@ -227,6 +241,16 @@ def test_compositor_topology_and_render_settings_are_fingerprinted(monkeypatch):
     assert "scene.unit_settings" in changed
 
 
+def test_view_settings_are_fingerprinted(monkeypatch):
+    scene = FakeScene()
+    install(monkeypatch, scene)
+    before = kit.aspect_probe({})
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 1.5
+    after = kit.aspect_probe({})
+    assert "scene.view_settings" in delta(before, after)
+
+
 def test_world_and_active_camera_binding_are_fingerprinted(monkeypatch):
     scene = FakeScene()
     mod = install(monkeypatch, scene)
@@ -238,6 +262,26 @@ def test_world_and_active_camera_binding_are_fingerprinted(monkeypatch):
     assert "worlds:Studio" in delta(before, after)
     assert "scene.world" in delta(before, after)
     assert "scene.camera" in delta(before, after)
+
+
+def test_probe_keys_reconcile_with_the_typescript_contract(monkeypatch):
+    """真对账：TS 表导出的 fixture（含 owned/unowned）必须与 Python 探针真实输出逐键一致。
+
+    fixture 由 ASPECTS + UNOWNED_DATABLOCKS 生成（JS 侧另有测试证明它是实时投影），
+    这里跑真正的 aspect_probe，任何一边新增/改名一个 datablock id 都会在这里红。
+    """
+    contract = json.loads(ASPECT_CONTRACT.read_text(encoding="utf-8"))
+    install(monkeypatch, FakeScene())
+    probe = kit.aspect_probe({"material_sigs": {"M_A": "sig00000"}})
+    kinds = {str(key).split(":", 1)[0] for key in probe}
+    assert kinds == set(contract["probes"])
+    owned = set(contract["datablocks"])
+    unowned = set(contract["unowned"])
+    assert owned.isdisjoint(unowned)
+    assert kinds == owned | unowned
+    for name, spec in contract["aspects"].items():
+        assert set(spec["datablocks"]) <= owned, name
+        assert set(spec["objects"]) <= set(contract["objects"]), name
 
 
 def test_probe_degrades_to_empty_without_bpy(monkeypatch):

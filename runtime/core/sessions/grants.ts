@@ -1,28 +1,14 @@
 import { claimFreeSession } from './attach.js'
 import type { CallerIdentity, SessionRecord, SessionResult } from './types.js'
 import { callerMatchesHolder, fail, grantView, isMain } from './types.js'
-import { ASPECT_NAMES, SCOPE_KINDS, anyOverlap, parseScopeTokens } from './scopes.js'
+import { anyOverlap, parseScopeTokens } from './scopes.js'
+import { invalidScopeFailure } from './scope-errors.js'
 import type { ScopeSpec } from './scopes.js'
 
 /** Parse grant scopes fail-closed: the whole request is refused if any token is bad. */
 function parseGrantScopes(scopes: unknown): ScopeSpec[] | ReturnType<typeof fail> {
   const tokens = parseScopeTokens(scopes)
-  if (tokens.invalid.length) {
-    return fail(
-      'invalid_params',
-      'session',
-      'unknown or malformed grant scope: ' + tokens.invalid.join(', '),
-      'use exclusive | collection:NAME | prefix:PREFIX | object:NAME | ' +
-        ASPECT_NAMES.map((name) => 'aspect:' + name).join(' | ') +
-        ' | frames:START-END (exact spelling; a typo is refused)',
-      {
-        invalid: tokens.invalid,
-        requested: tokens.scopes,
-        valid_kinds: [...SCOPE_KINDS],
-        valid_aspects: [...ASPECT_NAMES],
-      },
-    )
-  }
+  if (tokens.invalid.length) return invalidScopeFailure(tokens, 'grant')
   if (!tokens.scopes.length) {
     return fail(
       'invalid_params',

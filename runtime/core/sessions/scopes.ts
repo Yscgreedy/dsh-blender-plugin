@@ -37,6 +37,7 @@ export type AspectDatablock =
   | 'scene.render'
   | 'scene.node_tree'
   | 'scene.unit_settings'
+  | 'scene.view_settings'
   | 'scene.gravity'
   | 'scene.frame_start'
   | 'scene.frame_end'
@@ -101,19 +102,25 @@ export const ASPECTS: readonly AspectSpec[] = [
   },
   {
     name: 'scene_settings',
-    datablocks: [
-      'scene.unit_settings',
-      'scene.gravity',
-      'scene.frame_start',
-      'scene.frame_end',
-      'scene.frame_current',
-    ],
+    datablocks: ['scene.unit_settings', 'scene.view_settings', 'scene.gravity'],
     objectTypes: [],
-    summary: '场景设置（单位/重力/场景帧窗口；逐帧动画数据仍归 frames:）',
+    summary: '场景设置（单位、色彩管理 view_settings、重力；帧区间归 frames:）',
   },
 ]
 
 export const ASPECT_NAMES: readonly AspectName[] = ASPECTS.map((spec) => spec.name)
+
+/**
+ * Audited datablocks that no aspect owns. The scene frame window is the only one:
+ * frame ranges belong to frames:, which is static-op only, so a Python write that
+ * touches them under an aspect is a violation by design (and is named in the
+ * receipt) rather than silently allowed.
+ */
+export const UNOWNED_DATABLOCKS: readonly AspectDatablock[] = [
+  'scene.frame_start',
+  'scene.frame_end',
+  'scene.frame_current',
+]
 
 const ASPECT_BY_NAME = new Map<string, AspectSpec>(ASPECTS.map((spec) => [spec.name, spec]))
 
@@ -127,6 +134,18 @@ export function aspectAuditTable(): Record<string, { datablocks: string[]; objec
     out[spec.name] = { datablocks: [...spec.datablocks], objects: [...spec.objectTypes] }
   }
   return out
+}
+
+/**
+ * The scope vocabulary as shown in invalid_params / grant refusals. ASPECTS is the
+ * only place a face is declared, so adding one changes this string automatically.
+ */
+export function scopeVocabulary(): string {
+  return (
+    'exclusive | collection:NAME | prefix:PREFIX | object:NAME | ' +
+    ASPECT_NAMES.map((name) => 'aspect:' + name).join(' | ') +
+    ' | frames:START-END'
+  )
 }
 
 /** The aspect table row for a name, or null (unknown names are never a surface). */

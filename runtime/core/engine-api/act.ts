@@ -4,6 +4,7 @@ import { KERNEL_BOOTSTRAP } from '../../foundation/kernel/bootstrap.js'
 import { enrichError } from '../../foundation/errors.js'
 import { planOpCrossChannelHint } from '../../catalog/logic.js'
 import { auditAspectDatablocks } from '../sessions/aspect-audit.js'
+import { formatScopeViolation } from '../sessions/scope-receipt.js'
 import { aspectAuditTable } from '../sessions/scopes.js'
 import type { ScopeSpec } from '../sessions/scopes.js'
 import type { EngineApiDeps } from './index.js'
@@ -37,6 +38,7 @@ function scopeOutcome(
   attempted: string[]
   datablocks: string[]
   changedDatablocks: string[]
+  datablockTruncated: boolean
   rolledBack: string[]
   unrolled: string[]
   purgedMeshes: string[]
@@ -54,31 +56,19 @@ function scopeOutcome(
   const purgedMaterials = Array.isArray(diag.purged_materials)
     ? diag.purged_materials.map(String)
     : []
-  const head: string[] = []
-  if (attempted.length)
-    head.push(String(attempted.length) + ' 个改动对象不在 grant 声明的写作用域内')
-  if (datablocks.length) {
-    head.push(
-      'datablock 越界: ' +
-        datablocks.slice(0, 8).join(', ') +
-        (audit.declared.length ? '（声明 aspect:' + audit.declared.join(', aspect:') + '）' : ''),
-    )
-  }
-  const reason = head.length
-    ? 'scope_violation: ' +
-      head.join('；') +
-      (rolledBack.length ? '；已回滚新建对象: ' + rolledBack.slice(0, 8).join(', ') : '') +
-      (purgedMeshes.length ? '；已清 datablock: ' + purgedMeshes.slice(0, 8).join(', ') : '') +
-      (unrolled.length
-        ? '；未回滚（已存在对象被改）: ' +
-          unrolled.slice(0, 8).join(', ') +
-          ' → 用 session txn restore 或手工清理'
-        : '')
-    : null
+  const reason = formatScopeViolation({
+    objects: attempted,
+    datablocks,
+    rolledBack,
+    purgedMeshes,
+    unrolled,
+  })
   return {
     attempted,
     datablocks,
-    changedDatablocks: audit.changed,
+    // Judgement uses the full list above; only the receipt's change list is capped.
+    changedDatablocks: audit.changed.slice(0, 50),
+    datablockTruncated: audit.changed.length > 50,
     rolledBack,
     unrolled,
     purgedMeshes,
@@ -105,6 +95,17 @@ function crossCallFields(
     changedObjectsOther: Array.isArray(diag.changed_objects_other)
       ? diag.changed_objects_other
       : [],
+  }
+}
+
+/** Datablock-audit fields of the receipt (issue #34): kept out of actOutcome's budget. */
+function datablockOutcome(scope: ReturnType<typeof scopeOutcome>): Record<string, unknown> {
+  return {
+    datablockChanges: scope.changedDatablocks,
+    datablockChangesTruncated: scope.datablockTruncated,
+    datablockViolations: scope.datablocks,
+    // 材质指纹只看节点数与 Principled 输入：标记成 partial，别让回执显得全知。
+    materialAudit: 'partial',
   }
 }
 
@@ -174,8 +175,7 @@ function actOutcome(
     hasOps: diag.has_ops === true,
     fileOps: diag.file_ops === true,
     scopeViolations: scope.attempted,
-    datablockChanges: scope.changedDatablocks,
-    datablockViolations: scope.datablocks,
+    ...datablockOutcome(scope),
     changedObjectTypes:
       diag.changed_object_types && typeof diag.changed_object_types === 'object'
         ? (diag.changed_object_types as Record<string, unknown>)
