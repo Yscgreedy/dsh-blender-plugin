@@ -1357,7 +1357,7 @@ def capture(spec_json, probe=None):
                                 s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
                                 s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])]},
                  "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
-        out_r.update(extra)          # fit / framing_inverse 在兜底分支也要带出去
+        out_r.update(extra)          # fit 与 camera 机位信息在兜底分支也要带出去（framing_inverse 在 meta）
         return _j(out_r)
     n = write_png(path, s["width"], s["height"], rgba)
     # 反馈 6：覆盖率与 px/mm 变成**每次都有**的标定（不再只在近空帧时才算）。
