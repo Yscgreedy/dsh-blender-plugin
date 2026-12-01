@@ -14,13 +14,16 @@
 
 连通域不用 cv2：按"行内游程 + 并查集"数 4-连通块，复杂度只跟游程数走（4K 图也不慢）。
 """
+import json
 import os
 import re
 
 import numpy as np
 
-# 通道名与阈值口径（与 src/tools/run/execute.ts 的允许列表同一组名字）
-CHANNEL_NAMES = ("render", "alpha", "mask", "ink")
+# 通道名只有一个来源：同目录 channels.json（runtime/execution/render-channels.ts 读同一份）。
+_CHANNELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "channels.json")
+with open(_CHANNELS_FILE, encoding="utf-8") as _channels_fh:
+    CHANNEL_NAMES = tuple(json.load(_channels_fh))
 ALPHA_MIN = 0.5  # mask 通道：alpha >= 0.5 才算实体像素
 INK_LEVEL = 0.5  # ink 通道：亮度 < 0.5 算墨线像素
 _INK_PATTERN = re.compile(r"(?:^|[^0-9A-Za-z])(ink|outline|lineart|line_art)(?:[^0-9A-Za-z]|$)|描边|墨线", re.I)

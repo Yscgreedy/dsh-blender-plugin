@@ -10,12 +10,31 @@
  *   - 指标本身由 runtime/py/render/channels_impl/metrics.py 在渲染进程内用 numpy 算（无 cv2）；
  *   - 三态判据放在 JS：Python 侧只报每通道 status/metrics/reason，判定集中一处。
  */
+import fs from 'node:fs'
 import path from 'node:path'
 import { isArray, isRecord } from '../foundation/json.js'
 import { PY_ROOT } from '../paths.js'
 
-/** 允许的通道名（模型面 invalid_params 的允许列表就取这一份）。 */
-export const CHANNEL_NAMES = ['render', 'alpha', 'mask', 'ink'] as const
+/**
+ * 允许的通道名（模型面 invalid_params 的允许列表也取这一份）。
+ *
+ * 单一来源：`runtime/py/render/channels_impl/channels.json` —— Python 指标侧
+ * （`metrics.py`）读同一个文件。这里不再保留第二份字面量；读失败直接抛，
+ * 缺文件/坏 JSON 是打包错误，不能静默退回空列表。
+ */
+function loadChannelNames(): readonly string[] {
+  const file = path.join(PY_ROOT, 'py', 'render', 'channels_impl', 'channels.json')
+  const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (!isArray(parsed) || parsed.length === 0) throw new Error('通道词表损坏：' + file)
+  const names: string[] = []
+  for (const name of parsed) {
+    if (typeof name !== 'string' || !name.trim()) throw new Error('通道词表损坏：' + file)
+    names.push(name)
+  }
+  return names
+}
+
+export const CHANNEL_NAMES = loadChannelNames()
 export type ChannelName = (typeof CHANNEL_NAMES)[number]
 export type ChannelStatus = 'ok' | 'skipped' | 'error'
 export type ChannelVerdict = 'pass' | 'degraded' | 'fail'
