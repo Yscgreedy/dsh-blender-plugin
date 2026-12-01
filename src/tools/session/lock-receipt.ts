@@ -9,7 +9,7 @@ const NL = String.fromCharCode(10)
  * A lock row carries kind/name/note; the note is the human's reason ("I am
  * refining this"), so it stays in the receipt instead of being summarised away.
  */
-export function formatLockRow(row: unknown): string {
+function formatLockRow(row: unknown): string {
   const lock = asRecord(row)
   return '· ' + text(lock.kind) + ':' + text(lock.name) + (lock.note ? ' · ' + text(lock.note) : '')
 }

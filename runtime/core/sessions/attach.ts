@@ -162,6 +162,7 @@ export function createSession(instance: InstanceRef, c: CallerIdentity): Session
     humanEdits: new Map(),
     humanModifiedAt: null,
     humanLocks: new Map(),
+    humanObserved: new Map(),
     display: null,
     provider: null,
     createdAt: now,

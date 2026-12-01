@@ -523,18 +523,20 @@ export class SessionRegistry {
     sessionId: string | undefined,
     scopes: unknown,
     note?: string,
+    origin: 'human' | 'agent' = 'agent',
   ): SessionResult<{ sessionId: string; locked: HumanLockView[] }> {
     this.prune()
-    return declareHumanLocks(this.sessions, c, sessionId, scopes, note)
+    return declareHumanLocks(this.sessions, c, sessionId, scopes, note, origin)
   }
 
   unlock(
     c: CallerIdentity,
     sessionId: string | undefined,
     scopes: unknown,
+    origin: 'human' | 'agent' = 'agent',
   ): SessionResult<{ sessionId: string; released: number; locked: HumanLockView[] }> {
     this.prune()
-    return releaseHumanLocks(this.sessions, c, sessionId, scopes)
+    return releaseHumanLocks(this.sessions, c, sessionId, scopes, origin)
   }
 
   locks(

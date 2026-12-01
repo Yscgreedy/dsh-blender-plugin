@@ -37,7 +37,9 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     'lock/unlock/locks 是对象/集合级协作锁：人精修 A 时锁住 A，AI 对 A 的写回 human_locked，其余照写；' +
     LF +
-    '  锁是显式声明，mark_read 不会替人拆锁。' +
+    '  锁是显式声明，mark_read 不会替人拆锁，agent 也拆不掉人类建的锁（human_action_required）；' +
+    LF +
+    '  exclusive 写会撞任何锁，aspect:/frames: 无对象身份、不受锁影响（整场停写用人类 pause）。' +
     LF +
     'txn 子面：op=snapshot|restore|list|prune|mark|revert|marks|drop|help；restore/mark/revert 属写操作，' +
     LF +

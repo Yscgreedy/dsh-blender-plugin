@@ -52,6 +52,7 @@ function virtualGuiRecord(instanceId: string): SessionRecord {
     humanEdits: new Map(),
     humanModifiedAt: null,
     humanLocks: new Map(),
+    humanObserved: new Map(),
     display: null,
     provider: null,
     createdAt: now,

@@ -174,9 +174,23 @@ In the Blender UI, the human is not a DSH caller and MUST NOT be modeled as an a
 - **WHEN** the human edits object A and an agent writes object B that does not intersect A's known identity (including the membership the add-on reported)
 - **THEN** the B write proceeds; a write that does intersect A fails with human_modified naming the conflicting objects
 
+#### Scenario: A data flag outranks a simultaneous view change
+- **WHEN** the human toggles visibility and also changes geometry/transform/shading in the same depsgraph batch
+- **THEN** the update is recorded as a data edit, and only a batch with no data flag may be classified as an observation
+
+#### Scenario: The record's classification is recomputable
+- **WHEN** a record carries evidence whose data flags are non-empty, or whose snapshot was truncated
+- **THEN** the Gateway treats it as a data edit even if the add-on labelled it an observation
+
+#### Scenario: An agent cannot release a human lock
+- **WHEN** an agent calls unlock for a lock declared by the human
+- **THEN** the call fails with human_action_required and the lock remains in force
+
 ### Requirement: Collaboration locks fence a part, explicitly
 
-The human MAY declare an object or collection collaboration lock. A lock SHALL refuse every agent write whose declared scope could touch it with human_locked, SHALL name the locked identity in the refusal, and MUST survive mark_read; only an explicit unlock (or the human) releases it. A scene-wide freeze remains the human pause, not an exclusive lock.
+The human MAY declare an object or collection collaboration lock. A lock SHALL refuse every agent write whose declared scope could touch it with human_locked, SHALL name the locked identity in the refusal, and MUST survive mark_read; only an unlock releases it. The gate order SHALL be human_paused, then human_locked, then human_modified.
+
+The fence is object-identity based, so two exemptions are part of the contract: an `exclusive` write conflicts with every lock (the whole scene is its target), while `aspect:` and `frames:` cover no object identity and are never fenced by an object or collection lock. A lock SHALL record its origin (human or agent); an agent MUST NOT release a human-declared lock and SHALL receive human_action_required instead. A scene-wide freeze remains the human pause, not an exclusive lock.
 
 #### Scenario: Locked object refuses the owner as well
 - **WHEN** the human locks object A and any agent, including the session owner, declares a write scope that reaches A
@@ -185,6 +199,10 @@ The human MAY declare an object or collection collaboration lock. A lock SHALL r
 #### Scenario: Neighbouring work continues
 - **WHEN** object A is locked and an agent writes object B or a collection that does not contain A
 - **THEN** the write proceeds
+
+#### Scenario: A lighting scope is not fenced by an object lock
+- **WHEN** object A is locked and an agent declares an aspect or frames write
+- **THEN** the write is not refused by the lock (aspect/frames have no object identity); only an exclusive write conflicts with every lock
 
 #### Scenario: Re-read does not lift a lock
 - **WHEN** an agent calls mark_read for a scope that is locked

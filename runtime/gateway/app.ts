@@ -63,11 +63,20 @@ function addonEventSink(
       registryRef.current.handleInstanceGone(String(event.instanceId || ''))
     }
     if (event.type === 'event' && event.name === 'human_edit' && registryRef.current) {
+      // objects/collections 是 addon 判成"数据改动"的记录，views 是它判成"观察态"的
+      // 事实；三者都进同一个决策函数，addon 标错时 Gateway 能把 view 提升回数据改动
+      // （#27：证据可由 host 复核）。没有 signals 的老 addon 仍按原来的数据改动处理。
       registryRef.current.applyHumanEdits(
         event.instanceId === null ? undefined : String(event.instanceId),
         [
           ...(Array.isArray(event.objects) ? event.objects : []),
           ...(Array.isArray(event.collections) ? event.collections : []),
+          ...(Array.isArray(event.views)
+            ? event.views.map((view: unknown) => ({
+                ...(view as Record<string, unknown>),
+                observed: true,
+              }))
+            : []),
         ] as Record<string, unknown>[],
       )
     }

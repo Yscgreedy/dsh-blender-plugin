@@ -380,6 +380,7 @@ describe('human edits: aspect/frames never match by object name (task-8)', () =>
       humanEdits: new Map(),
       humanModifiedAt: null,
       humanLocks: new Map(),
+      humanObserved: new Map(),
     } as unknown as SessionRecord
     recordHumanEdits(session, [
       { kind: 'object', name: 'world_backdrop' },

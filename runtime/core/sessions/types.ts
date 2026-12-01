@@ -95,6 +95,21 @@ export interface HumanEdit {
    * "the whole scene was touched": a member conflicts, a sibling does not.
    */
   members?: string[]
+  /** Why the Gateway classified this record as data (add-on evidence + host decision). */
+  reason?: string
+}
+
+/**
+ * One record the Gateway **observed but does not block on** (#27 review G1):
+ * updates produced inside an agent command window, or add-on records whose
+ * evidence says "observation". They stay visible so a human edit that raced an
+ * agent command is not silently lost, and the policy can tighten later.
+ */
+export interface HumanObserved {
+  kind: 'object' | 'collection' | 'view'
+  name: string
+  at: number
+  reason: string
 }
 
 /**
@@ -108,6 +123,8 @@ export interface HumanLock {
   name: string
   at: number
   note: string | null
+  /** 'human' locks cannot be released by an agent (human_action_required). */
+  origin: 'human' | 'agent'
 }
 
 export interface GrantRecord {
@@ -182,10 +199,23 @@ export interface SessionDegradation {
 function humanSignalView(s: SessionRecord): {
   humanLocked: Record<string, unknown> | null
   humanModified: Record<string, unknown> | null
+  humanObserved: Record<string, unknown> | null
 } {
   const locked = s.humanLocks.size ? [...s.humanLocks.values()] : []
   const edits = s.humanEdits.size ? [...s.humanEdits.values()] : []
+  const observed = s.humanObserved.size ? [...s.humanObserved.values()] : []
   return {
+    humanObserved: observed.length
+      ? {
+          at: Math.max(...observed.map((row) => row.at)),
+          count: observed.length,
+          items: observed.slice(-8).map((row) => ({
+            kind: row.kind,
+            name: row.name,
+            reason: row.reason,
+          })),
+        }
+      : null,
     humanLocked: locked.length
       ? {
           at: Math.max(...locked.map((lock) => lock.at)),
@@ -226,6 +256,8 @@ export interface SessionRecord {
   humanModifiedAt: number | null
   /** Object/collection collaboration fences declared by the human (#27). */
   humanLocks: Map<string, HumanLock>
+  /** Facts observed but not blocked on (agent-window edits, observations). */
+  humanObserved: Map<string, HumanObserved>
   /** Set for virtual-gui: the provider handle and the provider that owns it. */
   display: DisplayInstance | null
   provider: DisplayProvider | null
