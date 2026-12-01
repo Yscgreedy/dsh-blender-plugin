@@ -35,6 +35,31 @@
 - **验证**：`npm run test:unit`、`pytest tests/unit/python`、`npm run typecheck`、`npm run lint`、
   `format:check`、`check:structure`、`check:build` 全绿；真机 Blender E2E 未覆盖（本机无 GUI/GPU）。
 
+### 2026-12-01 #14 看得到：离屏读回自检 + `render.opengl` 自动兜底
+
+- **静默花屏止血**：`runtime/py/render/view.py` 在首次取帧前跑一次 8×8 纯红 clear → 读回 → 判 R 是否显著高于
+  G/B（按进程缓存）。判成 `blank` / `channel_collapse` / `noise` / `not_red` / `buffer_size` 即视为离屏读回
+  不可信 —— 此前这些情况一律回 `ok:true`，模型拿到固定条纹/黑白噪点却毫不知情。
+- **三模式统一兜底**：`viewport` / `current` / `camera` 都下沉到临时相机 + `bpy.ops.render.opengl(view_context=False)`；
+  `current` 没有 `from/look_at`，兜底前从 `vm/pm` 反解回临时相机，保证机位与视野一致。
+- **fail-closed（current / camera）**：反解不出可信机位时不再"猜一个" —— 回 `ok:false` +
+  `error: framing_unavailable: <原因>` + `meta.framing_inverse` + `hint`，不用 spec 默认机位冒充用户机位。
+  `viewport` 仍按 spec 的 `from/look_at` 兜底（它本来就是 spec 驱动）。
+- **回执自证 + 三态**：`meta.fallback_from` 带机器可读原因（`readback_probe:<code> — <why>` / `<mode>_error: …`），
+  `meta.readback_probe` 给证据（`ok/code/why/stats/ms/cached`），`meta.framing_inverse` 记反解状态；顶层新增
+  `verdict`（`pass` / `degraded` / `fail`）与 `verdict_reason`，降级帧不再只给 `ok:true`。消费点同步改：
+  `runtime/http/routes/view.ts`（从 `meta.meta` 取 `fallback_from`，露出 `verdict` / `framing_inverse`）与
+  `src/tools/see/presenter.ts`（`degraded` / `framing=` 摘要）。PANO / 没有相机这类语义错误仍是 `ok:false`，
+  不会被"兜底"成另一个机位；`probe_error`（探针自己跑不起来）不缓存。
+- **修 fit 回执丢失（真 bug）**：`render.opengl` 兜底分支此前把 `extra` 丢掉 —— `blender_see(fit=…)` 一降级就
+  看不到 `fit` 字段。现在两条分支都 `out.update(extra)`，回归 `test_fit_receipt_survives_the_fallback`。
+- **可测性**：探针判定 / 缓存（`readback_cache_get` / `readback_cache_clear`）/ 降级决策 / 矩阵反解都是纯函数或
+  可注入依赖；`capture(spec, probe=…)` 可注入探针结论，`selftest()` 用独立缓存（不污染取帧路径）。
+  `tests/unit/python/test_view_readback_probe.py` 33 项在伪 bpy 下断言三模式调用顺序、产物来自 render 分支、
+  `meta` 证据与 fail-closed；其中两项直接驱动 `selftest()`（CI 无 GPU 也能跑；selftest 本身不是独立测试层，
+  见 `tests/README.md`）。
+- **未覆盖**：真机（有 GPU 的 Blender）画质与驱动差异 —— 本机没有 Blender GUI/GPU，见 PR 的 Test evidence。
+
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 
 - **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1
