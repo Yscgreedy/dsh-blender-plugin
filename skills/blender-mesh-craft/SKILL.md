@@ -53,6 +53,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 | 参考图量尺寸 | img_digest → probe/measure/calib | numpy 读像素 | 标定误差 + 复算 |
 | 轮廓反推 | shapesolve_solve | 手工量点 | 换通路复核 |
 | 网格修复 | audit_mesh → fix_repair | bmesh 清理 | 修复前后计数 |
+| 编辑模式改拓扑 | geo_extrude / geo_inset / geo_bevel_edges / geo_loopcut / geo_knife_cut / geo_bridge_loops | bpy.ops.mesh.*（需编辑模式） | mesh_stats_before/after + audit_mesh |
 | UV/材质 | uv_* / material_* | bpy.ops uv | uv_stats + 材质检查 |
 | 装配 | asm_manifest → scan → repair → gate | 手工对齐 | asm_gate verdict |
 | 视觉 QC | visualreport_report / qc_compare | 人眼看图 | 同机位 IoU + 缺陷 |

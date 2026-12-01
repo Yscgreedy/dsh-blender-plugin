@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 2026-12 编辑模式基础拓扑契约 op（issue #23a，PR #39）
+
+- **能力（39 families / 275 → 281 ops）**：`geo` 族新增六个编辑模式拓扑契约 op —— `geo_extrude` / `geo_inset` /
+  `geo_bevel_edges` / `geo_loopcut` / `geo_knife_cut` / `geo_bridge_loops`，实现放在
+  `runtime/py/geometry/geo_impl/topo.py`（不是公开模块，走 `K.dsh_geo_api`）。选择条件统一为
+  `faces/edges=[索引]` 或 `{by:normal|area|axis|boundary|sharp|ring,...}`，支持 `only_selected`、`unit="mm"` 长度换算；
+  破坏性回执固定带 `mesh_stats_before` / `mesh_stats` / `rollback="snapshot_required"`，多对象失败给
+  `applied_objects` / `failed_objects` / `partial`（不吞前序已生效对象的 before/after）。
+- **单位口径**：`geo_impl/units.py` 的长度参数换算拆成 per-op 表（`_CONVERTERS` + `_NO_LENGTH_OPS`），
+  未登记的 op 在 `unit="mm"` 下**显式失败**而不是静默跳过；函数预算账本里的软区间条目随之删除。
+- **校验口径**：参数校验（num/int/flag/sum_stats）收进 `geo_impl/shared.py` 唯一实现；
+  `bmesh.ops` 的跨版本兜底只在「未知关键字」时丢参数，丢掉的参数一律把回执判成 `degraded` + `ok=false`。
+- **载荷**：`topo.py` **不内联**进 `KERNEL_BOOTSTRAP`（geo.py 用 `K.kernel_boot_path` 反查包内路径加载），
+  每次 `execute_code` 的载荷不随它增长；`topo-ops` 契约测试加了载荷预算断言。
+- **计数与文档**：`capability.lock.json` / `AGENTS.md` §1§5 / docs 与 docs/zh / 行为矩阵（+6 行，377 行）同步；
+  `docs/操作教程.md` 新增「编辑模式拓扑」一节；`skills/blender-mesh-craft` 工具表补一行。
+
 ### 2026-11-30 待办收益审计落地（Wave 1–3，PR #10 / #11）
 
 - **安装入口**：README / llms / CONTRIBUTING / SECURITY / 安装脚本 / `package.json` 的 15 处仓库地址迁到本仓 v3.3.1

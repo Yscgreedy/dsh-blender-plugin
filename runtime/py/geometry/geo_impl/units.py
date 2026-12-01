@@ -48,7 +48,9 @@ _SUB_MM_COARSE = 1.0     # 粗尺度下更宽的告警带
 _COARSE_MM_PER_BU = 10.0
 _MAX_WARNINGS = 20
 
-_DESTRUCTIVE_OPS = ("boolean", "hole_cut", "slots_cut", "join", "apply_mods", "clear_scene")
+_DESTRUCTIVE_OPS = ("boolean", "hole_cut", "slots_cut", "join", "apply_mods", "clear_scene",
+                    # 编辑模式拓扑（geo_impl/topo.py）：全都改拓扑，回执必须带 rollback
+                    "extrude", "inset", "bevel_edges", "loopcut", "knife_cut", "bridge_loops")
 
 
 def units_state(mode=None):
@@ -116,86 +118,188 @@ def _convert_op_args(op, kw, mm_per_bu):
                 out.append(p)
         return out
 
-    if op == "box":
-        for key in ("xr", "yr", "zr"):
-            if key in kw:
-                kw[key] = rng(key, kw[key])
-        if isinstance(kw.get("size_mm"), (list, tuple)):
-            kw["size_mm"] = [n("size_mm", v) for v in kw["size_mm"]]
-        if isinstance(kw.get("at_mm"), (list, tuple)):
-            kw["at_mm"] = [n("at_mm", v) for v in kw["at_mm"]]
-    elif op == "cyl":
-        for key in ("p0", "p1"):
-            if key in kw:
-                kw[key] = pt(key, kw[key])
-        for key in ("r", "r2"):
-            if key in kw:
-                kw[key] = n(key, kw[key])
-    elif op == "tube":
-        for key in ("p0", "p1"):
-            if key in kw:
-                kw[key] = pt(key, kw[key])
-        for key in ("r_out", "r_in"):
-            if key in kw:
-                kw[key] = n(key, kw[key])
-    elif op == "prism":
-        if "profile" in kw:
-            kw["profile"] = poly("profile", kw["profile"])
-        for key in ("a0", "a1"):
-            if key in kw:
-                kw[key] = n(key, kw[key])
-    elif op == "loft":
-        if "rings" in kw:
-            kw["rings"] = [[pt("rings", p) for p in ring] for ring in (kw["rings"] or [])]
-    elif op == "stack":
-        sections = []
-        for sec in (kw.get("sections") or []):
-            if isinstance(sec, (list, tuple)) and len(sec) >= 2:
-                sections.append([n("sections.a", sec[0]), poly("sections.pts", sec[1])])
-            else:
-                sections.append(sec)
-        kw["sections"] = sections
-    elif op == "hole_cut":
-        holes = []
-        for h in (kw.get("holes") or []):
-            if isinstance(h, dict):
-                h = dict(h)
-                if "center" in h:
-                    h["center"] = pt("holes.center", h["center"])
-                for key in ("r", "length"):
-                    if key in h:
-                        h[key] = n("holes." + key, h[key])
-            elif isinstance(h, (list, tuple)) and len(h) >= 3:
-                h = [pt("holes.p0", h[0]), pt("holes.p1", h[1]), n("holes.r", h[2])]
-            holes.append(h)
-        kw["holes"] = holes
-    elif op == "slots_cut":
-        slots = []
-        for s in (kw.get("slots") or []):
-            if isinstance(s, (list, tuple)) and len(s) >= 3:
-                slots.append([rng("slots.0", s[0]), rng("slots.1", s[1]), rng("slots.2", s[2])])
-            else:
-                slots.append(s)
-        kw["slots"] = slots
-    elif op == "linear_array":
-        if "offset" in kw:
-            kw["offset"] = pt("offset", kw["offset"])
-    elif op == "quick_views":
-        views = []
-        for v in (kw.get("views") or []):
-            if isinstance(v, dict):
-                v = dict(v)
-                for key in ("from", "look_at"):
-                    if key in v:
-                        v[key] = pt("views." + key, v[key])
-                if "ortho" in v:
-                    v["ortho"] = n("views.ortho", v["ortho"])
-            views.append(v)
-        kw["views"] = views
+    conv = _CONVERTERS.get(str(op))
+    if conv is None:
+        if str(op) not in _NO_LENGTH_OPS:
+            raise ValueError(
+                "unit 换算表里没有 op %r：带长度参数的 op 必须登记 _CONVERTERS（否则 mm 口径会被静默跳过）"
+                % str(op))
+        conv = _conv_none
+    conv(kw, n, pt, rng, poly)
     if feats:
         converted.extend(sorted(set(path for path, _ in feats)))
     return kw, converted, feats
 
+
+# ── 每个 op 的长度参数表（单位口径只有这一处真源；新增 op 就在这里加一行） ──
+def _conv_none(kw, n, pt, rng, poly):
+    """没有长度参数的 op（selection/角度/布尔开关）：原样返回。"""
+    return kw
+
+
+def _conv_box(kw, n, pt, rng, poly):
+    for key in ("xr", "yr", "zr"):
+        if key in kw:
+            kw[key] = rng(key, kw[key])
+    if isinstance(kw.get("size_mm"), (list, tuple)):
+        kw["size_mm"] = [n("size_mm", v) for v in kw["size_mm"]]
+    if isinstance(kw.get("at_mm"), (list, tuple)):
+        kw["at_mm"] = [n("at_mm", v) for v in kw["at_mm"]]
+    return kw
+
+
+def _conv_cyl(kw, n, pt, rng, poly):
+    for key in ("p0", "p1"):
+        if key in kw:
+            kw[key] = pt(key, kw[key])
+    for key in ("r", "r2"):
+        if key in kw:
+            kw[key] = n(key, kw[key])
+    return kw
+
+
+def _conv_tube(kw, n, pt, rng, poly):
+    for key in ("p0", "p1"):
+        if key in kw:
+            kw[key] = pt(key, kw[key])
+    for key in ("r_out", "r_in"):
+        if key in kw:
+            kw[key] = n(key, kw[key])
+    return kw
+
+
+def _conv_prism(kw, n, pt, rng, poly):
+    if "profile" in kw:
+        kw["profile"] = poly("profile", kw["profile"])
+    for key in ("a0", "a1"):
+        if key in kw:
+            kw[key] = n(key, kw[key])
+    return kw
+
+
+def _conv_loft(kw, n, pt, rng, poly):
+    if "rings" in kw:
+        kw["rings"] = [[pt("rings", p) for p in ring] for ring in (kw["rings"] or [])]
+    return kw
+
+
+def _conv_stack(kw, n, pt, rng, poly):
+    sections = []
+    for sec in (kw.get("sections") or []):
+        if isinstance(sec, (list, tuple)) and len(sec) >= 2:
+            sections.append([n("sections.a", sec[0]), poly("sections.pts", sec[1])])
+        else:
+            sections.append(sec)
+    kw["sections"] = sections
+    return kw
+
+
+def _conv_hole_cut(kw, n, pt, rng, poly):
+    holes = []
+    for h in (kw.get("holes") or []):
+        if isinstance(h, dict):
+            h = dict(h)
+            if "center" in h:
+                h["center"] = pt("holes.center", h["center"])
+            for key in ("r", "length"):
+                if key in h:
+                    h[key] = n("holes." + key, h[key])
+        elif isinstance(h, (list, tuple)) and len(h) >= 3:
+            h = [pt("holes.p0", h[0]), pt("holes.p1", h[1]), n("holes.r", h[2])]
+        holes.append(h)
+    kw["holes"] = holes
+    return kw
+
+
+def _conv_slots_cut(kw, n, pt, rng, poly):
+    slots = []
+    for s in (kw.get("slots") or []):
+        if isinstance(s, (list, tuple)) and len(s) >= 3:
+            slots.append([rng("slots.0", s[0]), rng("slots.1", s[1]), rng("slots.2", s[2])])
+        else:
+            slots.append(s)
+    kw["slots"] = slots
+    return kw
+
+
+def _conv_linear_array(kw, n, pt, rng, poly):
+    if "offset" in kw:
+        kw["offset"] = pt("offset", kw["offset"])
+    return kw
+
+
+def _conv_extrude(kw, n, pt, rng, poly):
+    if "distance" in kw:
+        kw["distance"] = n("distance", kw["distance"])
+    return kw
+
+
+def _conv_inset(kw, n, pt, rng, poly):
+    for key in ("thickness", "depth"):
+        if key in kw:
+            kw[key] = n(key, kw[key])
+    return kw
+
+
+def _conv_bevel_edges(kw, n, pt, rng, poly):
+    if "offset" in kw:
+        kw["offset"] = n("offset", kw["offset"])
+    return kw
+
+
+def _conv_knife_cut(kw, n, pt, rng, poly):
+    plane = kw.get("plane")
+    if isinstance(plane, dict):
+        plane = dict(plane)
+        if "point" in plane:
+            plane["point"] = pt("plane.point", plane["point"])
+        kw["plane"] = plane
+    if isinstance(kw.get("points"), (list, tuple)):
+        kw["points"] = [pt("points.%d" % i, p) for i, p in enumerate(kw["points"])]
+    return kw
+
+
+def _conv_quick_views(kw, n, pt, rng, poly):
+    views = []
+    for v in (kw.get("views") or []):
+        if isinstance(v, dict):
+            v = dict(v)
+            for key in ("from", "look_at"):
+                if key in v:
+                    v[key] = pt("views." + key, v[key])
+            if "ortho" in v:
+                v["ortho"] = n("views.ortho", v["ortho"])
+        views.append(v)
+    kw["views"] = views
+    return kw
+
+
+#: 真的没有长度参数的 op（角度/开关/输出口径）。没登记的 op 又不在这个表里 ⇒ unit="mm" 时直接失败，
+#: 不许静默跳过换算（那会让"毫米参数当 BU 用"，差 1000 倍还不报错）。
+_NO_LENGTH_OPS = frozenset((
+    "boolean", "join", "apply_mods", "clear_scene", "mirror", "bevel", "mesh_stats",
+    "shade_auto", "shade_flat", "recalc_normals", "tri_count", "collection", "own", "assign",
+    "assign_all", "solid", "principled", "mix_rgb", "mm2u", "u2mm", "bbox_all", "selftest", "help",
+    # 编辑模式拓扑里没有长度参数的两个（cuts/smooth/segments/twist_offset 都是无量纲）
+    "loopcut", "bridge_loops",
+))
+
+_CONVERTERS = {
+    "box": _conv_box,
+    "cyl": _conv_cyl,
+    "tube": _conv_tube,
+    "prism": _conv_prism,
+    "loft": _conv_loft,
+    "stack": _conv_stack,
+    "hole_cut": _conv_hole_cut,
+    "slots_cut": _conv_slots_cut,
+    "linear_array": _conv_linear_array,
+    "extrude": _conv_extrude,
+    "inset": _conv_inset,
+    "bevel_edges": _conv_bevel_edges,
+    "knife_cut": _conv_knife_cut,
+    "quick_views": _conv_quick_views,
+}
 
 def _sub_mm_warnings(feats, mm_per_bu):
     out = []
@@ -363,7 +467,11 @@ def geo_dispatch(op, args_json=None):
     # *_mm 参数（bevel_mm / width_mm）在任何 unit 下都是毫米 —— 先抓一遍，别让粗尺度静默退化
     feats = _mm_feature_scan(kw)
     if unit_mode == "mm":
-        kw, converted, conv_feats = _convert_op_args(name, kw, mm_per_bu)
+        try:
+            kw, converted, conv_feats = _convert_op_args(name, kw, mm_per_bu)
+        except ValueError as e:
+            return _CTX["err"](str(e), op=name,
+                                fix="在 geo_impl/units.py 的 _CONVERTERS 登记换算器，或把该 op 加进 _NO_LENGTH_OPS")
         feats.extend(conv_feats)
     else:
         converted = []

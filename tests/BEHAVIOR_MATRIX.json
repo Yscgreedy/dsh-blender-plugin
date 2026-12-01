@@ -1,7 +1,7 @@
 {
   "schema": "dsh-behavior-matrix/1",
-  "generatedAt": "2026-11-28T08:28:16.115Z",
-  "node": "v26.13.1",
+  "generatedAt": "2026-12-01T01:34:05.269Z",
+  "node": "v26.14.0",
   "pluginVersion": "3.3.1",
   "generatedBy": "node scripts/check-behavior-matrix.mjs --generate",
   "generators": {
@@ -77,7 +77,7 @@
         "tool": "blender_see",
         "aspect": "success",
         "status": "PASS",
-        "evidence": "SEE viewport · 1024x576 · 0ms · 70B · hash 3766854d · 场景与用户视口均未改动"
+        "evidence": "SEE viewport · 1024x576 · 1ms · 70B · hash 3766854d · 场景与用户视口均未改动"
       },
       {
         "tool": "blender_run",
@@ -131,13 +131,13 @@
         "tool": "blender_session",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: 后端不可用（127.0.0.1:60608）"
+        "evidence": "resolve: 后端不可用（127.0.0.1:57540）"
       },
       {
         "tool": "blender_op",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:60610）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:57542）"
       },
       {
         "tool": "blender_py",
@@ -155,13 +155,13 @@
         "tool": "blender_run",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:60616）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:57549）"
       },
       {
         "tool": "blender_inspect",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:60618）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:57551）"
       },
       {
         "tool": "blender_session",
@@ -385,7 +385,7 @@
         "route": "/health",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true lease.active=false backend.pid=40252"
+        "evidence": "200 application/json · ok=true lease.active=false backend.pid=46168"
       },
       {
         "route": "/status",
@@ -397,7 +397,7 @@
         "route": "/doctor",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true config.http=127.0.0.1:60627"
+        "evidence": "200 application/json · ok=true config.http=127.0.0.1:57587"
       },
       {
         "route": "/launch",
@@ -511,7 +511,7 @@
         "route": "/job",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true op=list jobs 数组"
+        "evidence": "410 application/json · 读面也退役（{surface:\"queue\"} 单源，miss 回退磁盘台账）"
       },
       {
         "route": "/host/scene-items",
@@ -685,7 +685,7 @@
         "route": "/job",
         "aspect": "invalidInput",
         "status": "PASS",
-        "evidence": "malformed JSON→200 json；GET→404（非 500）；补探状态=404"
+        "evidence": "malformed JSON→410 json（合法拒绝，非 500）；GET→404；补探状态=404"
       },
       {
         "route": "/host/scene-items",
@@ -835,7 +835,7 @@
         "route": "/job",
         "aspect": "errorMapping",
         "status": "PASS",
-        "evidence": "engine.job.list 抛错→200 application/json ok=false"
+        "evidence": "legacy /job 不触达 engine.job → 410（下游故障不再可达）"
       },
       {
         "route": "/host/scene-items",
@@ -1040,7 +1040,7 @@
         "route": "/job",
         "aspect": "lease",
         "status": "PASS",
-        "evidence": "他人 holder 写操作→409 application/json error=leased holder=matrix-A；只读 op（{\"op\":\"list\"}）→200 ok=true"
+        "evidence": "租约被他人持有仍放行→410（application/json; charset=utf-8）"
       },
       {
         "route": "/host/scene-items",
@@ -1602,8 +1602,8 @@
     ]
   },
   "behaviorMatrix": {
-    "total": 371,
-    "covered": 369,
+    "total": 377,
+    "covered": 375,
     "planned": 0,
     "exempt": 2
   }
