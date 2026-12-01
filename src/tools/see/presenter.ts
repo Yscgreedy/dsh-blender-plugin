@@ -34,6 +34,15 @@ export function formatViewText(
     if (mt.motion_blur_ignored) extras.push('motion_blur_ignored')
   }
   if (mt.fallback_from) extras.push('fallback=' + text(mt.fallback_from))
+  // #14：降级帧不是 fail，但也不是 pass —— 让模型一眼看出这一帧不是原路径出的。
+  if (mt.verdict === 'degraded') extras.push('degraded')
+  // 机位反解没成（current/camera 兜底）时必须可见：那意味着机位可能不是用户以为的那个。
+  if (
+    mt.framing_inverse !== undefined &&
+    mt.framing_inverse !== null &&
+    mt.framing_inverse !== 'ok'
+  )
+    extras.push('framing=' + text(mt.framing_inverse))
   const cov =
     mt.coverage_estimate === undefined || mt.coverage_estimate === null
       ? ''

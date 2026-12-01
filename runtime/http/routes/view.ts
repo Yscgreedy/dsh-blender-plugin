@@ -43,7 +43,10 @@ export function createViewRoutes(E: ViewRouteDeps) {
               min_margin_px: meta.min_margin_px,
               scene_bbox: meta.scene_bbox,
               warning: meta.warning,
-              fallback_from: meta.fallback_from,
+              // v3.3.2（#14）：fallback_from 只在 meta 里一份；verdict 与机位反解状态一并露出。
+              fallback_from: objArg(meta.meta).fallback_from ?? null,
+              verdict: meta.verdict ?? null,
+              framing_inverse: objArg(meta.meta).framing_inverse ?? null,
               view_matrix: objArg(meta.matrix).view || null,
               camera: meta.camera ?? null,
               frame: meta.frame ?? null,
