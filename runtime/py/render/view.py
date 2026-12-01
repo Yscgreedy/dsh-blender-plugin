@@ -1322,10 +1322,12 @@ def capture(spec_json, probe=None):
         extra.update(extra2)
         meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
         if hard:
-            bad = {"ok": False, "verdict": "fail", "verdict_reason": hard, "mode": mode,
-                   "error": hard, "meta": meta}
+            # hint 放在 meta 之前：上游 /view 失败时会把整个回执压成一行错误（截断 300 字），
+            # 可执行的建议必须排在体积大的 meta 前面才看得见。
+            bad = {"ok": False, "verdict": "fail", "verdict_reason": hard, "mode": mode, "error": hard}
             if hard.startswith("framing_unavailable:"):
                 bad["hint"] = _FRAMING_HINT
+            bad["meta"] = meta
             return _j(bad)
         if err:
             mode = "render"          # 自动降级：探针不可信 / 没有 3D 视口 / 绘制抛异常
