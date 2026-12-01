@@ -789,6 +789,13 @@ describe('3.1 internal queue surface', () => {
 })
 
 describe('3.1 queue executor command shape', () => {
+  // issue #19：render 前导只注入一个 JSON payload；这里把它解回来断言语义。
+  const renderConfig = (args: string[]): Record<string, unknown> => {
+    const expr = args[args.indexOf('--python-expr') + 1]
+    const match = expr.match(/_dsh_render_config = _dsh_rcjson\.loads\((".*")\)/)
+    if (!match) throw new Error('render prelude 没有结构化 payload：' + expr.slice(0, 200))
+    return JSON.parse(JSON.parse(match[1]) as string) as Record<string, unknown>
+  }
   const record = (kind: 'render' | 'headless', params: Record<string, unknown>): JobRecord => ({
     id: 'job-x',
     kind,
@@ -821,11 +828,11 @@ describe('3.1 queue executor command shape', () => {
     )
     expect(args).toContain('--python-expr')
     expect(args).not.toContain('--python')
-    expect(args.join(' ')).toContain('s.render.resolution_x=64')
+    expect(renderConfig(args).resolution).toEqual([64, 64])
     expect(args.slice(-5)).toEqual(['-s', '1', '-e', '2', '-a'])
   })
 
-  it('render defines s before engine/output even without resolution and aliases EEVEE_NEXT', () => {
+  it('render keeps engine/output/samples even when resolution is omitted (no line-order coupling)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-render-nores-'))
     const blend = path.join(dir, 'scene.blend')
     fs.writeFileSync(blend, 'x')
@@ -840,16 +847,17 @@ describe('3.1 queue executor command shape', () => {
       os.tmpdir(),
     )
     const expr = args[args.indexOf('--python-expr') + 1]
-    // 反馈（手册章节探针）：省略 resolution 时 s 未定义 -> NameError，engine/output
-    // 都不执行，产物落回 .blend 的 C:/tmp。s 必须先于第一处使用定义。
-    const sAt = expr.indexOf('s=bpy.context.scene')
-    expect(sAt).toBeGreaterThanOrEqual(0)
-    expect(sAt).toBeLessThan(expr.indexOf('_dsh_engine_requested'))
-    expect(expr).toContain('_dsh_engine_alias')
-    // 5.3 只有 BLENDER_EEVEE；别名回退必须把请求值和实际值都写进回执。
-    expect(expr).toContain('"engine_requested_value"')
-    expect(expr).toContain('"engine_alias"')
-    expect(expr).toContain('s.render.filepath=')
+    // 反馈（手册章节探针）的根因是"逐行执行 + 顺序耦合"：省略 resolution 时 s 未定义，
+    // 后面 engine/output 全不执行。现在字段各自落在一个结构化 payload 里，
+    // 省略 resolution 不影响其它字段（别名回退/失败语义由 apply.py 的单测覆盖）。
+    expect(renderConfig(args)).toMatchObject({
+      engine: 'BLENDER_EEVEE_NEXT',
+      resolution: null,
+      samples: 8,
+      output: path.join(dir, 'out', 'frame_####.png'),
+    })
+    expect(expr).toContain('"apply_render_config"](')
+    expect(expr).not.toContain('s.render.')
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
@@ -866,8 +874,11 @@ describe('3.1 queue executor command shape', () => {
       }),
       os.tmpdir(),
     )
-    const expr = args[args.indexOf('--python-expr') + 1]
-    expect(expr).toContain('s.camera=bpy.data.objects.get("Camera")')
+    expect(renderConfig(args)).toMatchObject({
+      camera: 'Camera',
+      resolution: [160, 90],
+      samples: 4,
+    })
     expect(args.slice(-5)).toEqual(['-s', '3', '-e', '7', '-a'])
     expect(args).not.toContain('--python')
   })
@@ -879,7 +890,7 @@ describe('3.1 queue executor command shape', () => {
     )
     expect(outdir).toBeTruthy()
     expect(outdir!.includes(path.join('renders', 'job-x'))).toBe(true)
-    expect(args.join(' ')).toContain('s.render.filepath=')
+    expect(renderConfig(args).output).toBe(outdir!.endsWith('/') ? outdir : outdir + path.sep)
     expect(fs.existsSync(outdir!)).toBe(true)
     fs.rmSync(outdir!, { recursive: true, force: true })
   })
@@ -897,9 +908,8 @@ describe('3.1 queue executor command shape', () => {
     const expected = path.join(path.dirname(blend), 'render', 'f_####')
     expect(outdir).toBe(path.dirname(expected))
     expect(fs.existsSync(outdir!)).toBe(true)
-    const expr = args[args.indexOf('--python-expr') + 1]
     // 反馈 8-1: #### stays a frame template (Blender expands it); no trailing separator.
-    expect(expr).toContain('s.render.filepath=' + JSON.stringify(expected))
+    expect(renderConfig(args).output).toBe(expected)
     fs.rmSync(path.dirname(blend), { recursive: true, force: true })
   })
 
@@ -926,18 +936,19 @@ describe('3.1 queue executor command shape', () => {
       os.tmpdir(),
     )
     const expr = args[args.indexOf('--python-expr') + 1]
-    expect(expr).toContain('DSH_RENDER')
-    expect(expr).toContain('"device": "gpu"')
-    expect(expr).toContain('"compute_device_type": "OPTIX"')
-    expect(expr).toContain('"samples": 128')
-    // 反馈 8-2: the receipt must say where the engine came from (requested vs .blend).
-    expect(expr).toContain('"engine_requested": True')
-    expect(expr).toContain('_dsh_engine_before')
-    // samples 现在由 Python 按实际 engine 落地，不再只在显式 engine 时才写 JS 行
+    expect(renderConfig(args)).toMatchObject({
+      engine: 'CYCLES',
+      engine_requested: true,
+      device: 'gpu',
+      compute_device_type: 'OPTIX',
+      samples: 128,
+    })
+    // 回执（DSH_RENDER）由 apply.py 打印；前导本身只带 payload + apply 调用。
+    expect(expr).toContain('apply_render_config')
+    // samples 由 Python 按实际 engine 落地，不在 JS 里写行
     expect(expr).not.toContain('s.cycles.samples=128')
     const inherit = buildJobArgs(record('render', { file: blend }), os.tmpdir())
-    const inheritExpr = inherit.args[inherit.args.indexOf('--python-expr') + 1]
-    expect(inheritExpr).toContain('"engine_requested": False')
+    expect(renderConfig(inherit.args)).toMatchObject({ engine: null, engine_requested: false })
     fs.rmSync(path.dirname(blend), { recursive: true, force: true })
   })
 
