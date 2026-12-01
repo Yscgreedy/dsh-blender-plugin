@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "aspects": {
+    "camera": {
+      "datablocks": [
+        "cameras",
+        "scene.camera"
+      ],
+      "objects": [
+        "CAMERA"
+      ]
+    },
+    "compositor": {
+      "datablocks": [
+        "scene.node_tree"
+      ],
+      "objects": []
+    },
+    "lights": {
+      "datablocks": [
+        "lights"
+      ],
+      "objects": [
+        "LIGHT"
+      ]
+    },
+    "materials": {
+      "datablocks": [
+        "materials"
+      ],
+      "objects": []
+    },
+    "render": {
+      "datablocks": [
+        "scene.render"
+      ],
+      "objects": []
+    },
+    "scene_settings": {
+      "datablocks": [
+        "scene.gravity",
+        "scene.unit_settings",
+        "scene.view_settings"
+      ],
+      "objects": []
+    },
+    "world": {
+      "datablocks": [
+        "scene.world",
+        "worlds"
+      ],
+      "objects": []
+    }
+  },
+  "datablocks": [
+    "cameras",
+    "lights",
+    "materials",
+    "scene.camera",
+    "scene.gravity",
+    "scene.node_tree",
+    "scene.render",
+    "scene.unit_settings",
+    "scene.view_settings",
+    "scene.world",
+    "worlds"
+  ],
+  "unowned": [
+    "scene.frame_current",
+    "scene.frame_end",
+    "scene.frame_start"
+  ],
+  "probes": [
+    "cameras",
+    "lights",
+    "materials",
+    "scene.camera",
+    "scene.frame_current",
+    "scene.frame_end",
+    "scene.frame_start",
+    "scene.gravity",
+    "scene.node_tree",
+    "scene.render",
+    "scene.unit_settings",
+    "scene.view_settings",
+    "scene.world",
+    "worlds"
+  ],
+  "objects": [
+    "CAMERA",
+    "LIGHT"
+  ]
+}

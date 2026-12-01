@@ -12,7 +12,8 @@ import { envPrelude, scriptFileBlock, workdirBlock } from '../../foundation/scri
 import { inputPathBaseList, resolveExistingInput } from '../../execution/input-paths.js'
 import { buildLocalOpJob } from '../../execution/local-op/index.js'
 import { channelsPostlude } from '../../execution/render-channels.js'
-import { headlessDevicePrelude, renderDevicePrelude } from '../../execution/render-device.js'
+import { buildRenderConfig, renderConfigPrelude } from '../../execution/render-config.js'
+import { headlessDevicePrelude } from '../../execution/render-device.js'
 import type { JobRecord } from './types.js'
 
 /** The Gateway workDir is probed writable at startup; never rely on %TEMP% for job files. */
@@ -189,62 +190,16 @@ function frameRange(params: Record<string, unknown>): { start: number; end: numb
   return null
 }
 
-/** A fixed internal Python entry for render parameters: no caller script is ever accepted. */
+/**
+ * A fixed internal Python entry for render parameters: no caller script is ever accepted.
+ *
+ * issue #19（抽取阶段）：只做**一次**序列化（一个 JSON payload）。字段落地顺序与旧前导
+ * 逐段一致（resolution → engine → device/samples → format → output → camera），
+ * 归一化（output 尾分隔符 / camera 三态 / samples 截断）在 buildRenderConfig 里完成；
+ * 本阶段不新增失败路径（失败显性化在后续切片）。
+ */
 function renderPrelude(params: Record<string, unknown>): string {
-  const lines = [
-    'import bpy, json, os',
-    // 无条件定义 s：旧实现只在 resolution 分支里定义，省略 resolution 时
-    // 第一处 s.render.* 就抛 NameError，后续 engine/output 全部不执行
-    // （实测落回 C:/tmp/0001.png）。这是 output 被静默忽略的一个根因。
-    's=bpy.context.scene',
-    '_dsh_engine_before = str(bpy.context.scene.render.engine)',
-  ]
-  const res = params.resolution
-  if (Array.isArray(res) && res.length === 2)
-    lines.push(
-      's=bpy.context.scene',
-      's.render.resolution_x=' + Number(res[0]),
-      's.render.resolution_y=' + Number(res[1]),
-      's.render.resolution_percentage=100',
-    )
-  if (params.engine) {
-    // 实现来源：BlenderProject 探针 09:55–10:00 的临时 patch（非本仓库原有 WIP），
-    // 本仓库在 Blender 5.3 上复测后接管。release 3.2.0-alpha.1 把 engine 赋值放在
-    // output 之前：5.3 对 BLENDER_EEVEE_NEXT 抛 TypeError，整段 --python-expr 中断，
-    // 后面的 s.render.filepath 也不执行，于是产物落回 C:/tmp/0001.png、作业仍 pass。
-    // 这里做显式别名解析，并把 requested / applied / alias 三件事交给 DSH_RENDER。
-    const engine = JSON.stringify(asString(params.engine))
-    lines.push(
-      '_dsh_engine_alias = None',
-      '_dsh_engine_requested = ' + engine,
-      'try:',
-      '    s.render.engine = _dsh_engine_requested',
-      'except TypeError:',
-      '    _dsh_engine_alias = {"BLENDER_EEVEE_NEXT": "BLENDER_EEVEE", "BLENDER_EEVEE": "BLENDER_EEVEE_NEXT"}.get(_dsh_engine_requested)',
-      '    if _dsh_engine_alias is None:',
-      '        raise',
-      '    s.render.engine = _dsh_engine_alias',
-    )
-  }
-  // device / compute_device_type / samples：按**实际 engine** 落地（engine 省略时也能设 samples），
-  // 并把实际后端打印成 DSH_RENDER，回执可见（P1：不再静默回落 CPU）。
-  lines.push(renderDevicePrelude(params))
-  if (params.format)
-    lines.push('s.render.image_settings.file_format=' + JSON.stringify(asString(params.format)))
-  if (params.output) {
-    const out = asString(params.output)
-    // 反馈 8-1: #### is Blender's frame placeholder. Appending a separator turned
-    // it into a literal directory named "cyc_auto_####". Keep the template intact.
-    const target =
-      out.includes('#') || out.endsWith('/') || out.endsWith('\\') ? out : out + path.sep
-    lines.push('s.render.filepath=' + JSON.stringify(target))
-  }
-  if (params.camera !== undefined) {
-    const camera = params.camera
-    if (camera === true) lines.push('pass')
-    else lines.push('s.camera=bpy.data.objects.get(' + JSON.stringify(asString(camera)) + ')')
-  }
-  return lines.join('\n')
+  return renderConfigPrelude(buildRenderConfig(params))
 }
 
 /**
@@ -304,7 +259,10 @@ function renderEntryArgs(
   tempDir: string,
   renderParams: Record<string, unknown>,
 ): string[] {
-  const args = ['-b', '--factory-startup']
+  // issue #19：--python-exit-code 1 让前置脚本（-P pre.py 与 --python-expr 前导）里的
+  // Python 异常变成非零退出。旧现场是 Blender 打了 traceback 仍 exit=0，作业 completed，
+  // 分辨率/采样/输出静默丢失。这是本次唯一的行为变化：失败不再静默。
+  const args = ['-b', '--factory-startup', '--python-exit-code', '1']
   const preScript = asString(params.pre_script)
   if (preScript.trim()) {
     const prePath = path.join(tempDir, 'pre.py')

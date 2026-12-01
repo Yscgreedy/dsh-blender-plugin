@@ -1,11 +1,11 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-11-30T06:50:26.607Z",
+  "generatedAt": "2026-12-01T01:30:31.137Z",
   "mode": "warn",
   "totals": {
-    "all": 1784,
-    "exempt": 1784,
+    "all": 1783,
+    "exempt": 1783,
     "residual": 0
   },
   "byPrefix": {},
@@ -127,8 +127,8 @@
       "residual": 0
     },
     "runtime/core/queue/job-args.ts": {
-      "count": 4,
-      "exempt": 4,
+      "count": 3,
+      "exempt": 3,
       "residual": 0
     },
     "runtime/execution/headless/process.ts": {

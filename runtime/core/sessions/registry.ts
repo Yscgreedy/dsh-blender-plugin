@@ -3,8 +3,16 @@ import { selectDisplayProvider } from '../../display/provider.js'
 import { systemVirtualGuiLimits } from '../../display/limits.js'
 import type { VirtualGuiLimits } from '../../display/limits.js'
 import { applyHumanPause } from './human.js'
-import { applyHumanEditsToSessions, markHumanRead } from './human-edits.js'
-import type { HumanEditInput } from './human-edits.js'
+import {
+  applyHumanEditsToSessions,
+  declareHumanLocks,
+  humanLocks,
+  markHumanRead,
+  releaseHumanLocks,
+} from './human-edits.js'
+import { parseScopeTokens } from './scopes.js'
+import { invalidScopeFailure } from './scope-errors.js'
+import type { HumanEditInput, HumanLockView } from './human-edits.js'
 import { presenceRows, setSelection, setView } from './presence.js'
 import { pyTimeoutFailure, waitForPyLock } from './py-lock.js'
 import { grantTo, listGrants, revokeFrom } from './grant-ops.js'
@@ -502,7 +510,47 @@ export class SessionRegistry {
     scopes: unknown,
   ): SessionResult<{ cleared: number }> {
     this.prune()
-    return markHumanRead(this.sessions, c, sessionId, scopes)
+    // mark_read is a scope declaration too: a typo must not silently clear 0
+    // (issue #34 — 非法 aspect 在每条声明路径上都是 invalid_params).
+    const tokens = parseScopeTokens(scopes)
+    if (tokens.invalid.length) return invalidScopeFailure(tokens, 'mark_read', sessionId)
+    return markHumanRead(this.sessions, c, sessionId, tokens.scopes)
+  }
+
+  /**
+   * Object/collection collaboration locks (#27).
+   *
+   * The human fences the part they are refining; the write gate answers
+   * human_locked for any write that could touch it. Owner-only, like mark_read:
+   * the declaration belongs to the conversation that owns the window.
+   */
+  lock(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+    scopes: unknown,
+    note?: string,
+    origin: 'human' | 'agent' = 'agent',
+  ): SessionResult<{ sessionId: string; locked: HumanLockView[] }> {
+    this.prune()
+    return declareHumanLocks(this.sessions, c, sessionId, scopes, note, origin)
+  }
+
+  unlock(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+    scopes: unknown,
+    origin: 'human' | 'agent' = 'agent',
+  ): SessionResult<{ sessionId: string; released: number; locked: HumanLockView[] }> {
+    this.prune()
+    return releaseHumanLocks(this.sessions, c, sessionId, scopes, origin)
+  }
+
+  locks(
+    c: CallerIdentity,
+    sessionId: string | undefined,
+  ): SessionResult<{ sessionId: string; locked: HumanLockView[] }> {
+    this.prune()
+    return humanLocks(this.sessions, c, sessionId)
   }
 
   applyHumanPause(instanceId: string | undefined, paused: boolean): number {

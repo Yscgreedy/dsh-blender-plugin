@@ -36,7 +36,7 @@ function buildOpTool(ctx: HostContext, port: number) {
       write_scope: {
         type: 'json',
         description:
-          '写作用域：exclusive（默认）| collection:名 | prefix:前缀 | object:uid | aspect:名 | frames:START-END；须与父 grant 一致，否则 scope_required',
+          '写作用域：exclusive | collection:名 | prefix:前缀 | object:uid | aspect:七面白名单 | frames:START-END；拼错回 invalid_params；须与父 grant 一致',
       },
       attach_images: {
         type: 'boolean',
