@@ -403,7 +403,7 @@ def test_current_mode_fallback_keeps_the_framing(harness, clean_cache, tmp_path)
     assert out["framing_inverse"] == "ok"
 
 
-def test_capture_reports_a_hard_error_without_switching_cameras(harness, clean_cache, tmp_path):
+def test_capture_reports_a_hard_error_without_switching_cameras(harness, clean_cache, tmp_path, monkeypatch):
     # 语义错误（PANO / 没有相机）不许被"兜底"成另一个机位
     view, order, _seen = harness
     clean_cache["verdict"] = {"ok": False, "code": "blank", "why": "同一值", "stats": {}}
@@ -411,14 +411,14 @@ def test_capture_reports_a_hard_error_without_switching_cameras(harness, clean_c
     def boom(s, scene, cam):
         raise RuntimeError("unsupported: 全景相机（PANO）不支持")
 
-    view._camera_matrices = boom
+    monkeypatch.setattr(view, "_camera_matrices", boom)
     out = _run(view, _spec("camera"), tmp_path)
     assert order == []
     assert out["ok"] is False
     assert "unsupported" in out["error"] and "PANO" in out["error"]
 
 
-def test_capture_falls_back_when_the_offscreen_draw_raises(harness, clean_cache, tmp_path):
+def test_capture_falls_back_when_the_offscreen_draw_raises(harness, clean_cache, tmp_path, monkeypatch):
     # 老行为要保住：绘制抛异常时 viewport 模式照样降级，原因写进 fallback_from
     view, order, _seen = harness
     clean_cache["verdict"] = {"ok": True, "code": "ok", "why": "纯红", "stats": {}}
@@ -427,7 +427,7 @@ def test_capture_falls_back_when_the_offscreen_draw_raises(harness, clean_cache,
         order.append("viewport")
         raise RuntimeError("没有找到 VIEW_3D 区域")
 
-    view._capture_viewport = boom
+    monkeypatch.setattr(view, "_capture_viewport", boom)
     out = _run(view, _spec("viewport"), tmp_path)
     assert order == ["viewport", "render"]
     assert out["ok"] is True
