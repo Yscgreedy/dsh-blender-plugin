@@ -49,6 +49,8 @@
     "open3d_check": "export",
     "generator": "geometry",
     "uv_tools": "geometry",
-    "kernel_boot": "core"
+    "kernel_boot": "core",
+    "selectors": "geometry",
+    "sandbox": "geometry"
   }
 }

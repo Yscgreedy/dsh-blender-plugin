@@ -14,7 +14,9 @@
     "runtime/py/render/imgtools_impl/digest/verdict.py",
     "runtime/py/render/imgtools_impl/digest/visual.py",
     "runtime/py/render/qc_render_impl/main.py",
-    "runtime/py/render/qc_render_impl/parts.py"
+    "runtime/py/render/qc_render_impl/parts.py",
+    "runtime/py/geometry/selectors.py",
+    "runtime/py/geometry/sandbox.py"
   ],
   "exclude": ["**/__pycache__"],
   "typeCheckingMode": "basic",
