@@ -215,8 +215,9 @@ def test_txn(ctx):
         info = sn.get("snapshot") or {}
         check("老⑦：快照已落盘（bytes > 0）",
               int(info.get("bytes") or 0) > 0, str(info.get("bytes")) + "B / " + str(info.get("ms")) + "ms")
+        import os as _os
         check("老⑦b：快照落在本测试的隔离 out_dir/snapshots 里（不污染共享目录）",
-              str(info.get("path") or "").startswith(outdir), info.get("path"))
+              _os.path.normpath(str(info.get("path") or "")).startswith(_os.path.normpath(outdir)), info.get("path"))
         ls = J(api["list"]())
         labels = [s.get("label") for s in (ls.get("snapshots") or [])]
         check("老⑧：list 能看到快照", SNAP in labels, labels)

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### 2026-12-03 真机 bmesh E2E 与拓扑 op 真机 bug 修复（#42）
+
+- **真机 E2E（`tests/e2e/blender/native/topology.py`）**：在 `native_manifest.py` 登记 `topology`
+  （preload `geo,mesh_fix,audit`），覆盖两条真机链路：
+  1. 编辑模式：`geo_box → geo_loopcut → geo_extrude → geo_inset → geo_bevel_edges → geo_knife_cut`
+     与 `geo_bridge_loops`，校验 `mesh_stats_before` / `mesh_stats` / `rollback="snapshot_required"` /
+     `applied_objects` / 无 `dropped_kwargs` 及 `audit_mesh` 通过；
+  2. 合成硬表面布尔：`geo_box + geo_cyl` `DIFFERENCE` + 三角化/退化边对照（清理前 `audit_mesh` `state != "pass"`）→
+     `fix_quads`（`ok=true`、`audit_state="pass"`、`degenerate_faces=0`、`nonmanifold_edges=0`、三角面转四边面）与 `fix_tris_to_quads`。
+- **真机暴露的 `geo_impl/topo.py` 修复**：
+  1. `_objs` 兼容 `geo_dispatch` 预解析后的 `bpy.types.Object` 引用；
+  2. `_run_object` 误递归自身改为调用 `rows.append(_apply(ob, build))`；
+  3. `_bop` 将 `bm` 作为位置参数传入 `bmesh.ops.*(bm, **kw)`（修复 `inset` / `bevel_edges` / `knife_cut` / `bridge_loops` `TypeError`）；
+  4. `bridge_loops(segments>1)` 对横档边 `rungs` 去重（修复 `subdivide_edges` 重复边 `ValueError`）。
+- **既有 E2E 兼容修复**：同步修正 `test_native_e2e.py` / `test_addon_e2e.py` 版本断言（允许 4.2.x / 5.x）、
+  `native/view_diag.py` `VIEW_VERSION >= 4` 与 `native/txn.py` Windows 路径规范化比对（CI `.github/workflows/pr.yml`
+  `native-e2e` 接线因 OAuth token 缺 `workflow` scope 暂留本地分支 `ci/42-pr-native-e2e`）。
+
 ### 2026-11-30 供应商图像像素预算（拼图面积闸 + 回执 budget）
 
 - **缺口**：拼图此前只约束「总宽不超过 1700 px」，按推荐配方实测 9 格 = 1.68M、**12 格 = 2.22M**、**16 格 = 3.32M** ——
