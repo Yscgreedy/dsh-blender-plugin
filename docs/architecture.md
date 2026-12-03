@@ -483,8 +483,8 @@ check:exceptions` (part of `npm run lint`) rejects an unknown kind, a missing pa
 a reason shorter than 16 characters, and an expired `reviewBy`. Kinds: `file-budget`,
 `function-budget`, `python-static`, `single-line-reexport`, `facade-export`, `doc-path`,
 `matrix-row`, `python-private-import`. Fourteen entries exist today: four `file-budget` entries
-(`runtime/catalog/data.ts`, `runtime/core/local-evidence.ts`, and the two single-file Blender scripts
-`runtime/py/core/worker.py` and `runtime/py/render/view.py`);
+(`runtime/catalog/data.ts`, `runtime/core/local-evidence.ts`, `runtime/py/core/worker.py`,
+and `runtime/py/core/kit.py`);
 `single-line-reexport` for `src/host/runtime-bridge.ts` and
 `runtime/execution/local-op/index.ts` (the documented src-to-lib bridge and one barrel); and eight
 `python-private-import` entries for the addon command modules that reuse private
