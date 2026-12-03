@@ -360,3 +360,38 @@ def test_geo_impl_path_uses_dsh_win_path_rewrite(monkeypatch):
             sys.modules.pop("dsh_rt_kernel", None)
         else:
             sys.modules["dsh_rt_kernel"] = saved
+
+
+def test_bop_passes_bm_positionally_for_real_bmesh_ops(geo_api):
+    module, _ = geo_api
+    bop = module._topo()["_bop"]
+    seen = {}
+
+    def real_style(bm, *, offset, affect="EDGES"):
+        seen["bm"] = bm
+        seen["offset"] = offset
+        seen["affect"] = affect
+        return {"faces": []}
+
+    sentinel_bm = object()
+    out, dropped = bop(real_style, {"bm": sentinel_bm, "offset": 0.2, "affect": "EDGES"}, ("affect",))
+    assert out == {"faces": []}
+    assert dropped == []
+    assert seen["bm"] is sentinel_bm
+
+
+def test_topo_objs_accepts_preresolved_object_references(geo_api):
+    module, _ = geo_api
+    topo = module._topo()
+    ob = types.SimpleNamespace(name="TopoBox", type="MESH", data=types.SimpleNamespace(vertices=[1]))
+    assert topo["_objs"]([ob]) == [ob]
+
+
+def test_run_object_delegates_to_apply_without_recursing(geo_api, monkeypatch):
+    module, _ = geo_api
+    topo = module._topo()
+    ob = types.SimpleNamespace(name="TopoBox", type="MESH", data=types.SimpleNamespace(vertices=[1]))
+    rows = []
+    monkeypatch.setitem(topo["extrude"].__globals__, "_apply", lambda target, build: {"name": target.name, "ok": True, "applied": True})
+    assert topo["_run_object"](ob, lambda bm: {}, rows) is True
+    assert rows == [{"name": "TopoBox", "ok": True, "applied": True}]

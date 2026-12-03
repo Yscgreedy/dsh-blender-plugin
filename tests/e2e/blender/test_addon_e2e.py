@@ -55,7 +55,7 @@ def test_blender_process_exits_zero_and_reports_env(blender_run):
     assert blender_run["returncode"] == 0, _dump(blender_run)
     assert "T10_E2E_RESULT " in (blender_run["stdout"] or ""), _dump(blender_run)
     report = blender_run["report"]
-    assert report is not None and report["blender"].startswith("4.2."), _dump(blender_run)
+    assert report is not None and report["blender"].startswith(("4.2.", "5.")), _dump(blender_run)
     failed = sorted(name for name, value in report["checks"].items() if not value["ok"])
     assert failed == [], _dump(blender_run)
     assert set(report["checks"]) == {
@@ -95,7 +95,7 @@ def test_get_addon_info_contract(blender_run):
     # 25 registered commands: the handshake capabilities derive from
     # command_registry.COMMAND_NAMES (D6) rather than a hardcoded 16-name list.
     assert len(info["capabilities"]) == 25
-    assert info["blender_version"].startswith("4.2.")
+    assert info["blender_version"].startswith(("4.2.", "5."))
 
 
 def test_execute_code_runs_a_real_bpy_command(blender_run):

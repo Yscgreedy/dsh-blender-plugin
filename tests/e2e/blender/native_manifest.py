@@ -18,6 +18,12 @@ HEADLESS_MODULES = (
         "timeout": 600,
     },
     {
+        "id": "topology",
+        "path": "tests/e2e/blender/native/topology.py",
+        "preloads": ("geo", "mesh_fix", "audit"),
+        "timeout": 600,
+    },
+    {
         "id": "plan",
         "path": "tests/e2e/blender/native/plan.py",
         "preloads": ("view", "planner", "contract"),

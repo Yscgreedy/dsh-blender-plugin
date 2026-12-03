@@ -155,14 +155,19 @@ def delimit_flags(value):
 # ─────────────────────────── 场景侧：对象 / 统计 / 应用一次操作 ───────────────────────────
 def _objs(objects=None, scope="ACTIVE"):
     if objects:
-        names = [objects] if isinstance(objects, str) else list(objects)
+        items = [objects] if isinstance(objects, str) else list(objects)
         out = []
-        for name in names:
-            ob = bpy.data.objects.get(str(name))
+        for item in items:
+            # geo_dispatch (_resolve_object_refs) pre-resolves string names into bpy Objects;
+            # accept both Object references and raw string names.
+            if hasattr(item, "data") and hasattr(item, "type") and hasattr(item, "name"):
+                ob = item
+            else:
+                ob = bpy.data.objects.get(str(item))
             if ob is None:
-                raise ValueError("对象不存在：%s" % name)
+                raise ValueError("对象不存在：%s" % item)
             if ob.type != "MESH":
-                raise ValueError("%s 不是 mesh（type=%s）" % (name, ob.type))
+                raise ValueError("%s 不是 mesh（type=%s）" % (getattr(ob, "name", item), ob.type))
             out.append(ob)
         if not out:
             raise ValueError("objects 为空")
@@ -244,7 +249,7 @@ def _apply(ob, build):
 def _run_object(ob, build, rows):
     """逐对象执行：一个对象失败不许把前面已生效对象的 before/after 一并吞掉。"""
     try:
-        _run_object(ob, build, rows)
+        rows.append(_apply(ob, build))
         return True
     except Exception as exc:
         rows.append({"name": getattr(ob, "name", str(ob)), "ok": False, "applied": False,
@@ -397,26 +402,43 @@ _MAX_DROP = 4
 def _bop(fn, kw, optional=()):
     """bmesh.ops 跨版本兜底：**只在报「未知关键字」时**丢可选参数，值类型错误必须抛。
 
+    Blender 的 bmesh.ops.* 要求 bm 作为唯一位置参数传入（fn(bm, **kw)）；
+    若单测桩函数不收位置参数（def f(**kw)），则回退 fn(bm=bm, **kw)。
     判据是 Blender 的真实报错文案（unexpected keyword argument / takes at most N arguments）；
-    「argument」本身不再作为放行条件 —— 那会把"字符串传给数值参数"这种真错误当成版本差异静默丢掉。
     最多丢 _MAX_DROP 个：丢不干净说明不是签名问题，照抛。
     """
     kw = dict(kw)
+    has_bm = "bm" in kw
+    bm = kw.pop("bm", None)
+    use_pos = has_bm
+
+    def _invoke(params):
+        nonlocal use_pos
+        if use_pos:
+            try:
+                return fn(bm, **params)
+            except TypeError as exc:
+                if "takes 0 positional arguments" in str(exc):
+                    use_pos = False
+                    return fn(bm=bm, **params)
+                raise
+        return fn(**params)
+
     dropped = []
     for _ in range(_MAX_DROP + 1):
         try:
-            return fn(**kw), dropped
+            return _invoke(kw), dropped
         except TypeError as exc:
             text = str(exc)
             if not _UNKNOWN_KW.search(text):
                 raise
-            named = [k for k in kw if k != "bm" and k in text]
+            named = [k for k in kw if k in text]
             victim = named[0] if named else next((k for k in optional if k in kw), None)
             if victim is None or victim not in kw or len(dropped) >= _MAX_DROP:
                 raise
             kw.pop(victim)
             dropped.append(victim)
-    return fn(**kw), dropped
+    return _invoke(kw), dropped
 
 
 def _translate(bm, verts, vec):
@@ -684,9 +706,11 @@ def bridge_loops(objects=None, scope="ACTIVE", edges_a=None, edges_b=None, segme
             detail = {"edges": len(loop_a) + len(loop_b), "segments": n_seg,
                       "faces_created": len(new_faces), "state": "pass"}
             if n_seg > 1 and new_faces:
-                rungs = [e for f in new_faces for e in f.edges
-                         if (e.verts[0] in verts_a and e.verts[1] in verts_b)
-                         or (e.verts[1] in verts_a and e.verts[0] in verts_b)]
+                rungs = list(dict.fromkeys(
+                    e for f in new_faces for e in f.edges
+                    if (e.verts[0] in verts_a and e.verts[1] in verts_b)
+                    or (e.verts[1] in verts_a and e.verts[0] in verts_b)
+                ))
                 if rungs:
                     bmesh.ops.subdivide_edges(bm, edges=rungs, cuts=n_seg - 1, use_grid_fill=True)
                 else:

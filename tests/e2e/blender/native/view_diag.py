@@ -29,7 +29,7 @@ def test_view_diagnostics_core(ctx):
     bpy.context.view_layer.update()
 
     try:
-        ctx.check("VIEW_VERSION = 3（v0.9.4：诊断惰性化）", api.get("version") == 3, api.get("version"))
+        ctx.check("VIEW_VERSION >= 4（v0.9.4+：诊断惰性化与自动取景）", int(api.get("version") or 0) >= 4, api.get("version"))
         for k in ("gui_frame", "gui_shading", "gui_open", "gui_help"):
             ctx.check("GUI 原语已注册：%s" % k, callable(api.get(k)))
 
