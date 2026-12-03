@@ -176,7 +176,7 @@
     },
     "gui": {
       "kind": "function-names",
-      "file": "runtime/py/render/view.py",
+      "file": "runtime/py/render/view_impl/gui.py",
       "prefix": "gui_"
     },
     "anim": {

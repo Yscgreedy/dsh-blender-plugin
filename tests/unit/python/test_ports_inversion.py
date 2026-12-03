@@ -232,7 +232,7 @@ def test_d_core_sources_do_not_name_provider_apis():
 
 
 def test_e_providers_register_their_ports():
-    view_src = (RUNTIME_PY / "render" / "view.py").read_text(encoding="utf-8")
+    view_src = (RUNTIME_PY / "render" / "view_impl" / "api.py").read_text(encoding="utf-8")
     deliver_src = (RUNTIME_PY / "export" / "deliver_impl" / "api.py").read_text(encoding="utf-8")
 
     assert "def _port_capture(" in view_src
