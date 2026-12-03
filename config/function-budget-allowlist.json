@@ -904,15 +904,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "runtime/py/render/view_impl/capture.py",
-      "name": "capture",
-      "lines": 103,
-      "classification": "dispatch-table",
-      "reason": "View capture entry: one branch per mode (viewport/current/camera/render) around a shared PNG/diagnostics tail.",
-      "owner": "runtime",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "runtime/py/render/view_impl/host.py",
       "name": "host_pick",
       "lines": 86,

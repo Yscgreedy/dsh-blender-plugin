@@ -90,22 +90,26 @@ def _capture_viewport(s, vm=None, pm=None, width=None, height=None):
                   "shading_used": space.shading.type}
 
 
+def _empty_framing():
+    return {"vm": None, "pm": None, "w": None, "h": None, "extra": {}}
+
+
 def _framing(s, mode):
-    """→ (vm, pm, w, h, extra)。viewport 的机位本来就来自 spec，返回全 None。"""
+    """→ {vm, pm, w, h, extra}。viewport 的机位本来就来自 spec，返回全 None。"""
     if mode == "camera":
         vm, pm, w, h, cam_extra = _hook("_camera_matrices", _camera_matrices)(
             s, bpy.context.scene, _resolve_camera(s))
         s["width"], s["height"] = w, h
-        return vm, pm, w, h, (cam_extra or {})
+        return {"vm": vm, "pm": pm, "w": w, "h": h, "extra": cam_extra or {}}
     if mode == "current":
         _win, _area, reg, space = _hook("_find_view3d", _find_view3d)(s.get("area"))
         vm, pm = _hook("_current_matrices", _current_matrices)(
             space, reg, s["width"], s["height"], float(s.get("clip_start") or 0.1))
-        return vm, pm, None, None, {}
-    return None, None, None, None, {}
+        return {"vm": vm, "pm": pm, "w": None, "h": None, "extra": {}}
+    return _empty_framing()
 
 
-def _degrade(s, mode, probe, msg, vm, pm, w, h, meta):
+def _degrade(s, mode, probe, msg, framing, meta):
     """降级决策 + 机位保障 → (err, hard)；都为 None 表示"不降级，继续走离屏"。
 
     current / camera 反解不出可信机位时返回 hard —— 它们没有"spec 机位"这条合理退路，
@@ -114,53 +118,60 @@ def _degrade(s, mode, probe, msg, vm, pm, w, h, meta):
     fb = _hook("fallback_for", fallback_for)(mode, probe, msg)
     if not fb["fallback"]:
         return None, (msg or None)
-    meta["framing_inverse"] = _frame_from_matrices(s, vm, pm, w, h)
+    meta["framing_inverse"] = _frame_from_matrices(s, framing)
     if mode in ("current", "camera") and meta["framing_inverse"] != "ok":
         return None, _framing_unavailable(meta["framing_inverse"])
     return fb["reason"], None
 
 
 def _offscreen_frame(s, mode, probe):
-    """viewport / current / camera 的统一离屏尝试 → (rgba, meta, err, hard, extra, (vm, pm))。
+    """viewport / current / camera 的统一离屏尝试 → {rgba, meta, err, hard, extra, vm, pm}。
 
     err 非空 = 该走 render.opengl 兜底（探针不可信 / 绘制抛异常）；
     hard 非空 = 直接 ok:false：语义错误（PANO / 没有相机），或 current/camera 拿不到可信机位。
     viewport 没有 3D 视口时按 spec 的 from/look_at 兜底是合理的（它本来就是 spec 驱动），
     current/camera 不行 —— 那会把默认机位当成用户机位。
     """
-    vm = pm = w = h = None
     meta = {}
     extra = {}
+    empty = _empty_framing()
+
+    def _result(rgba=None, cap_meta=None, err=None, hard=None, framing=empty):
+        return {
+            "rgba": rgba,
+            "meta": cap_meta if cap_meta is not None else meta,
+            "err": err,
+            "hard": hard,
+            "extra": extra,
+            "vm": framing["vm"],
+            "pm": framing["pm"],
+        }
+
     try:
-        vm, pm, w, h, framing_extra = _framing(s, mode)
+        framing = _framing(s, mode)
     except Exception as e:
         msg = "%s: %s" % (type(e).__name__, e)
         if isinstance(e, _HardCaptureError) or "unsupported:" in msg:
-            return None, meta, None, msg, extra, (None, None)
+            return _result(hard=msg)
         if mode in ("current", "camera"):
             meta["framing_inverse"] = "skipped: %s" % msg
-            return None, meta, None, _framing_unavailable(meta["framing_inverse"]), extra, (None, None)
-        err, hard = _degrade(s, mode, probe, msg, None, None, None, None, meta)
-        return None, meta, err, hard, extra, (None, None)
-    extra.update(framing_extra)
-    err, hard = _degrade(s, mode, probe, None, vm, pm, w, h, meta)
+            return _result(hard=_framing_unavailable(meta["framing_inverse"]))
+        err, hard = _degrade(s, mode, probe, msg, empty, meta)
+        return _result(err=err, hard=hard)
+    extra.update(framing["extra"])
+    err, hard = _degrade(s, mode, probe, None, framing, meta)
     if err or hard:
-        return None, meta, err, hard, extra, (vm, pm)
+        return _result(err=err, hard=hard, framing=framing)
     cap_vp = _hook("_capture_viewport", _capture_viewport)
     try:
-        if mode == "camera":
-            rgba, cap_meta = cap_vp(s, vm, pm, w, h)
-        elif mode == "current":
-            rgba, cap_meta = cap_vp(s, vm, pm)
-        else:
-            rgba, cap_meta = cap_vp(s)
+        rgba, cap_meta = cap_vp(s, framing["vm"], framing["pm"], framing["w"], framing["h"])
     except Exception as e:
         msg = "%s: %s" % (type(e).__name__, e)
         if "unsupported:" in msg:
-            return None, meta, None, msg, extra, (vm, pm)
-        err, hard = _degrade(s, mode, probe, msg, vm, pm, w, h, meta)
-        return None, meta, err, hard, extra, (vm, pm)
-    return rgba, (cap_meta or {}), None, None, extra, (vm, pm)
+            return _result(hard=msg, framing=framing)
+        err, hard = _degrade(s, mode, probe, msg, framing, meta)
+        return _result(err=err, hard=hard, framing=framing)
+    return _result(rgba=rgba, cap_meta=(cap_meta or {}), framing=framing)
 
 
 def _capture_render(s):
@@ -223,80 +234,53 @@ def _capture_render(s):
     return None, {"method": "render.opengl", "engine": s["engine"], "output": s["path"]}
 
 
-def capture(spec_json, probe=None):
-    """出图主入口：按 spec 出一帧 PNG，返回 JSON（含路径/尺寸/矩阵/耗时/verdict）。
-
-    probe 可选注入（单测 / 上层复用自己的探针结论）；缺省时离屏模式自己跑一次探针。
-    mode=render 是兜底终点，不跑探针。
-    """
-    t0 = time.perf_counter()
-    s = _spec(json.loads(spec_json) if isinstance(spec_json, str) else spec_json)
-    path = s["path"]
-    d = os.path.dirname(path)
-    if d and not os.path.isdir(d):
-        os.makedirs(d, exist_ok=True)
-    meta = {}
-    rgba = None
-    mode = s["mode"].lower()
-    err = None
-    vm = pm = None
-    extra = {}
-    if s.get("fit"):
-        try:
-            extra["fit"] = _hook("_fit_camera", _fit_camera)(s)
-        except Exception as e:
-            return _j({"ok": False, "verdict": "fail", "mode": mode,
-                       "error": "%s: %s" % (type(e).__name__, e),
-                       "hint": "fit=object|scene 或 fit=<对象名>；也可以显式给 from/look_at"})
-    if mode in ("viewport", "current", "camera"):
-        if probe is None:
-            probe = _hook("readback_probe", readback_probe)()
-        rgba, meta, err, hard, extra2, (vm, pm) = _offscreen_frame(s, mode, probe)
-        extra.update(extra2)
-        meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
-        if hard:
-            bad = {"ok": False, "verdict": "fail", "verdict_reason": hard, "mode": mode, "error": hard}
-            if hard.startswith("framing_unavailable:"):
-                bad["hint"] = _FRAMING_HINT
-            bad["meta"] = meta
-            return _j(bad)
-        if err:
-            mode = "render"          # 自动降级：探针不可信 / 没有 3D 视口 / 绘制抛异常
-    meta["fallback_from"] = err      # 唯一一份（issue #14 要求放 meta）
+def _matrix_pair(s, vm=None, pm=None):
     make_vm = _hook("make_view_matrix", make_view_matrix)
     make_pm = _hook("make_proj_matrix", make_proj_matrix)
-    bbox_fn = _hook("_scene_bbox", _scene_bbox)
-    if rgba is None:
-        rgba, meta2 = _hook("_capture_render", _capture_render)(s)
-        meta.update(meta2 or {})
-        if not os.path.isfile(path):
-            reason = err or "出图失败（viewport 与 render 两条路都没产出）"
-            return _j({"ok": False, "verdict": "fail", "verdict_reason": reason,
-                       "error": reason, "mode": mode, "meta": meta})
-        size = os.path.getsize(path)
-        bbox_r = bbox_fn()
-        metrics_r = _frame_metrics(s, bbox_r)
-        need_diag_r = bool(s.get("diagnostics")) or int(size) < EMPTY_PNG_BYTES
-        warn_r = _near_clip_note(s, bbox_r, 0.0) if need_diag_r else None
-        out_r = {"ok": True, "verdict": "degraded" if err else "pass", "verdict_reason": err,
-                 "mode": mode, "path": path, "bytes": size,
-                 "width": s["width"], "height": s["height"],
-                 "diagnostics": need_diag_r,
-                 "coverage_estimate": None, "scene_bbox": bbox_r,
-                 "warning": (warn_r or (None if bbox_r else (_empty_frame_note(0.0, None, s) if need_diag_r else None))),
-                 "px_per_mm": metrics_r["px_per_mm"],
-                 "visible_threshold_mm": metrics_r["visible_threshold_mm"],
-                 "clip_start": s["clip_start"], "frame_metrics": metrics_r,
-                 "matrix": {"view": [[round(v, 6) for v in r] for r in make_vm(s["from"], s["look_at"])],
-                            "proj": [[round(v, 6) for v in r] for r in make_pm(
-                                s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
-                                s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])]},
-                 "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
-        out_r.update(extra)
-        return _j(out_r)
+    resolved_vm = vm if vm is not None else make_vm(s["from"], s["look_at"])
+    resolved_pm = pm if pm is not None else make_pm(
+        s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
+        s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])
+    return {
+        "view": [[round(v, 6) for v in r] for r in resolved_vm],
+        "proj": [[round(v, 6) for v in r] for r in resolved_pm],
+    }
+
+
+def _render_receipt(s, mode, meta, err, extra, t0):
+    path = s["path"]
+    _rgba, meta2 = _hook("_capture_render", _capture_render)(s)
+    meta.update(meta2 or {})
+    if not os.path.isfile(path):
+        reason = err or "出图失败（viewport 与 render 两条路都没产出）"
+        return _j({"ok": False, "verdict": "fail", "verdict_reason": reason,
+                   "error": reason, "mode": mode, "meta": meta})
+    size = os.path.getsize(path)
+    bbox = _hook("_scene_bbox", _scene_bbox)()
+    metrics = _frame_metrics(s, bbox)
+    need_diag = bool(s.get("diagnostics")) or int(size) < EMPTY_PNG_BYTES
+    warn = _near_clip_note(s, bbox, 0.0) if need_diag else None
+    if warn is None and not bbox and need_diag:
+        warn = _empty_frame_note(0.0, None, s)
+    out = {"ok": True, "verdict": "degraded" if err else "pass", "verdict_reason": err,
+           "mode": mode, "path": path, "bytes": size,
+           "width": s["width"], "height": s["height"],
+           "diagnostics": need_diag,
+           "coverage_estimate": None, "scene_bbox": bbox, "warning": warn,
+           "px_per_mm": metrics["px_per_mm"],
+           "visible_threshold_mm": metrics["visible_threshold_mm"],
+           "clip_start": s["clip_start"], "frame_metrics": metrics,
+           "matrix": _matrix_pair(s),
+           "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
+    out.update(extra)
+    return _j(out)
+
+
+def _offscreen_receipt(s, mode, rgba, vm, pm, meta, extra, t0):
+    path = s["path"]
     n = _hook("write_png", write_png)(path, s["width"], s["height"], rgba)
     cov = _coverage(rgba, s["width"], s["height"], None)
-    bbox = bbox_fn()
+    bbox = _hook("_scene_bbox", _scene_bbox)()
     metrics = _frame_metrics(s, bbox)
     need_diag = bool(s.get("diagnostics")) or int(n) < EMPTY_PNG_BYTES or cov <= 0.004
     in_frame = margin_px = None
@@ -317,12 +301,53 @@ def capture(spec_json, probe=None):
            "px_per_mm": metrics["px_per_mm"],
            "visible_threshold_mm": metrics["visible_threshold_mm"],
            "frame_metrics": metrics, "clip_start": s["clip_start"],
-           "matrix": {"view": [[round(v, 6) for v in r] for r in
-                               (vm if vm is not None else make_vm(s["from"], s["look_at"]))],
-                      "proj": [[round(v, 6) for v in r] for r in
-                               (pm if pm is not None else make_pm(
-                                   s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
-                                   s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"]))]},
+           "matrix": _matrix_pair(s, vm, pm),
            "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
     out.update(extra)
     return _j(out)
+
+
+def capture(spec_json, probe=None):
+    """出图主入口：按 spec 出一帧 PNG，返回 JSON（含路径/尺寸/矩阵/耗时/verdict）。
+
+    probe 可选注入（单测 / 上层复用自己的探针结论）；缺省时离屏模式自己跑一次探针。
+    mode=render 是兜底终点，不跑探针。
+    """
+    t0 = time.perf_counter()
+    s = _spec(json.loads(spec_json) if isinstance(spec_json, str) else spec_json)
+    d = os.path.dirname(s["path"])
+    if d and not os.path.isdir(d):
+        os.makedirs(d, exist_ok=True)
+    meta = {}
+    rgba = None
+    mode = s["mode"].lower()
+    err = None
+    vm = pm = None
+    extra = {}
+    if s.get("fit"):
+        try:
+            extra["fit"] = _hook("_fit_camera", _fit_camera)(s)
+        except Exception as e:
+            return _j({"ok": False, "verdict": "fail", "mode": mode,
+                       "error": "%s: %s" % (type(e).__name__, e),
+                       "hint": "fit=object|scene 或 fit=<对象名>；也可以显式给 from/look_at"})
+    if mode in ("viewport", "current", "camera"):
+        if probe is None:
+            probe = _hook("readback_probe", readback_probe)()
+        frame = _offscreen_frame(s, mode, probe)
+        rgba, meta, err, hard = frame["rgba"], frame["meta"], frame["err"], frame["hard"]
+        vm, pm = frame["vm"], frame["pm"]
+        extra.update(frame["extra"])
+        meta["readback_probe"] = probe   # 回执必须能自证"这次为什么用这条路"（#14 无静默）
+        if hard:
+            bad = {"ok": False, "verdict": "fail", "verdict_reason": hard, "mode": mode, "error": hard}
+            if hard.startswith("framing_unavailable:"):
+                bad["hint"] = _FRAMING_HINT
+            bad["meta"] = meta
+            return _j(bad)
+        if err:
+            mode = "render"          # 自动降级：探针不可信 / 没有 3D 视口 / 绘制抛异常
+    meta["fallback_from"] = err      # 唯一一份（issue #14 要求放 meta）
+    if rgba is None:
+        return _render_receipt(s, mode, meta, err, extra, t0)
+    return _offscreen_receipt(s, mode, rgba, vm, pm, meta, extra, t0)

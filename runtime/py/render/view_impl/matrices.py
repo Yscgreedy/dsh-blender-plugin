@@ -154,14 +154,18 @@ def camera_from_matrices(vm, pm, w, h, sensor=36.0, sensor_fit="AUTO"):
             "sensor": float(sensor), "sensor_fit": "AUTO"}
 
 
-def _frame_from_matrices(s, vm, pm, w, h):
-    """把 vm/pm 反解回临时相机参数并写回 spec → 状态串（"ok" / "skipped: …" / "<异常>"）。
+def _frame_from_matrices(s, framing):
+    """把 framing（{vm, pm, w, h}）反解回临时相机参数并写回 spec → 状态串（"ok" / "skipped: …" / "<异常>"）。
 
     状态串由调用方写进 meta.framing_inverse（只此一处）；失败时**不改 spec**，
     由 current / camera 分支据此 fail-closed，绝不拿默认机位出图。
     """
+    vm = framing.get("vm") if framing else None
+    pm = framing.get("pm") if framing else None
     if vm is None or pm is None:
         return "skipped: no matrices"
+    w = framing.get("w")
+    h = framing.get("h")
     try:
         inv = _hook("camera_from_matrices", camera_from_matrices)(
             vm, pm, int(w or s["width"]), int(h or s["height"]),

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-03 `view.py` → facade + `view_impl/` 切片（#41）
+
+- **结构切片**：`runtime/py/render/view.py` 收敛为 16 行 `_facade.load_impl("render", "view")` 入口，
+  实现拆至 `runtime/py/render/view_impl/`（`common` / `readback` / `matrices` / `diag` / `capture` /
+  `gui` / `host` / `api`），所有子文件 ≤ 310 行；删除 `config/exceptions.json` 中的 `EXC-FILE-BUDGET-VIEW-PY`
+  行预算豁免，并从 `config/function-budget-allowlist.json` 移除拆分后低于 80 行的 `capture()` 条目。
+- **契约与清理**：`K.dsh_view_api`、`view_capture` 端口、`/view` 路由与 `blender_see` 三模式回执字段不变；
+  `_offscreen_frame` / `_degrade` / `_frame_from_matrices` 收敛为 `framing` 字典传参与结构化返回，
+  消除 `(vm, pm, w, h)` 四参穿透、6 元组返回及重复 `mode` 级联。
+
 ### 2026-11-30 供应商图像像素预算（拼图面积闸 + 回执 budget）
 
 - **缺口**：拼图此前只约束「总宽不超过 1700 px」，按推荐配方实测 9 格 = 1.68M、**12 格 = 2.22M**、**16 格 = 3.32M** ——
