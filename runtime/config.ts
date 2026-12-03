@@ -34,6 +34,7 @@ import {
   winLocalAppData,
 } from './config/platform.js'
 import { envSnapshot, envValue, readEnv } from './config/env.js'
+import { parseTraceMode } from './http/trace.js'
 
 /** 平台事实层转出：公开 API 仍是 runtime/config.ts 这一条路（调用点全仓 50+ 处）。 */
 export {
@@ -377,6 +378,13 @@ const QUEUE = readQueueSettings(FILE.cfg, process.env, FILE.from)
 /** 图像像素预算：解析与 profile 表都在 runtime/config-image.ts（供应商二次缩放的唯一口径）。 */
 const IMAGE = readImageBudget(FILE.cfg, process.env, FILE.from)
 
+/** 会话调用分布统计（#58）：opt-in 环境变量 DSH_BLENDER_TRACE（默认 off；1=元数据；verbose=附带脱敏摘要）。 */
+const TRACE_SETTING = (() => {
+  const env = readEnv('DSH_BLENDER_TRACE')
+  if (!env) return { mode: 'off' as const, source: 'default' }
+  return { mode: parseTraceMode(env.value), source: env.source }
+})()
+
 /** blender.exe 探测在 runtime/blender-detect.ts（可注入依赖；Windows 含 Steam 库）。
  *  config.ts 不再转出 detectBlenderExe：需要探测结果的调用方直接 import blender-detect.js；
  *  这里只用一次（模块级 CFG），探测来源见 CFG.source.blenderExe。
@@ -471,6 +479,8 @@ export const CFG = {
    * 生产者侧按它做面积闸，回执按它算"预计被压多少"。解析见 runtime/config-image.ts。
    */
   image: IMAGE,
+  /** 会话调用分布统计开关（#58）：默认 off（零磁盘 IO），1=脱敏元数据，verbose=附带脱敏摘要。 */
+  trace: TRACE_SETTING,
   // 溯源（doctor/日志/教程排查用）
   source: { configFile: FILE.from, workDir: WORK.from, blenderExe: BLENDER.from },
 }
