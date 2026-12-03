@@ -15,6 +15,8 @@ import { SpawnJobExecutor } from '../core/queue/spawn-executor.js'
 import { installPresencePublisher } from './presence-push.js'
 import { gatewayInstances } from '../transport/addon-handshake.js'
 import { createRouter } from '../http/router.js'
+import { createTraceRecorder } from '../http/trace.js'
+import type { TraceRecorder } from '../http/trace.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
 import type { EngineSurface } from '../core/engine/types.js'
@@ -31,6 +33,8 @@ export interface GatewayAppOptions extends AddonGatewayOptions {
    * 才会真的排定 process.exit —— 测试里进程不能自己死。
    */
   selfExit?: boolean
+  /** Opt-in Trace 写入器覆盖（单测用；默认按 CFG.trace 构造）。 */
+  trace?: TraceRecorder | null
 }
 
 export interface GatewayApp {
@@ -44,6 +48,7 @@ export interface GatewayApp {
   host: string
   routes: string[]
   owner: GatewayOwner | null
+  trace: TraceRecorder | null
   close: () => void
 }
 
@@ -114,6 +119,12 @@ function runningJobCount(queue: JobQueue | null): number {
   const byState = queue.perf().byState as Record<string, unknown> | undefined
   const running = Number(byState ? byState.running : 0)
   return Number.isFinite(running) && running > 0 ? Math.floor(running) : 0
+}
+
+function resolveTrace(opts: GatewayAppOptions): TraceRecorder | null {
+  return opts.trace !== undefined
+    ? opts.trace
+    : createTraceRecorder({ mode: CFG.trace.mode, workDir: CFG.workDirWsl })
 }
 
 /** Build the Gateway app without listening; tests and the process entry share it. */
@@ -203,9 +214,10 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
       pid: process.pid,
     },
   }
+  const trace = resolveTrace(opts)
   const routes = createRoutes(E)
   const server = http.createServer(
-    createRouter({ HOST: host, PORT: port, bump, routes, sessionRegistry }),
+    createRouter({ HOST: host, PORT: port, bump, routes, sessionRegistry, trace }),
   )
   addonGateway.attach(server)
   const app: GatewayApp = {
@@ -219,6 +231,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     host,
     routes: CONTRACT_ROUTES,
     owner: null,
+    trace,
     close: () => {
       try {
         engine.stop()

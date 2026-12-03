@@ -183,7 +183,7 @@ function resolvedConfig(extra: Record<string, string> = {}) {
   const code =
     'import(' +
     JSON.stringify(pathToFileURL(pkgPath('lib', 'runtime', 'config.js')).href) +
-    ').then((m) => console.log(JSON.stringify({ features: m.CFG.features, env: m.describeConfig().env })))'
+    ').then((m) => console.log(JSON.stringify({ features: m.CFG.features, trace: m.CFG.trace, env: m.describeConfig().env })))'
   const raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
     encoding: 'utf8',
     env: cleanEnv(extra),
@@ -197,6 +197,7 @@ function resolvedConfig(extra: Record<string, string> = {}) {
       virtualGuiMax: number
       virtualGuiMaxSource: string
     }
+    trace: { mode: string; source: string }
     env: Record<string, string | null>
   }
 }
@@ -213,6 +214,7 @@ describe('runtime/config.ts resolved through the env schema', () => {
     expect(out.features.virtualGui).toBe('')
     expect(out.features.source).toBe('default')
     expect(out.features.virtualGuiMaxSource).toBe('default')
+    expect(out.trace).toEqual({ mode: 'off', source: 'default' })
     expect(out.env).toEqual({
       DSH_BLENDER_WORKDIR: null,
       DSH_BLENDER_EXE: null,
@@ -220,5 +222,12 @@ describe('runtime/config.ts resolved through the env schema', () => {
       DSH_BLENDER_ADDON_PROTOCOL: null,
       DSH_BLENDER_CONFIG: path.join(FAKE_HOME, 'does-not-exist.json'),
     })
+  })
+
+  it('resolves DSH_BLENDER_TRACE to mode 1 / verbose when configured', () => {
+    const out1 = resolvedConfig({ DSH_BLENDER_TRACE: '1' })
+    expect(out1.trace).toEqual({ mode: '1', source: 'env:DSH_BLENDER_TRACE' })
+    const outV = resolvedConfig({ DSH_BLENDER_TRACE: 'verbose' })
+    expect(outV.trace).toEqual({ mode: 'verbose', source: 'env:DSH_BLENDER_TRACE' })
   })
 })

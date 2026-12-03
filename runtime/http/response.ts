@@ -1,10 +1,13 @@
 import type { ServerResponse, IncomingMessage } from 'node:http'
 import { errorMessage, errorField } from '../foundation/json.js'
 import { normalizeAvailability } from '../core/availability.js'
+import { currentTrace, recordTraceRequestBody, recordTraceResponse } from './trace.js'
 // HTTP 响应原语：JSON / ndjson 流式 / 请求体读取 / 宿主 CORS。
 // 状态码、content-type、cache-control、心跳间隔（15 s）、body 上限（4 MiB）全部不变。
 function json(res: ServerResponse, code: number, obj: unknown): void {
-  const body = JSON.stringify(normalizeAvailability(obj))
+  const normalized = normalizeAvailability(obj)
+  const body = JSON.stringify(normalized)
+  recordTraceResponse(normalized, body)
   res.writeHead(code, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
@@ -47,8 +50,10 @@ async function streamJson(
   }
   done = true
   clearInterval(hb)
+  const finalLine = JSON.stringify(obj)
+  recordTraceResponse(obj, finalLine)
   try {
-    res.write(JSON.stringify(obj) + '\n')
+    res.write(finalLine + '\n')
   } catch (e) {
     /* ignore */
   }
@@ -57,6 +62,7 @@ async function streamJson(
 }
 
 function readBody(req: IncomingMessage, limit = 1 << 22): Promise<string> {
+  const traceCap = currentTrace()
   return new Promise((resolve, reject) => {
     let n = 0
     const chunks: Buffer[] = []
@@ -69,7 +75,11 @@ function readBody(req: IncomingMessage, limit = 1 << 22): Promise<string> {
       }
       chunks.push(c)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8')
+      if (traceCap) recordTraceRequestBody(text, traceCap)
+      resolve(text)
+    })
     req.on('error', reject)
   })
 }

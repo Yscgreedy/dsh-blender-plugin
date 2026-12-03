@@ -109,6 +109,12 @@ export const ENV_SCHEMA = {
     owner: 'config',
     docGap: null,
   },
+  DSH_BLENDER_TRACE: {
+    fileKey: null,
+    fallback: null,
+    owner: 'config',
+    docGap: null,
+  },
   DSH_BLENDER_USER_CONFIG: {
     fileKey: 'blenderUserConfig',
     fallback: null,
