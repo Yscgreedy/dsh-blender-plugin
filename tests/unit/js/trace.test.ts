@@ -1,0 +1,407 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { createRouter } from '../../../runtime/http/router.js'
+import { json, readBody } from '../../../runtime/http/response.js'
+import {
+  buildTraceRecord,
+  countCodeStats,
+  createTraceRecorder,
+  parseTraceMode,
+  redactText,
+  sanitizeSessionId,
+} from '../../../runtime/http/trace.js'
+import {
+  formatTraceSummary,
+  parseJsonlText,
+  summarizeTraceRecords,
+} from '../../../scripts/trace-summary.mjs'
+
+const TMP_DIRS: string[] = []
+function makeTmpDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-test-'))
+  TMP_DIRS.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (TMP_DIRS.length) {
+    const dir = TMP_DIRS.pop()!
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch {
+      /* best-effort cleanup */
+    }
+  }
+})
+
+async function sendJson(
+  server: http.Server,
+  routePath: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') throw new Error('server not listening')
+  const payload = JSON.stringify(body)
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: addr.port,
+        path: routePath,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(payload),
+          ...headers,
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (c: Buffer) => chunks.push(c))
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          resolve({
+            status: res.statusCode || 0,
+            data: JSON.parse(text) as Record<string, unknown>,
+          })
+        })
+      },
+    )
+    req.on('error', reject)
+    req.write(payload)
+    req.end()
+  })
+}
+
+describe('parseTraceMode & sanitization helpers', () => {
+  it('parses off, 1, and verbose modes accurately', () => {
+    expect(parseTraceMode(undefined)).toBe('off')
+    expect(parseTraceMode('')).toBe('off')
+    expect(parseTraceMode('0')).toBe('off')
+    expect(parseTraceMode('off')).toBe('off')
+    expect(parseTraceMode('false')).toBe('off')
+    expect(parseTraceMode('1')).toBe('1')
+    expect(parseTraceMode('true')).toBe('1')
+    expect(parseTraceMode('verbose')).toBe('verbose')
+    expect(parseTraceMode('VERBOSE')).toBe('verbose')
+    expect(parseTraceMode('unknown')).toBe('off')
+  })
+
+  it('strips secrets, tokens, and base64 image payloads', () => {
+    const raw =
+      'token=supersecret123 Bearer abcdef.123456 data:image/png;base64,iVBORw0KGgoAAAANSUhEUg== ghp_1234567890abcdefghij'
+    const redacted = redactText(raw, 200)
+    expect(redacted).not.toContain('supersecret123')
+    expect(redacted).not.toContain('abcdef.123456')
+    expect(redacted).not.toContain('iVBORw0KGgo')
+    expect(redacted).not.toContain('ghp_1234567890')
+    expect(redacted).toContain('[REDACTED]')
+  })
+
+  it('sanitizes session IDs against path traversal and counts non-empty code lines', () => {
+    expect(sanitizeSessionId('../evil/sess:01')).toBe('_evil_sess_01')
+    expect(sanitizeSessionId('')).toBe('anonymous')
+    expect(countCodeStats('import bpy\n\n  # comment\nx = 1\n  \n')).toEqual({
+      chars: 33,
+      lines: 3,
+    })
+  })
+})
+
+describe('createTraceRecorder & Gateway router integration', () => {
+  it('performs zero disk writes and creates no trace directory when mode is off', async () => {
+    const workDir = makeTmpDir()
+    const recorder = createTraceRecorder({ mode: 'off', workDir })
+    expect(recorder).toBeNull()
+
+    const router = createRouter({
+      HOST: '127.0.0.1',
+      PORT: 0,
+      bump: () => {},
+      trace: recorder,
+      routes: [
+        {
+          method: 'POST',
+          paths: ['/act'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, { ok: true })
+          },
+        },
+      ],
+    })
+    const server = http.createServer(router)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const resp = await sendJson(server, '/act', { code: 'import bpy\nx = 1' })
+      expect(resp.status).toBe(200)
+      expect(fs.existsSync(path.join(workDir, 'trace'))).toBe(false)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('writes sanitized JSONL metadata with length/byte metrics and no raw source code in mode 1', async () => {
+    const workDir = makeTmpDir()
+    const recorder = createTraceRecorder({
+      mode: '1',
+      workDir,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    })
+    expect(recorder).not.toBeNull()
+
+    const router = createRouter({
+      HOST: '127.0.0.1',
+      PORT: 0,
+      bump: () => {},
+      trace: recorder,
+      routes: [
+        {
+          method: 'POST',
+          paths: ['/act'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, {
+              ok: true,
+              verdict: 'pass',
+              warnings: ['non-manifold edge count = 2'],
+            })
+          },
+        },
+        {
+          method: 'POST',
+          paths: ['/plan'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, {
+              ok: false,
+              code: 'unknown_op',
+              did_you_mean: ['geo_box'],
+            })
+          },
+        },
+      ],
+    })
+    const server = http.createServer(router)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const secretCode =
+        'import bpy\napi_key="MY_TOP_SECRET_VALUE"\nbpy.ops.mesh.primitive_cube_add()\n'
+      const callerHeaders = {
+        'x-dsh-host-id': 'host-1',
+        'x-dsh-session-id': 'sess-alpha',
+        'x-dsh-agent-id': 'agent-main',
+        'x-dsh-agent-role': 'main',
+      }
+      await sendJson(server, '/act', { code: secretCode }, callerHeaders)
+      await sendJson(server, '/plan', { op: 'geo_bx', args: {} }, callerHeaders)
+      await recorder!.flush()
+
+      const files = fs.readdirSync(path.join(workDir, 'trace'))
+      expect(files.length).toBe(1)
+      expect(files[0]).toMatch(/^\d{4}-\d{2}-\d{2}_sess-alpha\.jsonl$/)
+      const rawText = fs.readFileSync(path.join(workDir, 'trace', files[0]), 'utf8')
+      expect(rawText).not.toContain('MY_TOP_SECRET_VALUE')
+      expect(rawText).not.toContain('primitive_cube_add')
+
+      const { records, malformed } = parseJsonlText(rawText)
+      expect(malformed).toBe(0)
+      expect(records.length).toBe(2)
+
+      const actRec = records[0] as Record<string, unknown>
+      expect(actRec.tool).toBe('blender_py')
+      expect(actRec.session).toBe('sess-alpha')
+      expect(actRec.caller).toBe('agent-main(main)')
+      expect(actRec.lang).toBe('py')
+      expect(actRec.code_chars).toBe(secretCode.length)
+      expect(actRec.code_lines).toBe(3)
+      expect(Number(actRec.req_bytes)).toBeGreaterThan(secretCode.length)
+      expect(Number(actRec.resp_bytes)).toBeGreaterThan(10)
+      expect(actRec.ok).toBe(true)
+      expect(actRec.verdict).toBe('pass')
+      expect(actRec.code_preview).toBeUndefined()
+
+      const planRec = records[1] as Record<string, unknown>
+      expect(planRec.tool).toBe('blender_op')
+      expect(planRec.op).toBe('geo_bx')
+      expect(planRec.ok).toBe(false)
+      expect(planRec.error_code).toBe('unknown_op')
+      expect(planRec.alias_or_typo_hits).toEqual(['geo_box'])
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('includes a redacted code_preview in verbose mode and fails open on disk write errors', async () => {
+    const workDir = makeTmpDir()
+    const failingRecorder = createTraceRecorder({
+      mode: 'verbose',
+      workDir,
+      appendFile: async () => {
+        throw new Error('ENOSPC: disk full')
+      },
+    })
+    expect(failingRecorder).not.toBeNull()
+
+    const router = createRouter({
+      HOST: '127.0.0.1',
+      PORT: 0,
+      bump: () => {},
+      trace: failingRecorder,
+      routes: [
+        {
+          method: 'POST',
+          paths: ['/act'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, { ok: true })
+          },
+        },
+      ],
+    })
+    const server = http.createServer(router)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const resp = await sendJson(server, '/act', {
+        code: 'import bpy\ntoken="secret_xyz"\nprint(1)',
+      })
+      expect(resp.status).toBe(200)
+      expect(resp.data.ok).toBe(true)
+      await expect(failingRecorder!.flush()).resolves.toBeUndefined()
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+
+    const built = buildTraceRecord(
+      {
+        t0: Date.now() - 12,
+        route: '/act',
+        method: 'POST',
+        caller: null,
+        instanceTarget: null,
+        verbose: true,
+        reqBytes: 40,
+        respBytes: 20,
+        reqMeta: {
+          target: 'gui',
+          op: null,
+          irOps: null,
+          lang: 'py',
+          codeChars: 35,
+          codeLines: 2,
+          codePreview: redactText('import bpy\ntoken="secret_xyz"'),
+        },
+        respMeta: { ok: true, verdict: null, errorCode: null, aliasOrTypoHits: [], warns: [] },
+      },
+      'verbose',
+    )
+    expect(built.code_preview).toContain('import bpy')
+    expect(built.code_preview).not.toContain('secret_xyz')
+    expect(built.code_preview).toContain('[REDACTED]')
+  })
+})
+
+describe('scripts/trace-summary.mjs aggregation', () => {
+  it('computes distributions, percentiles, escape-hatch ratios, safety events, and long bpy hotspots', () => {
+    const records = [
+      {
+        ts: '2026-12-03T10:00:00Z',
+        session: 's1',
+        tool: 'blender_op',
+        op: 'geo_box',
+        ms: 10,
+        ok: true,
+        verdict: 'pass',
+        error_code: null,
+        alias_or_typo_hits: [],
+        req_bytes: 100,
+        resp_bytes: 300,
+      },
+      {
+        ts: '2026-12-03T10:00:01Z',
+        session: 's1',
+        tool: 'blender_op',
+        op: 'geo_bx',
+        ms: 20,
+        ok: false,
+        verdict: 'fail',
+        error_code: 'unknown_op',
+        alias_or_typo_hits: ['geo_box'],
+        req_bytes: 120,
+        resp_bytes: 250,
+      },
+      {
+        ts: '2026-12-03T10:00:02Z',
+        session: 's1',
+        tool: 'blender_py',
+        target: 'gui',
+        lang: 'py',
+        ms: 150,
+        ok: false,
+        verdict: 'fail',
+        error_code: 'human_modified',
+        code_chars: 3200,
+        code_lines: 85,
+        req_bytes: 3300,
+        resp_bytes: 400,
+      },
+      {
+        ts: '2026-12-03T10:00:03Z',
+        session: 's2',
+        tool: 'blender_eval',
+        lang: 'js',
+        ir_ops: ['box', 'bevel', 'cut'],
+        ms: 45,
+        ok: true,
+        verdict: 'degraded',
+        error_code: 'scope_violation',
+        code_chars: 420,
+        code_lines: 12,
+        req_bytes: 500,
+        resp_bytes: 600,
+      },
+      {
+        ts: '2026-12-03T10:00:04Z',
+        session: 's2',
+        tool: 'blender_eval',
+        lang: 'recipe',
+        ir_ops: ['box', 'cut'],
+        ms: 30,
+        ok: true,
+        verdict: 'pass',
+        code_chars: 300,
+        code_lines: 10,
+        req_bytes: 380,
+        resp_bytes: 500,
+      },
+    ]
+
+    const summary = summarizeTraceRecords(records, { top: 5, longLines: 60, longChars: 2500 })
+    expect(summary.totalCalls).toBe(5)
+    expect(summary.sessions).toBe(2)
+    expect(summary.ok).toBe(3)
+    expect(summary.fail).toBe(2)
+    expect(summary.degraded).toBe(1)
+    expect(summary.latencyMs.p50).toBe(30)
+    expect(summary.latencyMs.p95).toBe(150)
+    expect(summary.escapeHatch.py).toBe(1)
+    expect(summary.escapeHatch.js).toBe(1)
+    expect(summary.escapeHatch.recipe).toBe(1)
+    expect(summary.safetyEvents).toEqual({ humanConflicts: 1, scopeViolations: 1 })
+    expect(summary.topIrOps[0]).toEqual({ key: 'box', count: 2 })
+    expect(summary.topAliasOrTypoHits[0]).toEqual({ key: 'geo_box', count: 1 })
+    expect(summary.codeLength.bpy.chars.p50).toBe(3200)
+    expect(summary.codeLength.bpy.lines.p90).toBe(85)
+    expect(summary.longBpyHotspots.length).toBe(1)
+    expect(summary.longBpyHotspots[0].code_lines).toBe(85)
+
+    const report = formatTraceSummary(summary)
+    expect(report).toContain('DSH Blender Trace Summary')
+    expect(report).toContain('Long bpy hotspots')
+    expect(report).toContain('85 lines / 3200 chars')
+  })
+})

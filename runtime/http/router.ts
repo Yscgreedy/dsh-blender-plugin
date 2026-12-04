@@ -7,6 +7,8 @@ import { callerFromRequest, runWithCaller } from './caller.js'
 import { callerInstanceId } from './target.js'
 import { runWithInstance } from '../transport/instance-target.js'
 import type { SessionRegistry } from '../core/sessions/registry.js'
+import { buildTraceRecord, runWithTrace } from './trace.js'
+import type { TraceCapture, TraceRecorder } from './trace.js'
 
 export interface RouteDef {
   method?: string | null
@@ -22,6 +24,8 @@ export interface RouterDeps {
   routes: RouteDef[]
   /** Gateway 装配好的会话注册表：调用方会话 → 目标 Blender 实例。 */
   sessionRegistry?: SessionRegistry | null
+  /** Opt-in 会话调用分布统计写入器（#58）；未启用时为 null，零开销。 */
+  trace?: TraceRecorder | null
 }
 export function createRouter(E: RouterDeps) {
   const routes = E.routes
@@ -40,7 +44,29 @@ export function createRouter(E: RouterDeps) {
         // 3.1 多实例：把"这次请求该驱动哪个 Blender"一次定下来（调用方会话的实例），
         // 否则 addon.send 省略 instanceId 时会报 ambiguity，plan op 直接变成死路。
         const target = callerInstanceId(caller, E.sessionRegistry ?? null)
-        await runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
+        const exec = () =>
+          runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
+        if (!E.trace) {
+          await exec()
+        } else {
+          const cap: TraceCapture = {
+            t0: Date.now(),
+            route: p,
+            method: req.method || 'GET',
+            caller,
+            instanceTarget: target,
+            verbose: E.trace.mode === 'verbose',
+            reqBytes: 0,
+            respBytes: 0,
+            reqMeta: null,
+            respMeta: null,
+          }
+          try {
+            await runWithTrace(cap, exec)
+          } finally {
+            void E.trace.record(buildTraceRecord(cap, E.trace.mode))
+          }
+        }
         return
       }
       json(res, 404, { ok: false, error: 'not found', path: p })
