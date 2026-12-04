@@ -7,7 +7,7 @@ import { callerFromRequest, runWithCaller } from './caller.js'
 import { callerInstanceId } from './target.js'
 import { runWithInstance } from '../transport/instance-target.js'
 import type { SessionRegistry } from '../core/sessions/registry.js'
-import { buildTraceRecord, runWithTrace } from './trace.js'
+import { buildTraceRecord, runWithTrace, shouldTraceRoute } from './trace.js'
 import type { TraceCapture, TraceRecorder } from './trace.js'
 
 export interface RouteDef {
@@ -46,7 +46,8 @@ export function createRouter(E: RouterDeps) {
         const target = callerInstanceId(caller, E.sessionRegistry ?? null)
         const exec = () =>
           runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
-        if (!E.trace) {
+        // 轮询路由（/host/selection/latest）不进 trace：没有 capture 就不会有请求/响应体采集。
+        if (!E.trace || !shouldTraceRoute(p)) {
           await exec()
         } else {
           const cap: TraceCapture = {
