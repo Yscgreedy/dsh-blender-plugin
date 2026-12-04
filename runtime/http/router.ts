@@ -7,7 +7,7 @@ import { callerFromRequest, runWithCaller } from './caller.js'
 import { callerInstanceId } from './target.js'
 import { runWithInstance } from '../transport/instance-target.js'
 import type { SessionRegistry } from '../core/sessions/registry.js'
-import { buildTraceRecord, runWithTrace, shouldTraceRoute } from './trace.js'
+import { buildTraceRecord, runWithTrace, shouldTraceCall } from './trace.js'
 import type { TraceCapture, TraceRecorder } from './trace.js'
 
 export interface RouteDef {
@@ -46,8 +46,8 @@ export function createRouter(E: RouterDeps) {
         const target = callerInstanceId(caller, E.sessionRegistry ?? null)
         const exec = () =>
           runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
-        // 轮询路由（/host/selection/latest）不进 trace：没有 capture 就不会有请求/响应体采集。
-        if (!E.trace || !shouldTraceRoute(p)) {
+        // 只记录模型调用：UI 轮询没有 x-dsh-* 头，宿主控制路径是 host-control，两者都不建 capture。
+        if (!E.trace || !shouldTraceCall(p, caller)) {
           await exec()
         } else {
           const cap: TraceCapture = {

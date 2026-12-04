@@ -12,7 +12,7 @@ import {
   parseTraceMode,
   redactText,
   sanitizeSessionId,
-  shouldTraceRoute,
+  shouldTraceCall,
 } from '../../../runtime/http/trace.js'
 import {
   formatTraceSummary,
@@ -103,11 +103,25 @@ describe('parseTraceMode & sanitization helpers', () => {
     expect(redacted).toContain('[REDACTED]')
   })
 
-  it('skips the host selection polling route and records every modeling route', () => {
-    expect(shouldTraceRoute('/host/selection/latest')).toBe(false)
-    expect(shouldTraceRoute('/host/selection')).toBe(true)
-    expect(shouldTraceRoute('/act')).toBe(true)
-    expect(shouldTraceRoute('/plan')).toBe(true)
+  it('records only agent-attributed calls: no UI polling, no host-control, no anonymous', () => {
+    const modelCaller = {
+      hostId: 'host-1',
+      dshSessionId: 'sess-alpha',
+      agentId: 'agent-main',
+      role: 'main' as const,
+    }
+    expect(shouldTraceCall('/host/selection/latest', modelCaller)).toBe(false)
+    expect(shouldTraceCall('/host/selection', modelCaller)).toBe(true)
+    expect(shouldTraceCall('/act', modelCaller)).toBe(true)
+    expect(shouldTraceCall('/plan', modelCaller)).toBe(true)
+    expect(shouldTraceCall('/act', null)).toBe(false)
+    expect(
+      shouldTraceCall('/act', {
+        ...modelCaller,
+        dshSessionId: 'host-control',
+        agentId: 'host-control',
+      }),
+    ).toBe(false)
   })
 
   it('sanitizes session IDs against path traversal and counts non-empty code lines', () => {
@@ -274,9 +288,17 @@ describe('createTraceRecorder & Gateway router integration', () => {
     const server = http.createServer(router)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     try {
-      const resp = await sendJson(server, '/act', {
-        code: 'import bpy\ntoken="secret_xyz"\nprint(1)',
-      })
+      const resp = await sendJson(
+        server,
+        '/act',
+        { code: 'import bpy\ntoken="secret_xyz"\nprint(1)' },
+        {
+          'x-dsh-host-id': 'host-1',
+          'x-dsh-session-id': 'sess-alpha',
+          'x-dsh-agent-id': 'agent-main',
+          'x-dsh-agent-role': 'main',
+        },
+      )
       expect(resp.status).toBe(200)
       expect(resp.data.ok).toBe(true)
       await expect(failingRecorder!.flush()).resolves.toBeUndefined()
@@ -348,8 +370,14 @@ describe('createTraceRecorder & Gateway router integration', () => {
     const server = http.createServer(router)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     try {
+      const callerHeaders = {
+        'x-dsh-host-id': 'host-1',
+        'x-dsh-session-id': 'sess-alpha',
+        'x-dsh-agent-id': 'agent-main',
+        'x-dsh-agent-role': 'main',
+      }
       await sendJson(server, '/host/selection/latest', {})
-      await sendJson(server, '/act', { code: 'print(1)' })
+      await sendJson(server, '/act', { code: 'print(1)' }, callerHeaders)
       await recorder!.flush()
       const traceDir = path.join(workDir, 'trace')
       const records = fs
@@ -358,6 +386,61 @@ describe('createTraceRecorder & Gateway router integration', () => {
           (name) => parseJsonlText(fs.readFileSync(path.join(traceDir, name), 'utf8')).records,
         )
       expect(records.map((rec) => (rec as Record<string, unknown>).route)).toEqual(['/act'])
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('does not record anonymous UI requests or host-control lifecycle calls', async () => {
+    const workDir = makeTmpDir()
+    const recorder = createTraceRecorder({
+      mode: '1',
+      workDir,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    })
+    const router = createRouter({
+      HOST: '127.0.0.1',
+      PORT: 0,
+      bump: () => {},
+      trace: recorder,
+      routes: [
+        {
+          method: 'POST',
+          paths: ['/act'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, { ok: true })
+          },
+        },
+      ],
+    })
+    const server = http.createServer(router)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const hostControl = {
+        'x-dsh-host-id': 'host-pid-1',
+        'x-dsh-session-id': 'host-control',
+        'x-dsh-agent-id': 'host-control',
+        'x-dsh-agent-role': 'main',
+      }
+      const modelCaller = {
+        'x-dsh-host-id': 'host-1',
+        'x-dsh-session-id': 'sess-alpha',
+        'x-dsh-agent-id': 'agent-main',
+        'x-dsh-agent-role': 'main',
+      }
+      await sendJson(server, '/act', { code: 'ui-poll' })
+      await sendJson(server, '/act', { code: 'host-control' }, hostControl)
+      await sendJson(server, '/act', { code: 'model-call' }, modelCaller)
+      await recorder!.flush()
+      const traceDir = path.join(workDir, 'trace')
+      const records = fs
+        .readdirSync(traceDir)
+        .flatMap(
+          (name) => parseJsonlText(fs.readFileSync(path.join(traceDir, name), 'utf8')).records,
+        ) as Array<Record<string, unknown>>
+      expect(records).toHaveLength(1)
+      expect(records[0].session).toBe('sess-alpha')
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
