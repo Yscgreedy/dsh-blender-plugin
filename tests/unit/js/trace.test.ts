@@ -12,6 +12,7 @@ import {
   parseTraceMode,
   redactText,
   sanitizeSessionId,
+  shouldTraceRoute,
 } from '../../../runtime/http/trace.js'
 import {
   formatTraceSummary,
@@ -100,6 +101,13 @@ describe('parseTraceMode & sanitization helpers', () => {
     expect(redacted).not.toContain('iVBORw0KGgo')
     expect(redacted).not.toContain('ghp_1234567890')
     expect(redacted).toContain('[REDACTED]')
+  })
+
+  it('skips the host selection polling route and records every modeling route', () => {
+    expect(shouldTraceRoute('/host/selection/latest')).toBe(false)
+    expect(shouldTraceRoute('/host/selection')).toBe(true)
+    expect(shouldTraceRoute('/act')).toBe(true)
+    expect(shouldTraceRoute('/plan')).toBe(true)
   })
 
   it('sanitizes session IDs against path traversal and counts non-empty code lines', () => {
@@ -302,6 +310,137 @@ describe('createTraceRecorder & Gateway router integration', () => {
     expect(built.code_preview).toContain('import bpy')
     expect(built.code_preview).not.toContain('secret_xyz')
     expect(built.code_preview).toContain('[REDACTED]')
+  })
+
+  it('does not write /host/selection/latest polling but does record modeling calls', async () => {
+    const workDir = makeTmpDir()
+    const recorder = createTraceRecorder({
+      mode: '1',
+      workDir,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    })
+    expect(recorder).not.toBeNull()
+
+    const router = createRouter({
+      HOST: '127.0.0.1',
+      PORT: 0,
+      bump: () => {},
+      trace: recorder,
+      routes: [
+        {
+          method: 'POST',
+          paths: ['/host/selection/latest'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, { ok: true, selection: [] })
+          },
+        },
+        {
+          method: 'POST',
+          paths: ['/act'],
+          fn: async (req, res) => {
+            await readBody(req)
+            json(res, 200, { ok: true })
+          },
+        },
+      ],
+    })
+    const server = http.createServer(router)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      await sendJson(server, '/host/selection/latest', {})
+      await sendJson(server, '/act', { code: 'print(1)' })
+      await recorder!.flush()
+      const traceDir = path.join(workDir, 'trace')
+      const records = fs
+        .readdirSync(traceDir)
+        .flatMap(
+          (name) => parseJsonlText(fs.readFileSync(path.join(traceDir, name), 'utf8')).records,
+        )
+      expect(records.map((rec) => (rec as Record<string, unknown>).route)).toEqual(['/act'])
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('caps each JSONL at maxFileBytes and keeps only the current + previous segment', async () => {
+    const workDir = makeTmpDir()
+    const base = {
+      ts: '2026-12-03T10:00:00.000Z',
+      session: 'sess-cap',
+      caller: 'anonymous',
+      tool: 'blender_op',
+      route: '/plan',
+      target: null,
+      op: null,
+      ir_ops: null,
+      lang: null,
+      ok: true,
+      verdict: null,
+      error_code: null,
+      alias_or_typo_hits: [],
+      warns: [],
+      code_chars: null,
+      code_lines: null,
+      req_bytes: 0,
+      resp_bytes: 0,
+    }
+    const lineBytes = Buffer.byteLength(JSON.stringify({ ...base, ms: 0 }) + '\n')
+    const maxFileBytes = lineBytes * 2 + 16
+    const recorder = createTraceRecorder({ mode: '1', workDir, maxFileBytes })
+    expect(recorder).not.toBeNull()
+    for (let i = 0; i < 5; i += 1) await recorder!.record({ ...base, ms: i })
+    await recorder!.flush()
+
+    const traceDir = path.join(workDir, 'trace')
+    const files = fs.readdirSync(traceDir).sort()
+    expect(files).toHaveLength(2)
+    expect(files.filter((name) => name.endsWith('.1.jsonl'))).toHaveLength(1)
+    for (const name of files) {
+      expect(fs.statSync(path.join(traceDir, name)).size).toBeLessThanOrEqual(maxFileBytes)
+    }
+    const records = files.flatMap(
+      (name) =>
+        parseJsonlText(fs.readFileSync(path.join(traceDir, name), 'utf8')).records as Array<
+          Record<string, unknown>
+        >,
+    )
+    expect(records.map((rec) => Number(rec.ms)).sort((a, b) => a - b)).toEqual([2, 3, 4])
+  })
+
+  it('rotates an existing oversized file before appending, preserving the old segment', async () => {
+    const workDir = makeTmpDir()
+    const traceDir = path.join(workDir, 'trace')
+    fs.mkdirSync(traceDir, { recursive: true })
+    const file = path.join(traceDir, '2026-12-03_sess-old.jsonl')
+    const padding = 'x'.repeat(400)
+    fs.writeFileSync(file, padding + '\n')
+    const recorder = createTraceRecorder({ mode: '1', workDir, maxFileBytes: 200 })
+    await recorder!.record({
+      ts: '2026-12-03T10:00:00.000Z',
+      session: 'sess-old',
+      caller: 'anonymous',
+      tool: 'blender_op',
+      route: '/plan',
+      target: null,
+      op: null,
+      ir_ops: null,
+      lang: null,
+      ms: 1,
+      ok: true,
+      verdict: null,
+      error_code: null,
+      alias_or_typo_hits: [],
+      warns: [],
+      code_chars: null,
+      code_lines: null,
+      req_bytes: 0,
+      resp_bytes: 0,
+    })
+    await recorder!.flush()
+    expect(fs.readFileSync(file.replace(/\.jsonl$/, '.1.jsonl'), 'utf8')).toBe(padding + '\n')
+    const current = parseJsonlText(fs.readFileSync(file, 'utf8')).records
+    expect(current).toHaveLength(1)
   })
 })
 

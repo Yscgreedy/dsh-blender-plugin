@@ -14,6 +14,21 @@ import { isRecord } from '../foundation/json.js'
 
 export type TraceMode = 'off' | '1' | 'verbose'
 
+/**
+ * 纯轮询路由：DSH 面板以 ~10 Hz 拉 /host/selection/latest 取选择集，它不是建模调用。
+ * 记进来会把工具分布和磁盘体积一起淹没（实测占单次会话记录数 94%），所以在路由出口直接跳过。
+ * 只做精确匹配：前缀匹配会把未来同前缀的真实路由一起吞掉。
+ */
+export const TRACE_SKIP_ROUTES: readonly string[] = ['/host/selection/latest']
+const TRACE_SKIP_ROUTE_SET = new Set(TRACE_SKIP_ROUTES)
+
+/** 单个 JSONL 文件的上限；满后滚动为 `<name>.1.jsonl`（同会话最多保留当前 + 上一份）。 */
+export const TRACE_MAX_FILE_BYTES = 8 * 1024 * 1024
+
+export function shouldTraceRoute(route: string): boolean {
+  return !TRACE_SKIP_ROUTE_SET.has(route)
+}
+
 export interface TraceRecord {
   ts: string
   session: string
@@ -73,6 +88,8 @@ export interface TraceRecorderOptions {
   workDir: string
   now?: () => Date
   appendFile?: (filePath: string, line: string) => Promise<void>
+  /** 单文件字节上限（默认 TRACE_MAX_FILE_BYTES）；测试用小值验证滚动。 */
+  maxFileBytes?: number
 }
 
 export interface TraceRecorder {
@@ -402,8 +419,35 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
   if (opts.mode === 'off') return null
   const traceDir = path.join(opts.workDir, 'trace')
   const nowFn = opts.now ?? (() => new Date())
+  const maxFileBytes =
+    Number.isFinite(opts.maxFileBytes) && Number(opts.maxFileBytes) > 0
+      ? Math.floor(Number(opts.maxFileBytes))
+      : TRACE_MAX_FILE_BYTES
   let dirReady = false
   let pending: Promise<void> = Promise.resolve()
+  // 每个文件的已写字节数；首次写时用 stat 补齐（Gateway 换代后继续追加旧文件时也按真实大小滚动）。
+  const fileSizes = new Map<string, number>()
+
+  const sizeOf = async (file: string): Promise<number> => {
+    const known = fileSizes.get(file)
+    if (known !== undefined) return known
+    try {
+      const st = await fs.stat(file)
+      fileSizes.set(file, st.size)
+      return st.size
+    } catch {
+      fileSizes.set(file, 0)
+      return 0
+    }
+  }
+
+  // 只保留当前 + 上一份：<name>.1.jsonl。旧的一份直接覆盖，避免滚动无限长。
+  const rotate = async (file: string): Promise<void> => {
+    const rotated = file.replace(/\.jsonl$/, '.1.jsonl')
+    await fs.rm(rotated, { force: true })
+    await fs.rename(file, rotated)
+    fileSizes.set(file, 0)
+  }
 
   const writeLine = async (entry: TraceRecord): Promise<void> => {
     const date = (entry.ts || nowFn().toISOString()).slice(0, 10)
@@ -417,7 +461,18 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
       await fs.mkdir(traceDir, { recursive: true })
       dirReady = true
     }
+    const bytes = Buffer.byteLength(line)
+    let size = await sizeOf(file)
+    if (size > 0 && size + bytes > maxFileBytes) {
+      try {
+        await rotate(file)
+        size = 0
+      } catch {
+        /* fail-open: 滚动失败也继续写（上限约束让位于不打断 live 调用） */
+      }
+    }
     await fs.appendFile(file, line, 'utf8')
+    fileSizes.set(file, size + bytes)
   }
 
   return {

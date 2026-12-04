@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-04 trace 降噪与单文件上限（#58）
+
+- **跳过轮询路由**：`/host/selection/latest`（DSH 面板约 10 Hz 的选择轮询）不再写入 trace。
+  实测它占单次会话记录数约 94%，会把工具/op 分布和磁盘体积一起淹没；路由出口直接跳过，
+  连请求/响应体采集都不开（`shouldTraceRoute()` 精确匹配，不做前缀吞并）。
+- **单文件 8 MiB 上限**：单个 `<workDir>/trace/<date>_<session>.jsonl` 达到上限后滚动为
+  `<name>.1.jsonl`，只保留当前 + 上一份（同会话约 2×8 MiB）；写失败与滚动失败仍 fail-open，
+  不打断 live 调用。`scripts/trace-summary.mjs` 继续按 `*.jsonl` 读取滚动文件。
+- 文档：`docs/配置参考.md` 的 `DSH_BLENDER_TRACE` 行同步两条口径。
+
 ### 2026-12-03 真机 bmesh E2E 与拓扑 op 真机 bug 修复（#42）
 
 - **真机 E2E（`tests/e2e/blender/native/topology.py`）**：在 `native_manifest.py` 登记 `topology`
