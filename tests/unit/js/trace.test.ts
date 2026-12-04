@@ -64,7 +64,10 @@ async function sendJson(
         res.on('data', (c: Buffer) => chunks.push(c))
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8')
-          resolve({ status: res.statusCode || 0, data: JSON.parse(text) as Record<string, unknown> })
+          resolve({
+            status: res.statusCode || 0,
+            data: JSON.parse(text) as Record<string, unknown>,
+          })
         })
       },
     )
