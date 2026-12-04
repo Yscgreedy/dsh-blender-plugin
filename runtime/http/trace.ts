@@ -22,11 +22,21 @@ export type TraceMode = 'off' | '1' | 'verbose'
 export const TRACE_SKIP_ROUTES: readonly string[] = ['/host/selection/latest']
 const TRACE_SKIP_ROUTE_SET = new Set(TRACE_SKIP_ROUTES)
 
+/** 宿主控制身份（reload / drain / 看护），不是模型调用；见 src/host/backend/drain.ts controlHeaders(). */
+const HOST_CONTROL_IDS = new Set(['host-control'])
+
 /** 单个 JSONL 文件的上限；满后滚动为 `<name>.1.jsonl`（同会话最多保留当前 + 上一份）。 */
 export const TRACE_MAX_FILE_BYTES = 8 * 1024 * 1024
 
-export function shouldTraceRoute(route: string): boolean {
-  return !TRACE_SKIP_ROUTE_SET.has(route)
+/**
+ * 一次调用是否值得写 trace：只有带真实 agent 身份的模型调用才算。
+ * UI 轮询（/health、/lease、/host/*）没有 x-dsh-* 头，宿主控制路径用 host-control，
+ * 两者都不是"模型调用的操作"，直接跳过（不建 capture，也不采请求/响应体）。
+ */
+export function shouldTraceCall(route: string, caller: CallerIdentity | null): boolean {
+  if (TRACE_SKIP_ROUTE_SET.has(route)) return false
+  if (!caller) return false
+  return !HOST_CONTROL_IDS.has(caller.agentId) && !HOST_CONTROL_IDS.has(caller.dshSessionId)
 }
 
 export interface TraceRecord {

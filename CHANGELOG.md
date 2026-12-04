@@ -4,9 +4,10 @@
 
 ### 2026-12-04 trace 降噪与单文件上限（#58）
 
-- **跳过轮询路由**：`/host/selection/latest`（DSH 面板约 10 Hz 的选择轮询）不再写入 trace。
-  实测它占单次会话记录数约 94%，会把工具/op 分布和磁盘体积一起淹没；路由出口直接跳过，
-  连请求/响应体采集都不开（`shouldTraceRoute()` 精确匹配，不做前缀吞并）。
+- **只记录模型调用**：trace 现在要求调用带真实的 `x-dsh-host-id` / `x-dsh-session-id` /
+  `x-dsh-agent-id`，并排除 `host-control` 生命周期身份。匿名 UI 轮询（`/host/selection/latest`、
+  `/health`、`/lease`、`/host/*`）与宿主 reload/drain 都不再写入，也不建 capture（连请求/响应体
+  都不采）。实测轮询曾占单次会话记录数约 94%、约 12.6 MB/h。
 - **单文件 8 MiB 上限**：单个 `<workDir>/trace/<date>_<session>.jsonl` 达到上限后滚动为
   `<name>.1.jsonl`，只保留当前 + 上一份（同会话约 2×8 MiB）；写失败与滚动失败仍 fail-open，
   不打断 live 调用。`scripts/trace-summary.mjs` 继续按 `*.jsonl` 读取滚动文件。
