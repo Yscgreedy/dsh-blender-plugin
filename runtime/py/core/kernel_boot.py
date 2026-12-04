@@ -181,4 +181,6 @@ DEPS = {
     "generator":         ("kit", "kernel",),
     "uv_tools":          ("kit", "kernel",),
     "kernel_boot":       ("kernel",),
+    "selectors":         (),
+    "sandbox":           (),
 }
