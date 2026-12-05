@@ -5,7 +5,7 @@ import type zt from '@deepseek-ai/schemastery'
 import { PLUGIN_VERSION } from '../constants.js'
 import { callerFromExec, EXEC_CTX } from '../host/exec-context.js'
 import { isRecord } from './dynamic.js'
-import { losslessSanitize } from './lossless.js'
+import { sanitizeToolResult } from './lossless.js'
 import { cardPresenters } from '../ui/cards.js'
 
 type DynamicToolSpec = Record<string, unknown>
@@ -34,26 +34,7 @@ export const vTool = (spec: DynamicToolSpec): ToolDefinition => {
       const raw = await EXEC_CTX.run({ signal, caller: callerFromExec(exec) }, () =>
         (execute as (args: unknown, exec: unknown) => unknown)(args, exec),
       )
-      const { value, fixes } = losslessSanitize(raw)
-      if (fixes.length) {
-        const note =
-          '⚠️ 回执已消毒 ' +
-          String(fixes.length) +
-          ' 处非 lossless-JSON 值（宿主门会拒收 undefined/NaN/Infinity/-0）：' +
-          fixes.slice(0, 6).join(' · ') +
-          (fixes.length > 6 ? ' …等' : '')
-        try {
-          if (isRecord(value) && typeof value.text === 'string') {
-            value.text += String.fromCharCode(10) + note
-          } else if (isRecord(value)) {
-            value.__losslessNote = note
-          }
-          console.warn('[dsh-blender] ' + note)
-        } catch {
-          /* 提示失败不影响返回 */
-        }
-      }
-      return value
+      return sanitizeToolResult(raw)
     },
   }
   // The dynamic options record is validated by defineTool at runtime; the broad

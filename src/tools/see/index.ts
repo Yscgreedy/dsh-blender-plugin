@@ -1,13 +1,16 @@
 /** blender_see：GUI 视点捕获（viewpoint=viewport|camera|custom，mode=frame|sequence）。 */
-import { vTool } from '../../contracts/tool.js'
-import type { HostContext } from '../../host/context.js'
-import { ANY_SCHEMA } from '../schema-diagnostic.js'
 import { T } from '../../constants.js'
-import { renderOne } from '../../ui/cards.js'
+import type { HostContext } from '../../host/context.js'
 import { resolveSession } from '../shared/session.js'
+import {
+  JSON_ARRAY_OR_STRING,
+  JSON_BOOL_STRING_ARRAY,
+  type ToolParamDef,
+  type ToolSpec,
+} from '../spec.js'
 import { executeSee } from './execute.js'
 
-function seeParameters(): Record<string, unknown> {
+function seeParameters(): Record<string, ToolParamDef> {
   return {
     mode: { type: 'string', description: 'frame（默认，单帧）| sequence（固定机位序列帧）' },
     camera: {
@@ -28,11 +31,13 @@ function seeParameters(): Record<string, unknown> {
     },
     from: {
       type: 'json',
+      jsonTypes: JSON_ARRAY_OR_STRING,
       description:
         '【custom】相机位置（世界坐标）："7,-7,5" / "7, -7, 5" / [7,-7,5] 都收，共 3 个数字；坏值回 invalid_params 并回显原值',
     },
     look_at: {
       type: 'json',
+      jsonTypes: JSON_ARRAY_OR_STRING,
       description:
         '【custom】看向的点（世界坐标）："0,0,1" / "0, 0, 1" / [0,0,1] 都收，共 3 个数字',
     },
@@ -44,7 +49,11 @@ function seeParameters(): Record<string, unknown> {
       description:
         '【custom】自动取景 object|scene|对象名：按 bbox 一次框全（省略 from/look_at），回执带 px_per_mm',
     },
-    fit_object: { type: 'json', description: '【custom】fit 别名（true/对象名/数组）' },
+    fit_object: {
+      type: 'json',
+      jsonTypes: JSON_BOOL_STRING_ARRAY,
+      description: '【custom】fit 别名（true/对象名/数组）',
+    },
     clip_start: {
       type: 'number',
       description: '【custom/current/camera】近裁剪面 BU；近摄全白时调小（默认 0.1）',
@@ -72,28 +81,21 @@ function seeParameters(): Record<string, unknown> {
   }
 }
 
-function buildSeeTool(ctx: HostContext, port: number) {
-  return vTool({
-    name: 'blender_see',
-    description:
-      '【看 GUI】只服务 GUI 会话：viewpoint=viewport（当前视口）/ camera（当前帧相机）/ custom（from+look_at 自定义机位），mode=frame（默认单帧）或 sequence（固定机位序列帧，只 viewport/custom）。' +
-      '固定档位 aspect=1:1（544/768/1024/1280）、4:3（640/960/1280）、16:9（1024/1152/1280），默认 16:9+1024；只给 aspect 取该比例最小档；非法值直接报错不夹取。' +
-      'camera 只取当前帧求值（不改 scene.camera / 帧 / 选择 / 用户视口）；PANO 不支持、DOF/运动模糊只给 preview_only。' +
-      'sequence 不执行 code、不改场景、失败不回落无头 worker。headless 渲染请用 blender_run(kind=render)。',
-    parameters: seeParameters(),
-
-    output: { schema: ANY_SCHEMA, render: renderOne },
-    isConcurrencySafe: () => true,
-    timeoutMs: T.see,
-    async execute(args: Record<string, unknown>) {
-      const ref = await resolveSession(port)
-      // 保留结构化的 session_required（含 instance 线索），不再重建一个丢失上下文的失败。
-      if (!ref.ok) return ref.failure
-      return executeSee(ctx, port, args, ref.row)
-    },
-  })
-}
-
-export function registerSee(ctx: HostContext, port: number): void {
-  ctx.effect(() => ctx.tools.register(buildSeeTool(ctx, port)), 'dsh-blender-plugin: see')
+export const SEE_SPEC: ToolSpec = {
+  name: 'blender_see',
+  effectKey: 'dsh-blender-plugin: see',
+  description:
+    '【看 GUI】只服务 GUI 会话：viewpoint=viewport（当前视口）/ camera（当前帧相机）/ custom（from+look_at 自定义机位），mode=frame（默认单帧）或 sequence（固定机位序列帧，只 viewport/custom）。' +
+    '固定档位 aspect=1:1（544/768/1024/1280）、4:3（640/960/1280）、16:9（1024/1152/1280），默认 16:9+1024；只给 aspect 取该比例最小档；非法值直接报错不夹取。' +
+    'camera 只取当前帧求值（不改 scene.camera / 帧 / 选择 / 用户视口）；PANO 不支持、DOF/运动模糊只给 preview_only。' +
+    'sequence 不执行 code、不改场景、失败不回落无头 worker。headless 渲染请用 blender_run(kind=render)。',
+  parameters: seeParameters(),
+  isConcurrencySafe: true,
+  timeoutMs: T.see,
+  async run(args, { ctx, port }) {
+    const ref = await resolveSession(port)
+    // 保留结构化的 session_required（含 instance 线索），不再重建一个丢失上下文的失败。
+    if (!ref.ok) return ref.failure
+    return executeSee(ctx as HostContext, port, args, ref.row)
+  },
 }

@@ -1,9 +1,13 @@
 /** blender_run：唯一作业入口（render / headless 有界队列）。 */
-import { vTool } from '../../contracts/tool.js'
-import type { HostContext } from '../../host/context.js'
-import { ANY_SCHEMA } from '../schema-diagnostic.js'
 import { T } from '../../constants.js'
-import { renderOne } from '../../ui/cards.js'
+import {
+  JSON_ARRAY_OR_STRING,
+  JSON_ARRAY_STRING_INT,
+  JSON_ARRAY_STRING_OBJECT,
+  JSON_OBJECT_OR_STRING,
+  type ToolParamDef,
+  type ToolSpec,
+} from '../spec.js'
 import { executeRun } from './execute.js'
 
 const ACTIONS = [
@@ -24,8 +28,8 @@ const CHANNELS_DESCRIPTION =
   '每通道回执给路径 + foreground_px/coverage/n_components/bbox；缺 ink 对象时该通道 skipped、整体 verdict=degraded（不是失败）。' +
   '帧区间与命令行不变，只是渲染完多一步 numpy 收尾'
 
-/** 设备参数单独抽出来，避免 buildRunTool 越过 120 行硬限。 */
-const RENDER_DEVICE_PARAMS = {
+/** 设备参数单独抽出来，避免单个对象字面量过长。 */
+const RENDER_DEVICE_PARAMS: Record<string, ToolParamDef> = {
   device: {
     type: 'string',
     description: 'render：auto（默认，能绑 GPU 就绑）/ gpu / cpu；只对 CYCLES 有意义',
@@ -36,8 +40,7 @@ const RENDER_DEVICE_PARAMS = {
   },
 }
 
-/** `blender_run` 的参数表（抽到函数外：buildRunTool 有 120 行硬限）。 */
-const RUN_PARAMETERS = {
+const RUN_PARAMETERS: Record<string, ToolParamDef> = {
   action: {
     type: 'string',
     description: ACTIONS.join(' | ') + '（默认：带 kind 则 submit，否则 list）',
@@ -77,9 +80,14 @@ const RUN_PARAMETERS = {
   outdir: { type: 'string', description: 'render/headless：输出目录' },
   frames: {
     type: 'json',
+    jsonTypes: JSON_ARRAY_STRING_INT,
     description: 'render：帧区间 [start,end]、"1-10" 或单帧 5；给了区间自动加 -a（相机动画）',
   },
-  resolution: { type: 'json', description: 'render：[width,height]' },
+  resolution: {
+    type: 'json',
+    jsonTypes: JSON_ARRAY_OR_STRING,
+    description: 'render：[width,height]',
+  },
   samples: {
     type: 'integer',
     description: 'render：采样数（Cycles samples / EEVEE taa_render_samples）',
@@ -91,7 +99,11 @@ const RUN_PARAMETERS = {
   format: { type: 'string', description: 'render：图片格式（PNG/JPEG/OPEN_EXR…）' },
   camera: { type: 'string', description: 'render：camera=true 用场景相机，或相机对象名' },
   ...RENDER_DEVICE_PARAMS,
-  channels: { type: 'json', description: CHANNELS_DESCRIPTION },
+  channels: {
+    type: 'json',
+    jsonTypes: JSON_ARRAY_OR_STRING,
+    description: CHANNELS_DESCRIPTION,
+  },
   pre_script: {
     type: 'string',
     description:
@@ -116,11 +128,13 @@ const RUN_PARAMETERS = {
   out_json: { type: 'string', description: 'headless：结构化结果落盘路径' },
   args: {
     type: 'json',
+    jsonTypes: JSON_ARRAY_STRING_OBJECT,
     description:
       'headless：追加到 -- 之后的命令行参数（string 按空白/引号分词，或 string[]；两条路都到 sys.argv）；tune：参数对象',
   },
   env: {
     type: 'json',
+    jsonTypes: JSON_OBJECT_OR_STRING,
     description:
       'headless：子进程环境变量 {KEY:"VALUE"}（真透传；回执 provenance.env 列出注入的键）',
   },
@@ -145,33 +159,27 @@ const RUN_PARAMETERS = {
   purge: { type: 'string', description: 'worker exec：热重载前清掉的模块前缀（逗号分隔）' },
   spec: {
     type: 'json',
+    jsonTypes: JSON_OBJECT_OR_STRING,
     description:
       'worker see/watch：{width,height,from,look_at,lens,shading,seconds,fps,frames,code}',
   },
 }
 
-function buildRunTool(ctx: HostContext, port: number) {
-  return vTool({
-    name: 'blender_run',
-    description:
-      '【作业 / 渲染】唯一作业入口：submit 立即返回 jobId；status/wait/collect/cancel/list/perf 观察。' +
-      'kind=render 是声明式最终渲染（相机/帧/分辨率/采样/引擎/输出，不收 script）；kind=headless 是 fresh blender -b 跑脚本（script/script_file/file/outdir/workdir/preload/args/env）。' +
-      '队列有界 pending 64、GPU 1、CPU 2，满则 QUEUE_FULL；wait 默认 120s、上限 600s（超时不取消）。' +
-      'action=worker 是持久无头内核：同一常驻进程连续 exec/see/watch，并用 checkpoint/revert/checkpoints 做文件级 undo（不再每次冷启动，也不用手工另存 .blend）。' +
-      'action=tune 是旧 Cycles 分析。旧工具迁移：blender_rt_headless / blender_rt_job → submit；blender_rt_perf → tune。',
-
-    parameters: RUN_PARAMETERS,
-    output: { schema: ANY_SCHEMA, render: renderOne },
-    isConcurrencySafe: () => false,
-    timeoutMs: T.headless,
-    async execute(args: Record<string, unknown>, exec?: unknown) {
-      // exec 带的是调用方身份（agent.session）：相对路径要按**会话工作区**绝对化，
-      // 而不是宿主进程 cwd（= DSH profile 目录，见 host/workspace.ts）。
-      return executeRun(ctx, port, args, exec)
-    },
-  })
-}
-
-export function registerRun(ctx: HostContext, port: number): void {
-  ctx.effect(() => ctx.tools.register(buildRunTool(ctx, port)), 'dsh-blender-plugin: run')
+export const RUN_SPEC: ToolSpec = {
+  name: 'blender_run',
+  effectKey: 'dsh-blender-plugin: run',
+  description:
+    '【作业 / 渲染】唯一作业入口：submit 立即返回 jobId；status/wait/collect/cancel/list/perf 观察。' +
+    'kind=render 是声明式最终渲染（相机/帧/分辨率/采样/引擎/输出，不收 script）；kind=headless 是 fresh blender -b 跑脚本（script/script_file/file/outdir/workdir/preload/args/env）。' +
+    '队列有界 pending 64、GPU 1、CPU 2，满则 QUEUE_FULL；wait 默认 120s、上限 600s（超时不取消）。' +
+    'action=worker 是持久无头内核：同一常驻进程连续 exec/see/watch，并用 checkpoint/revert/checkpoints 做文件级 undo（不再每次冷启动，也不用手工另存 .blend）。' +
+    'action=tune 是旧 Cycles 分析。旧工具迁移：blender_rt_headless / blender_rt_job → submit；blender_rt_perf → tune。',
+  parameters: RUN_PARAMETERS,
+  isConcurrencySafe: false,
+  timeoutMs: T.headless,
+  async run(args, { ctx, port, exec }) {
+    // exec 带的是调用方身份（agent.session）：相对路径要按**会话工作区**绝对化，
+    // 而不是宿主进程 cwd（= DSH profile 目录，见 host/workspace.ts）。
+    return executeRun(ctx, port, args, exec)
+  },
 }

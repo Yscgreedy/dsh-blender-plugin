@@ -112,3 +112,26 @@ export function isPlainObjectLike(v: unknown): boolean {
   const proto = Object.getPrototypeOf(v)
   return proto === Object.prototype || proto === null
 }
+
+/** 唯一工具出口消毒：把 undefined/NaN/Infinity/-0 转为 lossless-JSON，并按需附加提示。 */
+export function sanitizeToolResult(raw: unknown, warn = true): unknown {
+  const { value, fixes } = losslessSanitize(raw)
+  if (!fixes.length) return value
+  const note =
+    '⚠️ 回执已消毒 ' +
+    String(fixes.length) +
+    ' 处非 lossless-JSON 值（宿主门会拒收 undefined/NaN/Infinity/-0）：' +
+    fixes.slice(0, 6).join(' · ') +
+    (fixes.length > 6 ? ' …等' : '')
+  try {
+    if (isRecord(value) && typeof value.text === 'string') {
+      value.text += String.fromCharCode(10) + note
+    } else if (isRecord(value)) {
+      value.__losslessNote = note
+    }
+    if (warn) console.warn('[dsh-blender] ' + note)
+  } catch {
+    /* 提示失败不影响返回 */
+  }
+  return value
+}

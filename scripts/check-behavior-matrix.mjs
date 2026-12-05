@@ -206,7 +206,9 @@ async function loadCatalogs() {
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) walkTools(full)
       else if (entry.name.endsWith('.ts')) {
-        const chunks = readFileSync(full, 'utf8').split('vTool({').slice(1)
+        const chunks = readFileSync(full, 'utf8')
+          .split(/(?:vTool\(\{|:\s*ToolSpec\s*=\s*\{)/)
+          .slice(1)
         for (const chunk of chunks) {
           const match = chunk.match(/name:\s*'([^']+)'/)
           if (!match) continue

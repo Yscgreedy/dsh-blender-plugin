@@ -1,0 +1,102 @@
+/**
+ * Host-agnostic tool contract (`ToolSpec`) and shared invocation/schema helpers.
+ *
+ * Both the DSH Cordis adapter (`src/tools/index.ts`) and the MCP host adapter
+ * (`src/host/mcp-bridge.ts`) project from this single source of truth so tool
+ * names, descriptions, parameters, required fields, session gates, and lossless
+ * sanitization never drift between hosts.
+ */
+import { asRecord, isRecord } from '../contracts/dynamic.js'
+import { sanitizeToolResult } from '../contracts/lossless.js'
+import { callerFromExec, EXEC_CTX, type CallerInfo } from '../host/exec-context.js'
+
+export type ToolParamType = 'string' | 'integer' | 'number' | 'boolean' | 'json'
+export type JsonSchemaType = 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean'
+
+export interface ToolParamDef {
+  type: ToolParamType
+  required?: boolean
+  description?: string
+  /** Optional narrowed JSON Schema union types when `type === 'json'`. */
+  jsonTypes?: readonly JsonSchemaType[]
+}
+
+export interface ToolRunEnv {
+  ctx: unknown
+  port: number
+  exec?: unknown
+}
+
+export interface ToolSpec {
+  name: string
+  effectKey: string
+  description: string
+  parameters: Record<string, ToolParamDef>
+  isConcurrencySafe: boolean
+  timeoutMs: number
+  run: (args: Record<string, unknown>, env: ToolRunEnv) => Promise<unknown>
+}
+
+export interface InvokeToolOptions {
+  ctx: unknown
+  port: number
+  exec?: unknown
+  caller?: CallerInfo
+  signal?: AbortSignal
+  warnOnSanitize?: boolean
+}
+
+export const JSON_OBJECT_OR_STRING = ['object', 'string'] as const
+export const JSON_ARRAY_OR_STRING = ['array', 'string'] as const
+export const JSON_ARRAY_STRING_INT = ['array', 'string', 'integer'] as const
+export const JSON_ARRAY_STRING_OBJECT = ['array', 'string', 'object'] as const
+export const JSON_BOOL_STRING_ARRAY = ['boolean', 'string', 'array'] as const
+export const JSON_ANY = ['object', 'array', 'string', 'number', 'boolean'] as const
+
+/** Project `ToolSpec.parameters` into DSH schemastery parameter specs (strips MCP-only `jsonTypes`). */
+export function toDshParameters(
+  parameters: Record<string, ToolParamDef>,
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const [key, def] of Object.entries(parameters)) {
+    const entry: Record<string, unknown> = { type: def.type }
+    if (def.required) entry.required = true
+    if (def.description) entry.description = def.description
+    out[key] = entry
+  }
+  return out
+}
+
+/** Project `ToolSpec.parameters` into a standard JSON Schema `inputSchema` for MCP servers. */
+export function toMcpInputSchema(
+  parameters: Record<string, ToolParamDef>,
+): Record<string, unknown> {
+  const properties: Record<string, Record<string, unknown>> = {}
+  const required: string[] = []
+  for (const [key, def] of Object.entries(parameters)) {
+    const prop: Record<string, unknown> =
+      def.type === 'json'
+        ? { type: def.jsonTypes ? [...def.jsonTypes] : [...JSON_ANY] }
+        : { type: def.type }
+    if (def.description) prop.description = def.description
+    properties[key] = prop
+    if (def.required) required.push(key)
+  }
+  return required.length ? { type: 'object', properties, required } : { type: 'object', properties }
+}
+
+/** Execute a `ToolSpec` inside `EXEC_CTX` and pass the result through `sanitizeToolResult`. */
+export async function invokeToolSpec(
+  spec: ToolSpec,
+  args: unknown,
+  opts: InvokeToolOptions,
+): Promise<unknown> {
+  const caller = opts.caller ?? callerFromExec(opts.exec)
+  const signal =
+    opts.signal ??
+    (isRecord(opts.exec) && opts.exec.signal instanceof AbortSignal ? opts.exec.signal : undefined)
+  const raw = await EXEC_CTX.run({ signal, caller }, () =>
+    spec.run(asRecord(args), { ctx: opts.ctx, port: opts.port, exec: opts.exec }),
+  )
+  return sanitizeToolResult(raw, opts.warnOnSanitize ?? true)
+}

@@ -949,15 +949,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "src/plugin-lifecycle.ts",
-      "name": "registerLifecycle",
-      "lines": 87,
-      "classification": "orchestration",
-      "reason": "Host lifecycle wiring: manifest refresh, two-phase reload settle, 15s watchdog whose probe budget and backoff counters must stay in one closure (splitting would leak mutable state).",
-      "owner": "runtime",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "src/tools/run/execute.ts",
       "name": "executeRun",
       "lines": 106,
