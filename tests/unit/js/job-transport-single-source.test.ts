@@ -77,7 +77,7 @@ describe('queue job transport has one source', () => {
   })
 
   it('has both lanes consume the constructor', () => {
-    for (const rel of ['src/tools/op/local.ts', 'src/tools/run/execute.ts']) {
+    for (const rel of ['src/tools/op/local.ts', 'src/tools/job/execute.ts']) {
       const text = fs.readFileSync(pkgPath(rel), 'utf8')
       expect(text, rel).toContain("from '../shared/queue-job.js'")
       expect(text, rel).toContain('postJobSubmit(')

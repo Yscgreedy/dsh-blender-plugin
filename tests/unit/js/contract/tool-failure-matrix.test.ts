@@ -10,10 +10,11 @@ import { setPaused } from '../../../../src/host/backend/index'
 // failure matrix so a single tool cannot silently hang forever.
 const CASES: Array<[string, Record<string, unknown>]> = [
   ['blender_session', { action: 'list' }],
+  ['blender_tx', { op: 'list' }],
   ['blender_op', { action: 'plan', op: 'catalog' }],
   ['blender_py', { code: 'x = 1', see: false }],
   ['blender_see', {}],
-  ['blender_run', { action: 'list' }],
+  ['blender_job', { action: 'list' }],
   ['blender_inspect', {}],
 ]
 
@@ -34,7 +35,7 @@ afterAll(() => {
 })
 
 describe('model tool unreachable-backend matrix', () => {
-  it('covers all 6 model-facing tools', () => {
+  it('covers all 7 model-facing tools', () => {
     expect(CASES.map(([name]) => name).sort()).toEqual(tools.map((t) => t.name).sort())
   })
 

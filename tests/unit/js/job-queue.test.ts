@@ -13,7 +13,7 @@ import { SpawnJobExecutor } from '../../../runtime/core/queue/spawn-executor.js'
 import { buildJobArgs } from '../../../runtime/core/queue/job-args.js'
 import { CFG } from '../../../runtime/config.js'
 import { resolveQueueSetting } from '../../../runtime/config-queue.js'
-import { listRows } from '../../../src/tools/run/presenter.js'
+import { listRows } from '../../../src/tools/job/presenter.js'
 import type { CallerIdentity, SessionRecord } from '../../../runtime/core/sessions/types.js'
 
 const main = (over: Partial<CallerIdentity> = {}): CallerIdentity => ({

@@ -7,13 +7,13 @@ import { pkgPath } from '../../../helpers/pkg'
 // 唯一来源：runtime/py/render/channels_impl/channels.json
 //   · runtime/execution/render-channels.ts —— 直接读这个文件（命令尾段与三态回执）
 //   · runtime/py/render/channels_impl/metrics.py —— 直接读同目录的同一份文件（numpy 指标侧）
-//   · src/tools/run/execute.ts —— 宿主层不能 import runtime 源码，保留一份模型面允许列表；
+//   · src/tools/job/execute.ts —— 宿主层不能 import runtime 源码，保留一份模型面允许列表；
 //     它必须与 JSON 完全一致（这里是宿主侧唯一的 parity 断言）。
 //
 // 消费方再写字面量就会被这里拒掉：以前三份 CHANNEL_NAMES 靠逐字对拍，现在只允许一份。
 
 const CANONICAL = 'runtime/py/render/channels_impl/channels.json'
-const HOST_ALLOWLIST = 'src/tools/run/execute.ts'
+const HOST_ALLOWLIST = 'src/tools/job/execute.ts'
 const CONSUMERS = [
   'runtime/execution/render-channels.ts',
   'runtime/py/render/channels_impl/metrics.py',

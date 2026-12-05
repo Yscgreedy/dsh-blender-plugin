@@ -54,7 +54,7 @@ afterAll(() => fake.dispose())
 
 describe('plugin applies to the documented Cordis surface', () => {
   it('registers exactly the capability-lock tools', () => {
-    expect(expected).toHaveLength(6)
+    expect(expected).toHaveLength(7)
     expect([...tools.keys()].sort()).toEqual([...expected].sort())
     expect(Object.keys(plugin.__internals.cards.specs).sort()).toEqual([...expected].sort())
   })

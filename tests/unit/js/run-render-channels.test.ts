@@ -49,13 +49,13 @@ vi.mock('../../../src/host/http.js', () => ({
   jsonPayload: (v: unknown) => v,
 }))
 
-import { executeRun } from '../../../src/tools/run/execute.js'
+import { executeJob as executeRun } from '../../../src/tools/job/execute.js'
 import {
   formatApplied,
   formatCollect,
   formatJob,
   runHelp,
-} from '../../../src/tools/run/presenter.js'
+} from '../../../src/tools/job/presenter.js'
 import { SpawnJobExecutor } from '../../../runtime/core/queue/spawn-executor.js'
 import { buildJobArgs } from '../../../runtime/core/queue/job-args.js'
 import type { SpawnExecutorOptions } from '../../../runtime/core/queue/spawn-executor.js'

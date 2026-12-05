@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { executeWorker, workerSeeFitLines } from '../../../src/tools/run/worker.js'
+import { executeWorker, workerSeeFitLines } from '../../../src/tools/shared/worker.js'
 
 describe('blender_run worker surface', () => {
   it('returns a worker-level help table without touching the backend', async () => {

@@ -326,11 +326,6 @@
       "exempt": 23,
       "residual": 0
     },
-    "src/tools/run/worker.ts": {
-      "count": 1,
-      "exempt": 1,
-      "residual": 0
-    },
     "tests/BEHAVIOR_MATRIX.md": {
       "count": 315,
       "exempt": 315,

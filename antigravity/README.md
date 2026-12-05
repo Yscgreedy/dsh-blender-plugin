@@ -1,10 +1,10 @@
 # Antigravity MCP adapter（同源投影）
 
-把 DSH × Blender 的 6 个工具面（`blender_session` / `blender_op` / `blender_py` /
-`blender_see` / `blender_run` / `blender_inspect`）连同会话面板包装成一个标准 stdio MCP
+把 DSH × Blender 的 7 个工具面（`blender_session` / `blender_tx` / `blender_op` / `blender_py` /
+`blender_see` / `blender_job` / `blender_inspect`）连同会话面板包装成一个标准 stdio MCP
 server，供 Antigravity 宿主使用。
 
-6 个模型工具的声明、参数 schema、执行管线、旧工具迁移提示与 Gateway 看门狗全部直接复用仓库
+7 个模型工具的声明、参数 schema、执行管线、旧工具迁移提示与 Gateway 看门狗全部直接复用仓库
 `lib/` 中的共享层（`lib/host/mcp-bridge.js`、`lib/host/backend/watchdog.js`、`lib/constants.js`），
 本目录不再重复维护工具 schema 或看门狗逻辑，版本号自动跟随仓库 `PLUGIN_VERSION`（当前 `3.3.1`）。
 

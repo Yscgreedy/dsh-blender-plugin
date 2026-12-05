@@ -24,7 +24,7 @@ vi.mock('../../../src/host/http.js', () => ({
   jsonPayload: (value: unknown) => value,
 }))
 
-import { executeWorker } from '../../../src/tools/run/worker.js'
+import { executeWorker } from '../../../src/tools/shared/worker.js'
 
 const ctx = { get: () => undefined }
 
@@ -58,7 +58,7 @@ describe('worker 回执判据（反向假回执）', () => {
     const out = (await executeWorker(ctx, 1, { op: 'start' })) as { text: string }
     expect(out.text).toContain('WORKER start · default · ok')
     expect(out.text).toContain('pending')
-    expect(out.text).toContain('op=status')
+    expect(out.text).toContain('action="status", target="worker:default"')
   })
 
   it('stop 写终态：真停掉 / 本来没在跑 / 还没停掉 三种都不是 FAIL', async () => {
@@ -88,7 +88,7 @@ describe('worker 回执判据（反向假回执）', () => {
     })
     out = (await executeWorker(ctx, 1, { op: 'stop' })) as { text: string }
     expect(out.text).toContain('stopping')
-    expect(out.text).toContain('op=status')
+    expect(out.text).toContain('action="status", target="worker:default"')
   })
 
   it('stop 回执说明清掉了哪个 pid（避免 status 的旧 pid 被读成没停干净）', async () => {

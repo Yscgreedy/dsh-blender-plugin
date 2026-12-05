@@ -1,11 +1,11 @@
-// 模型工具参数细节文本（3.1：恰好 6 个工具）
+// 模型工具参数细节文本（7 个统一 target 工具）
 import { PLAN_CATALOG, planOpNames } from './data.js'
 
 const LF = String.fromCharCode(10)
 
 export const TOOL_DETAIL: Record<string, string> = {
   session:
-    'blender_session —— GUI 会话 / 归属 / 写权限 / 事务快照' +
+    'blender_session —— GUI / Worker 会话生命周期、归属与写权限' +
     LF +
     '' +
     LF +
@@ -13,37 +13,23 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     '  pause | resume | mark_read | lock | unlock | locks | presence | heartbeat | start | stop |' +
     LF +
-    '  consent_request | consent_status |' +
+    '  restart | reset | relocate | consent_request | consent_status | reload | help' +
     LF +
-    '  txn | help' +
+    'target=gui（默认）| gui:<instance_id> | worker | worker:<name>（start/stop/restart/status/list/reset/relocate）。' +
     LF +
-    'consent 的决定（批准/拒绝）是人类动作：agent 只能 consent_request / consent_status；' +
+    '事务检查点与回滚已拆分为独立写工具 blender_tx（isConcurrencySafe: false）。',
+  tx:
+    'blender_tx —— 场景检查点、标记与回滚（写工具，isConcurrencySafe: false）' +
     LF +
-    '  人点会话面板的按钮或执行回执里的终端命令，agent 调 consent_approve/deny 会被拒 consent_human_only。' +
+    '' +
     LF +
-    'attach：用户已打开 Blender 后在 N 面板点 Connect；多实例必须给 instance_id（status 里能看到）。' +
+    'op：checkpoint（别名 snapshot）| rollback（别名 restore）| list（别名 checkpoints）|' +
     LF +
-    'attach 会做一次 live ping：addon 掉线回 addon_disconnected / addon_unresponsive，不再回 ok/ready。' +
+    '  prune | mark | revert | marks | drop | help' +
     LF +
-    'start/stop 只作用 virtual-gui；manual 策略下 start 落待批准请求并在会话「Blender 会话」面板弹卡片，' +
+    'target=gui（默认）| gui:<instance_id> | worker | worker:<name>（worker 支持 checkpoint/rollback/revert/list）。' +
     LF +
-    '  人点批准即让这次 start 成功（consent_source=approved_request；默认等 20 s，wait_ms 可调）；' +
-    LF +
-    '  超时回 state=pending，再 start 一次即消费（批准只消费一次）。策略 auto/deny 见 virtualGuiConsent。' +
-    LF +
-    '写到别的 agent 的场景区域需要 grant scope：exclusive | collection:名 | prefix:名 | object:名；' +
-    LF +
-    'pause/resume 只有人类能操作（agent 调用返回 human_action_required）；mark_read 清 human_modified。' +
-    LF +
-    'lock/unlock/locks 是对象/集合级协作锁：人精修 A 时锁住 A，AI 对 A 的写回 human_locked，其余照写；' +
-    LF +
-    '  锁是显式声明，mark_read 不会替人拆锁，agent 也拆不掉人类建的锁（human_action_required）；' +
-    LF +
-    '  exclusive 写会撞任何锁，aspect:/frames: 无对象身份、不受锁影响（整场停写用人类 pause）。' +
-    LF +
-    'txn 子面：op=snapshot|restore|list|prune|mark|revert|marks|drop|help；restore/mark/revert 属写操作，' +
-    LF +
-    '  需要 exclusive grant 且人类未暂停。Gateway 进程生命周期归宿主，模型面不含 launch/lease 运维。',
+    'scope 预留用于局部快照（exclusive | collection:<名> | object:<名>）。',
   op:
     'blender_op —— catalog 算子（plan 主体）与搜索/精简/配方子面' +
     LF +
@@ -100,32 +86,18 @@ export const TOOL_DETAIL: Record<string, string> = {
     '  帧、选择、用户视口；输出渲染比例；PANO 不支持（用 blender_run render）、DOF/运动模糊只 preview_only。' +
     LF +
     'full=true 仅 frame+viewport：整窗口/区域截图，固定 1024 长边。同画面默认不重复附图；回执带 hash 与覆盖估计。',
-  run:
-    'blender_run —— 唯一作业入口（有界队列：pending 64 / GPU 1 / CPU 2）' +
+  job:
+    'blender_job —— 唯一异步作业入口（有界队列：pending 64 / GPU 1 / CPU 2）' +
     LF +
     '' +
     LF +
     'action=submit 立即返回 jobId（没有同步模式）：kind=render 声明式最终渲染（相机/帧区间/分辨率/采样/引擎/输出；' +
     LF +
-    '  不接受 script；frames 给区间自动 -a，支持相机动画）；kind=headless 用 fresh blender -b 跑脚本' +
+    '  不接受 script）；kind=headless 用 fresh blender -b 跑脚本。' +
     LF +
-    '  （script / script_file / file / outdir / timeout_ms / engine / preload / factory_startup / bootstrap / workdir / args / env）。' +
+    '常驻热无头内核已迁至 target="worker[:<name>]"（配合 blender_session / blender_py / blender_see / blender_tx）。' +
     LF +
-    '  script_file / file 的相对路径按 workdir → 工作区 env → Gateway cwd 解析，且提交前校验存在性（缺文件报' +
-    LF +
-    '  input_missing，不起进程）。' +
-    LF +
-    'action=worker：持久无头内核（同一常驻 blender -b，连续 exec/see/watch），op=exec|see|watch|checkpoint|' +
-    LF +
-    '  revert|checkpoints|reset|status|start|stop|restart|list；checkpoint/revert 是文件级 undo（回执给 path）。' +
-    LF +
-    'action=status|wait|collect|cancel id=<jobId>；wait 默认 120s、上限 600s，超时不取消作业；collect 取日志与产物；' +
-    LF +
-    '  cancel 幂等并清进程树。action=list [state/kind/owner]；action=perf 看队列容量与槽位。' +
-    LF +
-    'action=tune：旧 Cycles 渲染分析 op=status|analyze|apply|revert|help（/perf 通道）。' +
-    LF +
-    '队列满返回 QUEUE_FULL；Gateway 重启后 running 标 failed(gateway_restart)，不会自动重放。',
+    'action=status|wait|collect|cancel id=<jobId>；action=list [list={state,owner,limit}]；action=perf；action=tune。',
   inspect:
     'blender_inspect —— 只读命令目录与执行' +
     LF +

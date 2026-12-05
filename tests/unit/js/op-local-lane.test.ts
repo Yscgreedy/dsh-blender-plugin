@@ -174,7 +174,7 @@ describe('本地车道：无会话 + 白名单 op + file → headless 作业', (
     const text = textOf(out)
     expect(text).toContain('job_id')
     expect(text).toContain('job-1')
-    expect(text).toContain('blender_run')
+    expect(text).toContain('blender_job')
     expect(text).toContain('degraded')
     expect(envelopeOf(out).job_id).toBe('job-1')
     expect(envelopeOf(out).verdict).toBe('degraded')

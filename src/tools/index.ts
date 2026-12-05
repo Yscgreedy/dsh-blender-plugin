@@ -1,4 +1,4 @@
-/** 模型工具面（3.1）：恰好 6 个工具，从统一的 ToolSpec 注册表投影到 DSH 宿主。 */
+/** 模型工具面：7 个统一 target 模型工具，从统一的 ToolSpec 注册表投影到 DSH 宿主。 */
 import { asRecord } from '../contracts/dynamic.js'
 import { vTool } from '../contracts/tool.js'
 import type { HostContext } from '../host/context.js'

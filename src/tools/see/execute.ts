@@ -6,10 +6,12 @@
  * 不改场景、失败不回落 worker。headless 渲染归 blender_run(kind=render)。
  */
 import { BACKEND_HINT } from '../../constants.js'
+import { asRecord, text } from '../../contracts/dynamic.js'
 import type { HostContext } from '../../host/context.js'
 import { ensureBackend } from '../../host/backend/index.js'
 import { toolError } from '../errors.js'
 import { sessionIdOf } from '../shared/session.js'
+import { executeWorker } from '../shared/worker.js'
 import { captureCamera, captureFull, captureView } from './capture.js'
 import { executeSequence } from './sequence.js'
 import { validate, type FramePlan, type SequencePlan } from './validate.js'
@@ -42,6 +44,49 @@ async function captureFrame(
   if (plan.viewpoint === 'camera') return captureCamera(ctx, port, plan, args.max_size, sessionId)
   if (plan.full) return captureFull(ctx, port, plan, sessionId)
   return captureView(ctx, port, plan, sessionId)
+}
+
+const WORKER_SPEC_KEYS = [
+  'from',
+  'look_at',
+  'lens',
+  'ortho',
+  'ortho_scale',
+  'fit_margin',
+  'shading',
+  'seconds',
+  'fps',
+  'frames',
+] as const
+
+function buildWorkerSeeSpec(args: Record<string, unknown>): Record<string, unknown> {
+  const spec = { ...asRecord(args.spec) }
+  for (const key of WORKER_SPEC_KEYS) {
+    if (args[key] !== undefined && args[key] !== null) spec[key] = args[key]
+  }
+  const fitVal = args.fit ?? args.fit_object
+  if (fitVal !== undefined && fitVal !== null) spec.fit = fitVal
+  if (spec.width === undefined) spec.width = Number(args.max_size) || 560
+  return spec
+}
+
+export async function executeWorkerSee(
+  ctx: unknown,
+  port: number,
+  args: Record<string, unknown>,
+  session: string,
+  exec?: unknown,
+): Promise<unknown> {
+  if (!(await ensureBackend(port))) {
+    return toolError(
+      'gateway_unreachable',
+      'Gateway 不可用（127.0.0.1:' + String(port) + '）',
+      BACKEND_HINT,
+    )
+  }
+  const mode = text(args.mode).trim() || 'frame'
+  const op = mode === 'sequence' ? 'watch' : 'see'
+  return executeWorker(ctx, port, { op, session, spec: buildWorkerSeeSpec(args) }, exec)
 }
 
 export async function executeSee(

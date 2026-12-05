@@ -56,10 +56,10 @@ afterAll(async () => {
   await backend.close()
 })
 
-describe('blender_run structured receipts', () => {
+describe('blender_job structured receipts', () => {
   it('submit returns jobId/state/slot/queued_ahead and a receipt.v2 envelope', async () => {
     backend.setHandler('POST /job', () => json({ ok: true, op: 'submit', job: JOB }))
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'headless',
       script: "print('PING')",
@@ -70,7 +70,7 @@ describe('blender_run structured receipts', () => {
     expect(out.queued_ahead).toBe(2)
     expect(out.envelope).toMatchObject({
       contract: 'receipt.v2',
-      op: 'blender_run',
+      op: 'blender_job',
       action: 'submit',
       job_id: 'job-9',
       jobId: 'job-9',
@@ -79,16 +79,16 @@ describe('blender_run structured receipts', () => {
       queued_ahead: 2,
     })
     expect(out.envelope.next[0]).toEqual({
-      op: 'blender_run',
+      op: 'blender_job',
       args: { action: 'wait', id: 'job-9' },
     })
     // 文本仍保留人类可读的 next 行（旧调用方不必立刻改）
-    expect(out.text).toContain('next  blender_run action=wait id=job-9')
+    expect(out.text).toContain('next  blender_job action=wait id=job-9')
   })
 
   it('list returns structured rows and says where the queue is enumerated', async () => {
     backend.setHandler('POST /job', () => json({ ok: true, jobs: [JOB] }))
-    const out = await run('blender_run', { action: 'list' })
+    const out = await run('blender_job', { action: 'list' })
     expect(out.count).toBe(1)
     expect(out.jobs[0]).toMatchObject({
       jobId: 'job-9',
@@ -111,7 +111,7 @@ describe('blender_run structured receipts', () => {
         still_running: true,
       }),
     )
-    const out = await run('blender_run', { action: 'wait', id: 'job-9' })
+    const out = await run('blender_job', { action: 'wait', id: 'job-9' })
     // Q-4：超时不是失败 —— 结构化回执要说清作业还在跑。
     expect(out.timed_out).toBe(true)
     expect(out.still_running).toBe(true)
@@ -132,7 +132,7 @@ describe('blender_run structured receipts', () => {
         waitTimedOut: false,
       }),
     )
-    const out = await run('blender_run', { action: 'wait', id: 'job-9' })
+    const out = await run('blender_job', { action: 'wait', id: 'job-9' })
     expect(out.timed_out).toBe(false)
     expect(out.still_running).toBe(false)
     expect(out.state).toBe('completed')
@@ -156,7 +156,7 @@ describe('blender_run structured receipts', () => {
     backend.setHandler('POST /job', () =>
       json({ ok: true, op: 'wait', job: mapped, waitedMs: 5, waitTimedOut: false }),
     )
-    const wait = await run('blender_run', { action: 'wait', id: 'job-9' })
+    const wait = await run('blender_job', { action: 'wait', id: 'job-9' })
     expect(wait.script_map).toEqual({
       temp_path: 'C:/rt/tmp/dsh-job-x/job.py',
       source_path: 'C:/proj/user.py',
@@ -165,7 +165,7 @@ describe('blender_run structured receipts', () => {
     expect(wait.text).toContain('traceback')
 
     backend.setHandler('POST /job', () => json({ ok: true, op: 'collect', job: mapped }))
-    const collect = await run('blender_run', { action: 'collect', id: 'job-9' })
+    const collect = await run('blender_job', { action: 'collect', id: 'job-9' })
     expect(collect.script_map).toEqual({
       temp_path: 'C:/rt/tmp/dsh-job-x/job.py',
       source_path: 'C:/proj/user.py',
@@ -178,14 +178,14 @@ describe('blender_run structured receipts', () => {
     backend.setHandler('POST /job', () =>
       json({ ok: true, op: 'wait', job: JOB, waitedMs: 5, waitTimedOut: false }),
     )
-    const wait = await run('blender_run', { action: 'wait', id: 'job-9' })
+    const wait = await run('blender_job', { action: 'wait', id: 'job-9' })
     expect(wait).not.toHaveProperty('script_map')
     expect(wait.text).not.toContain('script_map')
 
     backend.setHandler('POST /job', () =>
       json({ ok: true, op: 'collect', job: { ...JOB, logs: { stdout: '', stderr: '' } } }),
     )
-    const collect = await run('blender_run', { action: 'collect', id: 'job-9' })
+    const collect = await run('blender_job', { action: 'collect', id: 'job-9' })
     expect(collect).not.toHaveProperty('script_map')
     backend.setHandler('POST /job')
   })

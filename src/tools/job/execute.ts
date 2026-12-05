@@ -1,8 +1,8 @@
 /**
- * blender_run：唯一作业入口（第 6 节有界队列的模型面）。
+ * blender_job：唯一异步作业队列入口（render / headless）。
  *
- * submit 立即返回 jobId；之后用 status/wait/collect/cancel/list/perf 观察。
- * 没有同步模式、没有第二个作业工具。tune 保留旧 Cycles 分析（/perf）。
+ * submit 立即返回 jobId；之后用 status/wait/collect/cancel/list/perf/tune 观察与控制。
+ * 常驻热无头内核已迁至 target="worker[:<name>]"（blender_session/py/see/tx）。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +17,6 @@ import { workspaceNote, workspacePayload, workspaceRoots } from '../../host/work
 import { toolError } from '../errors.js'
 import { postJobSubmit, postQueueJob } from '../shared/queue-job.js'
 import { resolveSession } from '../shared/session.js'
-import { executeWorker } from './worker.js'
 import {
   formatCancel,
   formatCollect,
@@ -152,18 +151,7 @@ const HEADLESS_KEYS = [
   'gpu',
   'run_id',
 ]
-const ACTIONS = [
-  'submit',
-  'status',
-  'wait',
-  'collect',
-  'cancel',
-  'list',
-  'perf',
-  'tune',
-  'worker',
-  'help',
-]
+const ACTIONS = ['submit', 'status', 'wait', 'collect', 'cancel', 'list', 'perf', 'tune', 'help']
 
 /**
  * 痛点2：提交前把相对路径绝对化并校验存在性。
@@ -258,22 +246,22 @@ function failureOf(body: Record<string, unknown>, action: string): unknown {
   if (code === 'queue_unknown_job')
     return toolError(
       'queue_unknown_job',
-      'RUN ' + action + ' 失败 · 没有这个 jobId：' + text(body.root_cause || body.error || ''),
-      '先 blender_run action=list 取现有 jobId',
+      'JOB ' + action + ' 失败 · 没有这个 jobId：' + text(body.root_cause || body.error || ''),
+      '先 blender_job action=list 取现有 jobId',
       JSON.stringify(body.evidence || {}),
       'queue',
     )
   if (body.root_cause || body.fix)
     return toolError(
       code,
-      'RUN ' + action + ' 失败 · ' + text(body.root_cause || body.error || 'unknown'),
+      'JOB ' + action + ' 失败 · ' + text(body.root_cause || body.error || 'unknown'),
       text(body.fix || '读日志修原因后重新 submit'),
       body.evidence ? JSON.stringify(body.evidence) : undefined,
       stage,
     )
   return toolError(
     'backend_error',
-    'RUN ' + action + ' 失败 · ' + text(body.error || body.raw || 'unknown'),
+    'JOB ' + action + ' 失败 · ' + text(body.error || body.raw || 'unknown'),
     '先 blender_session action=status 看 Gateway/addon 状态',
     undefined,
     stage,
@@ -289,10 +277,16 @@ function postQueue(
   return postQueueJob(port, payload, timeoutMs, BACKEND_HINT)
 }
 
-function submitPayload(args: Record<string, unknown>): Record<string, unknown> | string {
-  const kind = text(args.kind).trim()
+function mergedSubArgs(args: Record<string, unknown>, key: string): Record<string, unknown> {
+  const sub = asRecord(args[key])
+  return Object.keys(sub).length ? { ...args, ...sub } : args
+}
+
+function submitPayload(rawArgs: Record<string, unknown>): Record<string, unknown> | string {
+  const kind = text(rawArgs.kind).trim()
   if (kind !== 'render' && kind !== 'headless')
     return 'submit 需要 kind=render|headless（render=声明式最终渲染；headless=跑脚本）'
+  const args = mergedSubArgs(rawArgs, kind)
   // op="submit" 由 jobSubmitBody 写（本地无头车道共用同一个构造器）。
   const payload: Record<string, unknown> = { kind }
   if (present(args.priority)) payload.priority = Number(args.priority)
@@ -319,7 +313,8 @@ function submitPayload(args: Record<string, unknown>): Record<string, unknown> |
   return payload
 }
 
-async function tune(port: number, args: Record<string, unknown>): Promise<unknown> {
+async function tune(port: number, rawArgs: Record<string, unknown>): Promise<unknown> {
+  const args = mergedSubArgs(rawArgs, 'tune')
   const op = text(args.op).trim() || 'status'
   const pargs = jsonPayload(args.args)
   let r: Record<string, unknown>
@@ -331,15 +326,15 @@ async function tune(port: number, args: Record<string, unknown>): Promise<unknow
       600000,
     )
   } catch (e: unknown) {
-    return toolError('gateway_unreachable', 'RUN tune 失败 · ' + text(e), BACKEND_HINT)
+    return toolError('gateway_unreachable', 'JOB tune 失败 · ' + text(e), BACKEND_HINT)
   }
   if (!r || r.ok !== true)
     return toolError(
       'backend_error',
-      'RUN tune ' + op + ' 失败 · ' + text(r.error || r.raw || 'unknown'),
+      'JOB tune ' + op + ' 失败 · ' + text(r.error || r.raw || 'unknown'),
       'op=status 看渲染设置；analyze 需要已打开的场景',
     )
-  return { text: 'RUN tune ' + op + ' ' + JSON.stringify(r.result ?? r) }
+  return { text: 'JOB tune ' + op + ' ' + JSON.stringify(r.result ?? r) }
 }
 
 /** submit 分支：参数收窄 → 路径绝对化 → 入队 → 结构化句柄（executeRun 保持 <120 行）。 */
@@ -412,82 +407,52 @@ async function waitRun(port: number, id: string, args: Record<string, unknown>):
   }
 }
 
-export async function executeRun(
-  ctx: unknown,
-  port: number,
-  args: Record<string, unknown>,
-  exec?: unknown,
-): Promise<unknown> {
-  const action = text(args.action).trim() || (present(args.kind) ? 'submit' : 'list')
-  if (action === 'help') return { text: runHelp() }
-  if (!ACTIONS.includes(action))
-    return toolError(
-      'invalid_params',
-      '未知 blender_run action：' + action,
-      '可用：' + ACTIONS.join(' | '),
-    )
-  if (!(await ensureBackend(port)))
-    return toolError(
-      'gateway_unreachable',
-      'Gateway 不可用（127.0.0.1:' + String(port) + '）',
-      BACKEND_HINT,
-    )
-  if (action === 'tune') return tune(port, args)
-  // 痛点7/8：同一个热进程里连续 exec/see + checkpoint 栈（不再每次冷启动、不再手工另存 .blend）
-  if (action === 'worker') return executeWorker(ctx, port, args, exec)
+async function listJobs(port: number, rawArgs: Record<string, unknown>): Promise<unknown> {
+  const args = mergedSubArgs(rawArgs, 'list')
+  const payload: Record<string, unknown> = { op: 'list' }
+  for (const k of ['state', 'kind']) if (present(args[k])) payload[k] = args[k]
+  const owner = await listOwner(port, text(args.owner).trim())
+  if (owner) payload.owner = owner
+  const limitRaw = args.limit === undefined ? 20 : Number(args.limit)
+  const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(0, Math.trunc(limitRaw))) : 20
+  if (limit > 0) payload.limit = limit
+  const offset = Math.max(0, Math.trunc(Number(args.offset) || 0))
+  if (offset > 0) payload.offset = offset
+  if (Number(args.since_ms) > 0) payload.since_ms = Number(args.since_ms)
+  const body = await postQueue(port, payload, 60000)
+  if (body.ok !== true) return failureOf(body, 'list')
+  const jobs = Array.isArray(body.jobs) ? (body.jobs as Array<Record<string, unknown>>) : []
+  const total = Number(body.total) || jobs.length
+  const pageOffset = Number(body.offset) || 0
+  return {
+    text: formatList(jobs, { total, offset: pageOffset }),
+    jobs: listRows(jobs),
+    count: jobs.length,
+    total,
+    offset: pageOffset,
+    owner: owner || 'all',
+    envelope: listEnvelope(jobs),
+  }
+}
 
-  if (action === 'submit') return submitRun(ctx, port, args, exec)
-  if (action === 'list') {
-    const payload: Record<string, unknown> = { op: 'list' }
-    for (const k of ['state', 'kind']) if (present(args[k])) payload[k] = args[k]
-    // C-13：默认只看**本会话**，`owner=all` 才放开；默认 20 条，`limit=0` = 不分页。
-    const owner = await listOwner(port, text(args.owner).trim())
-    if (owner) payload.owner = owner
-    const limitRaw = args.limit === undefined ? 20 : Number(args.limit)
-    const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(0, Math.trunc(limitRaw))) : 20
-    if (limit > 0) payload.limit = limit
-    const offset = Math.max(0, Math.trunc(Number(args.offset) || 0))
-    if (offset > 0) payload.offset = offset
-    if (Number(args.since_ms) > 0) payload.since_ms = Number(args.since_ms)
-    const body = await postQueue(port, payload, 60000)
-    if (body.ok !== true) return failureOf(body, action)
-    const jobs = Array.isArray(body.jobs) ? (body.jobs as Array<Record<string, unknown>>) : []
-    const total = Number(body.total) || jobs.length
-    const pageOffset = Number(body.offset) || 0
-    return {
-      text: formatList(jobs, { total, offset: pageOffset }),
-      jobs: listRows(jobs),
-      count: jobs.length,
-      total,
-      offset: pageOffset,
-      owner: owner || 'all',
-      envelope: listEnvelope(jobs),
-    }
-  }
-  if (action === 'perf') {
-    const body = await postQueue(port, { op: 'perf' }, 60000)
-    if (body.ok !== true) return failureOf(body, action)
-    return { text: formatPerf((body.perf || {}) as Record<string, unknown>) }
-  }
-  if (!present(args.id))
-    return toolError(
-      'invalid_params',
-      action + ' 需要 id（jobId）',
-      '先 action=submit 或 action=list',
-    )
-  const id = text(args.id)
+async function queryJobById(
+  port: number,
+  action: string,
+  id: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  if (action === 'wait') return waitRun(port, id, args)
   if (action === 'status') {
     const body = await postQueue(port, { op: 'status', id }, 60000)
     if (body.ok !== true) return failureOf(body, action)
     const job = asRecord(body.job)
     return {
-      text: formatJob(job).join(String.fromCharCode(10)),
+      text: formatJob(job).join(LF),
       ...jobFields(job),
       applied: jobApplied(job),
       envelope: jobEnvelope(action, job),
     }
   }
-  if (action === 'wait') return waitRun(port, id, args)
   if (action === 'collect') {
     const body = await postQueue(
       port,
@@ -501,12 +466,10 @@ export async function executeRun(
       text: withScriptMapHint(formatCollect(job), scriptMap),
       ...jobFields(job),
       applied: jobApplied(job),
-      // T-2：additive；只有 headless 临时脚本才有值。
       ...(scriptMap ? { script_map: scriptMap } : {}),
       envelope: jobEnvelope(action, job),
     }
   }
-  // cancel
   const body = await postQueue(port, { op: 'cancel', id }, 60000)
   if (body.ok !== true) return failureOf(body, action)
   const job = asRecord(body.job)
@@ -517,4 +480,48 @@ export async function executeRun(
     already_finished: body.alreadyFinished === true,
     envelope: jobEnvelope(action, job),
   }
+}
+
+export async function executeJob(
+  ctx: unknown,
+  port: number,
+  args: Record<string, unknown>,
+  exec?: unknown,
+): Promise<unknown> {
+  const action = text(args.action).trim() || (present(args.kind) ? 'submit' : 'list')
+  if (action === 'help') return { text: runHelp() }
+  if (action === 'worker') {
+    return toolError(
+      'invalid_params',
+      'worker 已迁出 blender_job',
+      '请改用 target="worker[:<name>]" 配合 blender_session / blender_py / blender_see / blender_tx',
+    )
+  }
+  if (!ACTIONS.includes(action))
+    return toolError(
+      'invalid_params',
+      '未知 blender_job action：' + action,
+      '可用：' + ACTIONS.join(' | '),
+    )
+  if (!(await ensureBackend(port)))
+    return toolError(
+      'gateway_unreachable',
+      'Gateway 不可用（127.0.0.1:' + String(port) + '）',
+      BACKEND_HINT,
+    )
+  if (action === 'tune') return tune(port, args)
+  if (action === 'submit') return submitRun(ctx, port, args, exec)
+  if (action === 'list') return listJobs(port, args)
+  if (action === 'perf') {
+    const body = await postQueue(port, { op: 'perf' }, 60000)
+    if (body.ok !== true) return failureOf(body, action)
+    return { text: formatPerf((body.perf || {}) as Record<string, unknown>) }
+  }
+  if (!present(args.id))
+    return toolError(
+      'invalid_params',
+      action + ' 需要 id（jobId）',
+      '先 action=submit 或 action=list',
+    )
+  return queryJobById(port, action, text(args.id), args)
 }

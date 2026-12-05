@@ -11,7 +11,7 @@ import {
   renderConfigPrelude,
 } from '../../../runtime/execution/render-config.js'
 import { COMPUTE_DEVICE_TYPES } from '../../../runtime/execution/render-device.js'
-import { runHelp } from '../../../src/tools/run/presenter.js'
+import { runHelp } from '../../../src/tools/job/presenter.js'
 
 /**
  * issue #19（失败显性化阶段）：

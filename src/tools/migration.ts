@@ -15,22 +15,25 @@ const LEGACY_TOOLS: Record<string, string> = {
   blender_rt_loop: 'blender_op',
   blender_rt_opt: 'blender_op',
   blender_rt_preset: 'blender_op',
-  blender_rt_perf: 'blender_run',
-  blender_rt_headless: 'blender_run',
-  blender_rt_job: 'blender_run',
+  blender_rt_perf: 'blender_job',
+  blender_rt_headless: 'blender_job',
+  blender_rt_job: 'blender_job',
+  blender_run: 'blender_job',
   blender_rt_cmd: 'blender_inspect',
   blender_rt_commands: 'blender_inspect',
-  blender_rt_txn: 'blender_session',
-  blender_rt_worker: 'blender_run',
+  blender_rt_txn: 'blender_tx',
+  blender_rt_worker: 'blender_session',
   blender_viewport: 'blender_session',
 }
 
 const UNPREFIXED_TOOLS: Record<string, string> = {
   session: 'blender_session',
+  tx: 'blender_tx',
   op: 'blender_op',
   py: 'blender_py',
   see: 'blender_see',
-  run: 'blender_run',
+  job: 'blender_job',
+  run: 'blender_job',
   inspect: 'blender_inspect',
   viewport: 'blender_session',
   do: 'blender_py',
@@ -39,17 +42,16 @@ const UNPREFIXED_TOOLS: Record<string, string> = {
   loop: 'blender_op',
   opt: 'blender_op',
   preset: 'blender_op',
-  perf: 'blender_run',
-  headless: 'blender_run',
-  job: 'blender_run',
+  perf: 'blender_job',
+  headless: 'blender_job',
   cmd: 'blender_inspect',
   commands: 'blender_inspect',
-  txn: 'blender_session',
-  worker: 'blender_run',
+  txn: 'blender_tx',
+  worker: 'blender_session',
 }
 
 const SURFACE =
-  'blender_session / blender_op / blender_py / blender_see / blender_run / blender_inspect'
+  'blender_session / blender_tx / blender_op / blender_py / blender_see / blender_job / blender_inspect'
 
 /**
  * Return the migration hint for a removed tool name, or undefined for a name
@@ -61,9 +63,9 @@ export function legacyToolHint(name: unknown): string | undefined {
   if (!target) return undefined
   return (
     key +
-    ' is not a 3.1 model tool: use ' +
+    ' is not a current model tool: use ' +
     target +
-    ' instead. The model surface is exactly six tools (' +
+    ' instead. The model surface is seven tools (' +
     SURFACE +
     ').'
   )

@@ -580,12 +580,11 @@ export function sessionHelp(): string {
     '  pause / resume（只有人类能暂停；agent 调用返回 human_action_required）',
     '  mark_read（清掉 human_modified 冲突）| presence | heartbeat',
     '  lock / unlock / locks（对象/集合协作锁：人精修 A 时锁住 A，AI 对 A 的写返回 human_locked；mark_read 不拆锁）',
-    '  start / stop（只作用 virtual-gui；manual 下 start 落待批准请求并在会话「Blender 会话」面板弹卡片，人点批准即让这次 start 成功；wait_ms 调等待窗口）',
+    '  start / stop / restart / status / list / reset / relocate（配合 target="worker[:<name>]" 管理热无头 worker 生命周期；默认 target="gui" 时 start/stop 只作用 virtual-gui）',
     '  consent_request / consent_status（查看本 agent 的待批准请求 + 当前 mode/auto/policy_source）',
     '  批准/拒绝是人类动作：会话面板点按钮，或终端执行回执里的命令（agent 调 consent_approve/deny 会被拒 consent_human_only）',
-    '  txn（子动作 op=snapshot|restore|list|prune|mark|revert|marks|drop|help；写快照/回滚需 exclusive grant）',
     '  reload（热更不重启：宿主层→写 profile patch 触发 HMR；运行时层→重拉 Gateway；dry_run=true 只诊断；force=true 强制重组合一次）',
-    '旧工具迁移：blender_viewport → blender_session（status/doctor）+ blender_see；blender_rt_txn → blender_session action=txn。',
+    '事务检查点与回滚请用 blender_tx；旧工具迁移：blender_viewport → blender_session；blender_rt_txn → blender_tx。',
   ].join(LF)
 }
 
