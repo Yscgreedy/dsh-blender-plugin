@@ -16,7 +16,10 @@ export const INSPECT_SPEC: ToolSpec = {
       type: 'string',
       description: '离线域文档：index|target|session|tx|see|job|py|op|collab',
     },
-    force_headless: { type: 'boolean', description: 'bpy_api_lookup 强制走无头探针' },
+    force_headless: {
+      type: 'boolean',
+      description: 'bpy_api_lookup 走无头探针（source=headless）',
+    },
     expect_version: { type: 'string', description: 'bpy_api_lookup 期望 Blender 版本' },
     version_fixture: { type: 'string', description: '测试注入版本覆盖' },
   },
