@@ -112,7 +112,7 @@ def test_zip_contains_the_whole_module_package_without_the_old_single_file():
     with zipfile.ZipFile(ZIP_PATH) as archive:
         names = archive.namelist()
     expected = _package_entries()
-    assert len(expected) == 79
+    assert len(expected) == 80
     assert names == expected
     assert PACKAGE_ROOT + ".py" not in names
     assert PACKAGE_ROOT + "/blender_manifest.toml" in names
@@ -148,7 +148,8 @@ def test_register_unregister_leaves_no_residue_and_can_run_twice(tmp_path, monke
             assert bpy.app.timers._registered == {}
             assert bpy.app.handlers.load_post == []
             for attribute in ("dshbb_port", "dshbb_server_running", "dshbb_auto_start_server",
-                              "dshbb_backend_url", "dshbb_ai_paused", "dshbb_selection_mode",
+                              "dshbb_backend_url", "dshbb_ai_paused", "dshbb_observe_mode",
+                              "dshbb_observe_prev_layer", "dshbb_selection_mode",
                               "dshbb_selection_items", "dshbb_use_polyhaven", "dshbb_use_hunyuan3d"):
                 assert not hasattr(bpy.types.Scene, attribute), attribute
     finally:

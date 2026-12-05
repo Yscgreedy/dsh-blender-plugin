@@ -257,7 +257,7 @@ class ActivityTracker:
         self._record_edit(kind + ":" + name, kind, name, idblock, now, origin, evidence, extra=extra)
 
     def _handle_scene_item_update(
-        self, kind, name, idblock, data_flags, baseline, scene_signals, now, origin
+        self, kind, name, idblock, data_flags, baseline, scene_signals, now, origin, in_observe=False
     ):
         key = kind + ":" + name
         fingerprint = view_fingerprint(kind, idblock)
@@ -267,6 +267,8 @@ class ActivityTracker:
         decision, reason = classify_signals(
             baseline, data_flags, view_signals, scene_signals, truncated
         )
+        if in_observe and not data_flags and decision == "data":
+            decision, reason = "view", "observe_view_layer"
         self._remember_view(key, kind, name, fingerprint)
         if kind == "object":
             self._remember_known_object(name, idblock)
@@ -301,6 +303,9 @@ class ActivityTracker:
         baseline = self._scene_view_fp is not None
         scene_signals = scene_changes(self._scene_view_fp, scene_fp) if baseline else []
         self._scene_view_fp = scene_fp
+        scene = getattr(bpy.context, "scene", None)
+        vl = getattr(bpy.context, "view_layer", None)
+        in_observe = bool(getattr(scene, "dshbb_observe_mode", False)) and getattr(vl, "name", "") == "_DSH_Observe"
         observed_here = 0
         for update in updates:
             try:
@@ -318,7 +323,7 @@ class ActivityTracker:
                 self._handle_datablock_update(kind, name, idblock, data_flags, baseline, now, origin)
                 continue
             observed_here += self._handle_scene_item_update(
-                kind, name, idblock, data_flags, baseline, scene_signals, now, origin
+                kind, name, idblock, data_flags, baseline, scene_signals, now, origin, in_observe=in_observe
             )
         self.detect_deleted_objects(now)
         if observed_here:

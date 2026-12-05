@@ -6,6 +6,7 @@ from .commands.selection import on_selection_mode_update
 from .config import register_auto_start, unregister_auto_start
 from .recorders.activity import unregister_activity_handlers
 from .ui.lists import DSHBB_SelectionItem, DSHBB_UL_ObjectList, dshbb_ui_list_timer, on_show_collection_list_update, on_show_selection_list_update
+from .ui.observe import OBSERVE_OPERATOR_CLASSES, cleanup_observe_on_unregister, register_observe_header, register_observe_keymaps
 from .ui.operators import DSHBB_OT_InstallVirtualDisplayDeps, DSHBB_OT_ListRowsDec, DSHBB_OT_ListRowsInc, DSHBB_OT_SendCollectionToDSH, DSHBB_OT_SendSelectionToDSH, DSHBB_OT_SetFreeTrialHyper3DAPIKey, DSHBB_OT_StartServer, DSHBB_OT_StopServer, DSHBB_OT_ToggleAIPause, DSHBB_OT_UseSelectionCollection
 from .ui.panels import DSHBB_PT_EnvGen, DSHBB_PT_EnvModelAPI, DSHBB_PT_ModelGen, DSHBB_PT_Panel
 from .ui.preferences import DSHBB_AddonPreferences
@@ -69,6 +70,14 @@ def _register_selection_properties():
         name="Pause AI Operations",
         description="暂停后，DSH/模型发来的 Blender 写操作会被拒绝（只读查询仍可用）；在 N 面板顶部恢复",
         default=False)
+    bpy.types.Scene.dshbb_observe_mode = bpy.props.BoolProperty(
+        name="AI 安全观察模式",
+        description="启用后切换到独立 _DSH_Observe 视图层并拦截 3D 视口误编辑快捷键",
+        default=False)
+    bpy.types.Scene.dshbb_observe_prev_layer = bpy.props.StringProperty(
+        name="观察前视图层",
+        description="进入安全观察模式前的原视图层名称",
+        default="")
 
     bpy.types.Scene.dshbb_selection_mode = bpy.props.EnumProperty(
         name="Selection Mode",
@@ -201,6 +210,8 @@ def _register_classes():
     bpy.utils.register_class(DSHBB_OT_UseSelectionCollection)
     bpy.utils.register_class(DSHBB_OT_StopServer)
     bpy.utils.register_class(DSHBB_OT_InstallVirtualDisplayDeps)
+    for cls in OBSERVE_OPERATOR_CLASSES:
+        bpy.utils.register_class(cls)
     
 
 def register():
@@ -209,6 +220,8 @@ def register():
     _register_selection_properties()
     _register_integration_properties()
     _register_classes()
+    register_observe_header()
+    register_observe_keymaps()
     # Add-on registration can run before Blender has a stable UI/scene context.
     # Defer socket startup and retry after startup-file or .blend loads.
     register_auto_start()
@@ -216,6 +229,7 @@ def register():
 
 
 def unregister():
+    cleanup_observe_on_unregister()
     try:
         from .presence_draw import clear_presence
 
@@ -235,6 +249,8 @@ def unregister():
         bpy.types.dshbb_server.stop()
         del bpy.types.dshbb_server
 
+    for cls in reversed(OBSERVE_OPERATOR_CLASSES):
+        bpy.utils.unregister_class(cls)
     bpy.utils.unregister_class(DSHBB_PT_Panel)
     bpy.utils.unregister_class(DSHBB_PT_ModelGen)
     bpy.utils.unregister_class(DSHBB_PT_EnvGen)
@@ -268,6 +284,8 @@ def unregister():
     del bpy.types.Scene.dshbb_show_advanced
     del bpy.types.Scene.dshbb_last_panel_error
     del bpy.types.Scene.dshbb_ai_paused
+    del bpy.types.Scene.dshbb_observe_mode
+    del bpy.types.Scene.dshbb_observe_prev_layer
     del bpy.types.Scene.dshbb_use_polyhaven
     del bpy.types.Scene.dshbb_use_hyper3d
     del bpy.types.Scene.dshbb_hyper3d_mode

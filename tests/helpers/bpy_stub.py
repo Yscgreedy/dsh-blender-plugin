@@ -57,8 +57,69 @@ class _ShaderNodeTexSky(_Base):
     pass
 
 
+class _KeymapItems:
+    def __init__(self):
+        self.items = []
+
+    def new(self, idname, type="", value="PRESS", ctrl=False, oskey=False, head=False):
+        kmi = types.SimpleNamespace(
+            idname=idname,
+            type=type,
+            value=value,
+            ctrl=ctrl,
+            oskey=oskey,
+            head=head,
+            properties=types.SimpleNamespace(),
+        )
+        self.items.append(kmi)
+        return kmi
+
+    def remove(self, kmi):
+        self.items.remove(kmi)
+
+
+class _Keymap:
+    def __init__(self, name, space_type="EMPTY"):
+        self.name = name
+        self.space_type = space_type
+        self.keymap_items = _KeymapItems()
+
+
+class _Keymaps:
+    def __init__(self):
+        self._maps = {}
+
+    def new(self, name, space_type="EMPTY"):
+        km = self._maps.get((name, space_type))
+        if km is None:
+            km = _Keymap(name, space_type)
+            self._maps[(name, space_type)] = km
+        return km
+
+
 class _WindowManager(_Base):
     windows = []
+
+    def __init__(self):
+        self.keyconfigs = types.SimpleNamespace(
+            addon=types.SimpleNamespace(keymaps=_Keymaps())
+        )
+
+
+class _VIEW3D_HT_header(_Base):
+    _draw_funcs = []
+
+    @classmethod
+    def append(cls, func):
+        cls._draw_funcs.append(func)
+
+    @classmethod
+    def prepend(cls, func):
+        cls._draw_funcs.insert(0, func)
+
+    @classmethod
+    def remove(cls, func):
+        cls._draw_funcs.remove(func)
 
 
 class _Preferences:
@@ -71,6 +132,8 @@ class _Context:
         self.scene = _Scene()
         self.scene.name = "Scene"
         self.scene.dshbb_ai_paused = False
+        self.scene.dshbb_observe_mode = False
+        self.scene.dshbb_observe_prev_layer = ""
         self.scene.dshbb_backend_url = ""
         self.scene.dshbb_auto_start_server = False
         self.scene.dshbb_server_running = False
@@ -198,6 +261,7 @@ def install():
     types_mod.Scene = _Scene
     types_mod.ShaderNodeTexSky = _ShaderNodeTexSky
     types_mod.WindowManager = _WindowManager
+    types_mod.VIEW3D_HT_header = _VIEW3D_HT_header
 
     props_mod = types.ModuleType("bpy.props")
     for kind in (
