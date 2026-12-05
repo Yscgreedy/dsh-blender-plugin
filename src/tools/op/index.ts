@@ -1,6 +1,7 @@
 /** blender_op：catalog 算子（plan）+ loop / opt / preset 子面。 */
 import { T } from '../../constants.js'
 import type { HostContext } from '../../host/context.js'
+import { OP_OUTPUT_SCHEMA } from '../output-schema.js'
 import { JSON_OBJECT_OR_STRING, type ToolSpec } from '../spec.js'
 import { executeOp } from './execute.js'
 
@@ -10,78 +11,36 @@ export const OP_SPEC: ToolSpec = {
   name: 'blender_op',
   effectKey: 'dsh-blender-plugin: op',
   description:
-    '【算子】执行 catalog 的 plan 算子（39 family / 283 op；op=catalog 看目录），以及参数搜索 loop、对象精简 opt、配方库 preset。' +
-    '执行型 op 需要 ready 的 GUI 会话；catalog / 只读 op / args.dry_run=true 不需要会话，也不会启动 Blender。' +
-    '无会话 + file：转本地作业；headless=true 强制无头（有 GUI 也不抢）。' +
-    '写类操作需人类未暂停；写 scope 须有 grant。',
+    '【算子】执行 catalog 算子（39 family / 283 op；op=catalog 看目录）及 loop/opt/preset。文档见 blender_inspect(topic="op")。',
   parameters: {
-    action: { type: 'string', description: ACTIONS.join(' | ') + '（默认 plan）' },
-    op: {
-      type: 'string',
-      description:
-        'plan：catalog 算子名（op=help 列 family）；loop：start|status|stop|board|export|bench；opt：analyze|join；preset：list|get|apply|save|delete|export|import|help',
-    },
+    action: { type: 'string', description: ACTIONS.join('|') },
+    op: { type: 'string', description: '算子/子动作名' },
     args: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description: 'plan/opt/preset 的参数对象（JSON），例如 {"family":"audit"}',
+      description: '参数 JSON',
     },
-    path: { type: 'string', description: 'plan report / loop export 的输出路径（可选）' },
-    instance_id: {
-      type: 'string',
-      description:
-        '多实例时指定目标 Blender 实例（blender_session list 里的 instanceId）；省略=驱动本会话自己那个实例',
-    },
+    path: { type: 'string', description: '输出路径' },
+    instance_id: { type: 'string', description: '实例 id' },
     write_scope: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description:
-        '写作用域：exclusive | collection:名 | prefix:前缀 | object:uid | aspect:七面白名单 | frames:START-END；拼错回 invalid_params；须与父 grant 一致',
+      description: '写作用域',
     },
-    attach_images: {
-      type: 'boolean',
-      description: 'plan：是否把结果里的图附图（默认按 op 决定）',
-    },
-    headless: {
-      type: 'boolean',
-      description: 'plan：强制本地无头车道（需 args.file=<.blend>；有 GUI 也不抢）',
-    },
-    session: {
-      type: 'string',
-      description: 'loop target=session 时的无头 worker 名（默认 dsh-loop）',
-    },
-    target: {
-      type: 'string',
-      description: 'loop：gui（默认，GUI 内环）| session（持久无头 worker）',
-    },
-    spec: {
+    attach_images: { type: 'boolean', description: '是否附图' },
+    headless: { type: 'boolean', description: '强制无头' },
+    loop: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description: 'loop start：{setup, step, measure, iterations, budget_ms, ...}',
+      description: 'loop 参数',
     },
-    history: { type: 'integer', description: 'loop status：返回的指标尾迹长度，默认 8' },
-    board: { type: 'integer', description: 'loop status：同时返回前 N 个候选，默认 0' },
-    limit: { type: 'integer', description: 'loop board：候选条数，默认 10' },
-    groups: { type: 'boolean', description: 'loop board：是否包含分组候选（默认 true）' },
-    top: { type: 'integer', description: 'loop export：变体数量，默认 1' },
-    include_variants: { type: 'boolean', description: 'loop export：是否导出候选表' },
-    note: { type: 'string', description: 'loop export / preset save：备注' },
-    iterations: { type: 'integer', description: 'loop bench：迭代次数，默认 5000' },
-    name: { type: 'string', description: 'preset：配方名（get/apply/delete/save）' },
-    kind: { type: 'string', description: 'preset：分类（material/object/scene）' },
-    tags: { type: 'string', description: 'preset：标签（逗号分隔）' },
-    names: {
-      type: 'string',
-      description: 'preset export：要导出的配方名（逗号分隔；省略=全部）',
-    },
-    targets: { type: 'string', description: 'preset apply：MAT:名 / OBJ:名 / SCENE（逗号分隔）' },
-    data: {
+    preset: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description: 'preset save：点路径 JSON，如 {"inputs.Roughness":0.4}',
+      description: 'preset 参数',
     },
-    overwrite: { type: 'boolean', description: 'preset save/import：是否覆盖同名（默认 true）' },
   },
+  outputSchema: OP_OUTPUT_SCHEMA,
   isConcurrencySafe: false,
   timeoutMs: T.plan,
   async run(args, { ctx, port, exec }) {

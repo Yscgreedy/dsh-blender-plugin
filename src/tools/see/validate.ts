@@ -7,6 +7,7 @@
 import { text } from '../../contracts/dynamic.js'
 import { numTriple } from '../../host/http.js'
 import { toolError } from '../errors.js'
+import { mergeNestedArgs } from '../spec.js'
 
 const ASPECT_SIZES: Record<string, [number, number]> = {
   '1:1': [1, 1],
@@ -345,7 +346,8 @@ function framePlan(args: Record<string, unknown>, viewpoint: string): FramePlan 
   return customFrame(args)
 }
 
-export function validate(args: Record<string, unknown>): Plan | Failure {
+export function validate(rawArgs: Record<string, unknown>): Plan | Failure {
+  const args = mergeNestedArgs(rawArgs, 'framing', 'sequence')
   if (has(args.view_size))
     return invalidParams(
       'view_size 已删除：blender_see 用 aspect + max_size 固定档位',

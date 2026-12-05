@@ -12,6 +12,7 @@ import { ensureBackend } from '../../host/backend/index.js'
 import { toolError } from '../errors.js'
 import { sessionIdOf } from '../shared/session.js'
 import { executeWorker } from '../shared/worker.js'
+import { mergeNestedArgs } from '../spec.js'
 import { captureCamera, captureFull, captureView } from './capture.js'
 import { executeSequence } from './sequence.js'
 import { validate, type FramePlan, type SequencePlan } from './validate.js'
@@ -59,7 +60,8 @@ const WORKER_SPEC_KEYS = [
   'frames',
 ] as const
 
-function buildWorkerSeeSpec(args: Record<string, unknown>): Record<string, unknown> {
+function buildWorkerSeeSpec(rawArgs: Record<string, unknown>): Record<string, unknown> {
+  const args = mergeNestedArgs(rawArgs, 'framing', 'sequence')
   const spec = { ...asRecord(args.spec) }
   for (const key of WORKER_SPEC_KEYS) {
     if (args[key] !== undefined && args[key] !== null) spec[key] = args[key]

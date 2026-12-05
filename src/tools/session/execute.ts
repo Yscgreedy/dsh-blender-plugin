@@ -21,6 +21,7 @@ import {
 } from './presenter.js'
 import { parseTarget } from '../shared/target.js'
 import { executeWorker } from '../shared/worker.js'
+import { mergeNestedArgs } from '../spec.js'
 import { executeReload } from './reload.js'
 
 /**
@@ -349,10 +350,11 @@ async function executeWorkerSession(
 
 export async function executeSession(
   port: number,
-  args: Record<string, unknown>,
+  rawArgs: Record<string, unknown>,
   ctx?: unknown,
   exec?: unknown,
 ): Promise<unknown> {
+  const args = mergeNestedArgs(rawArgs, 'grant', 'worker', 'options')
   const action = text(args.action).trim() || 'list'
   if (action === 'txn') {
     return toolError(
