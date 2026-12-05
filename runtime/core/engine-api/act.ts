@@ -212,7 +212,13 @@ export function createActApi(E: EngineApiDeps) {
         ')\n'
       const wrapped = KERNEL_BOOTSTRAP + '\n' + scopeInit + aspectInit + ACT_WRAPPER(src)
       const t0 = Date.now()
-      const res = await addon.send('execute_code', { code: wrapped }, timeoutMs)
+      const res = await addon.send('execute_code', { code: wrapped }, timeoutMs, {
+        writeGuard: {
+          enabled: true,
+          scopes: Array.isArray(scope) && scope.length ? scope : [{ kind: 'exclusive' }],
+          undo_label: 'DSH: blender_py',
+        },
+      })
       const resRec =
         res !== null && typeof res === 'object' ? (res as Record<string, unknown>) : null
       const raw = resRec && typeof resRec.result === 'string' ? resRec.result : ''

@@ -137,11 +137,16 @@ export class AddonGateway {
     type: string,
     params: Record<string, unknown> = {},
     timeoutMs = 120000,
-    opts: { instanceId?: string } = {},
+    opts: { instanceId?: string; writeGuard?: Record<string, unknown> } = {},
   ): Promise<unknown> {
     const { instance, connection } = this.resolveInstance(opts.instanceId)
     const requestId = 'req-' + randomUUID()
-    const body = JSON.stringify({ type, params: params || {}, requestId })
+    const body = JSON.stringify({
+      type,
+      params: params || {},
+      requestId,
+      ...(opts.writeGuard ? { write_guard: opts.writeGuard } : {}),
+    })
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
         () => {
@@ -561,9 +566,12 @@ export class GatewayAddonClient {
     type: string,
     params: Record<string, unknown> = {},
     timeoutMs = 120000,
-    opts: { instanceId?: string; noMark?: boolean } = {},
+    opts: { instanceId?: string; noMark?: boolean; writeGuard?: Record<string, unknown> } = {},
   ): Promise<unknown> {
-    return this.gateway.send(type, params, timeoutMs, { instanceId: opts.instanceId })
+    return this.gateway.send(type, params, timeoutMs, {
+      instanceId: opts.instanceId,
+      ...(opts.writeGuard ? { writeGuard: opts.writeGuard } : {}),
+    })
   }
   close(): void {
     this.gateway.close()

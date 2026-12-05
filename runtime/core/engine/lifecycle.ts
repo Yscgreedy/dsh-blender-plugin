@@ -147,7 +147,7 @@ export function installAddonSend(
     type: string,
     params: Record<string, unknown> = {},
     timeoutMs?: number,
-    opts?: { instanceId?: string; noMark?: boolean },
+    opts?: { instanceId?: string; noMark?: boolean; writeGuard?: Record<string, unknown> },
   ) => {
     if (MAIN_THREAD_CMDS.has(String(type))) {
       const g = readRenderFlag()

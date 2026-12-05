@@ -257,3 +257,29 @@ def end_agent_command():
     tracker = get_activity_tracker()
     tracker.note_agent_end()
     tracker._resync()
+
+
+def flush_agent_command_effects():
+    """Flush depsgraph & rebase baselines while agent suppression is still active (#56)."""
+    from .recorders.activity import get_activity_tracker
+    from .recorders.write_guard import flush_agent_depsgraph
+
+    flush_agent_depsgraph()
+    get_activity_tracker().sync_after_agent()
+
+
+def check_pre_write_gate(write_guard, cmd_type, report_cb=None):
+    """Run main-thread pre-write safety checks when `write_guard` is enabled (#56)."""
+    from .recorders.activity import get_activity_tracker
+    from .recorders.write_guard import evaluate_pre_write_gate
+
+    return evaluate_pre_write_gate(
+        get_activity_tracker(), write_guard, cmd_type, report_cb=report_cb
+    )
+
+
+def push_gui_undo_step(label="DSH: commit"):
+    """Push one Blender undo step in GUI mode (no-op in headless)."""
+    from .recorders.write_guard import push_gui_undo
+
+    return push_gui_undo(message=label)

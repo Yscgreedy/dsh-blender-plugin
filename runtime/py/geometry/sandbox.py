@@ -359,12 +359,31 @@ def format_compact_diff(
 # ─────────────────────────── Blender Runtime Helpers ───────────────────────────
 
 
+def push_gui_undo(bpy_mod: Any, message: str = "DSH: sandbox commit") -> bool:
+    """Push one Blender undo step in GUI mode; strict no-op in headless/background mode."""
+    try:
+        app = getattr(bpy_mod, "app", None)
+        if getattr(app, "background", True):
+            return False
+        ops = getattr(bpy_mod, "ops", None)
+        ed = getattr(ops, "ed", None) if ops is not None else None
+        undo_push = getattr(ed, "undo_push", None) if ed is not None else None
+        if not callable(undo_push):
+            return False
+        undo_push(message=str(message or "DSH: sandbox commit")[:120])
+        return True
+    except Exception:
+        return False
+
+
 def commit_bmesh_in_place(
     bpy_mod: Any,
     bm: Any,
     name: str,
     collection: Any,
     existing_obj: Any | None = None,
+    push_undo: bool = True,
+    undo_message: str | None = None,
 ) -> Any:
     """Commit a bmesh into Blender with zero .001/.002 leakage and orphan cleanup."""
     new_mesh = bpy_mod.data.meshes.new(name + "_dsh_tmp")
@@ -376,10 +395,14 @@ def commit_bmesh_in_place(
         if old_mesh is not None and getattr(old_mesh, "users", 0) == 0:
             bpy_mod.data.meshes.remove(old_mesh)
         new_mesh.name = existing_obj.name
+        if push_undo:
+            push_gui_undo(bpy_mod, undo_message or f"DSH: {existing_obj.name}")
         return existing_obj
     obj = bpy_mod.data.objects.new(name, new_mesh)
     new_mesh.name = obj.name
     collection.objects.link(obj)
+    if push_undo:
+        push_gui_undo(bpy_mod, undo_message or f"DSH: {name}")
     return obj
 
 

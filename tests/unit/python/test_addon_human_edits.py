@@ -28,6 +28,18 @@ class _Collection(bpy.types.Collection):
     pass
 
 
+class _Material(bpy.types.Material):
+    pass
+
+
+class _NodeTree(bpy.types.NodeTree):
+    pass
+
+
+class _World(bpy.types.World):
+    pass
+
+
 class _Update:
     def __init__(self, idblock, **flags):
         self.id = idblock
@@ -292,16 +304,54 @@ def test_hidden_collection_is_an_observation_but_membership_is_data():
     assert [edit["name"] for edit in tracker.drain_human_edits()] == ["COL_A"]
 
 
-def test_agent_window_records_are_marked_and_never_dropped():
+def test_post_command_edits_are_immediately_human_no_blind_window():
     tracker = activity.ActivityTracker()
     cube = _named(_Object, "Cube")
     _baseline(tracker, cube)
+    # #56: once the agent command exits suppression, immediately following edits
+    # must be attributed as human (zero 1.5s blind window).
     tracker.note_agent_end()
     tracker.note_depsgraph(_Depsgraph(_Update(cube, is_updated_geometry=True)))
     edits = tracker.drain_human_edits()
     assert len(edits) == 1
-    assert edits[0]["origin"] == "agent_window"
-    assert edits[0]["approximate"] is True
+    assert edits[0]["origin"] == "human"
+    assert edits[0]["approximate"] is False
+
+
+def test_tracks_material_nodetree_world_and_object_deletion(monkeypatch):
+    tracker = activity.ActivityTracker()
+    mat = _named(_Material, "Mat_A")
+    tree = _named(_NodeTree, "Shader Nodetree", bl_idname="ShaderNodeTree")
+    world = _named(_World, "World")
+    cube = _named(_Object, "Cube")
+    col = _named(_Collection, "COL_A")
+    cube.users_collection = [col]
+    objects = {"Cube": cube}
+    monkeypatch.setattr(bpy.data, "objects", objects)
+    _baseline(tracker, cube)
+
+    tracker.note_depsgraph(
+        _Depsgraph(
+            _Update(mat, is_updated_shading=True),
+            _Update(tree, is_updated_shading=True),
+            _Update(world, is_updated_shading=True),
+        )
+    )
+    edits = {(e["kind"], e["name"]): e for e in tracker.drain_human_edits()}
+    assert ("material", "Mat_A") in edits
+    assert edits[("node_tree", "Shader Nodetree")]["tree_type"] == "ShaderNodeTree"
+    assert ("world", "World") in edits
+
+    # Delete Cube from bpy.data.objects and fire a depsgraph update (only Scene updated)
+    del objects["Cube"]
+    tracker.note_depsgraph(_Depsgraph(_named(bpy.types.Scene, "Scene")))
+    deleted = tracker.drain_human_edits()
+    assert len(deleted) == 1
+    assert deleted[0]["kind"] == "object"
+    assert deleted[0]["name"] == "Cube"
+    assert deleted[0]["deleted"] is True
+    assert deleted[0]["collections"] == ["COL_A"]
+    assert deleted[0]["evidence"]["reason"] == "object_deleted"
 
 
 def test_suppressed_window_records_are_marked_too():

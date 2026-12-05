@@ -76,6 +76,7 @@ function addonEventSink(
         [
           ...(Array.isArray(event.objects) ? event.objects : []),
           ...(Array.isArray(event.collections) ? event.collections : []),
+          ...(Array.isArray(event.datablocks) ? event.datablocks : []),
           ...(Array.isArray(event.views)
             ? event.views.map((view: unknown) => ({
                 ...(view as Record<string, unknown>),

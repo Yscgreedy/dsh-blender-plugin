@@ -191,3 +191,28 @@ class TestSandboxSolversGuardsAndDiff:
         assert "WT=Y" in diff["summary"]
         assert "NM=0" in diff["summary"]
         assert "[1x1x1.5]" in diff["summary"]
+
+    def test_push_gui_undo_skips_headless_and_runs_gui(self) -> None:
+        calls: list[str] = []
+
+        class _App:
+            background = True
+
+        class _Ed:
+            def undo_push(self, message: str = "") -> None:
+                calls.append(message)
+
+        class _Ops:
+            ed = _Ed()
+
+        class _Bpy:
+            app = _App()
+            ops = _Ops()
+
+        fake = _Bpy()
+        assert sandbox.push_gui_undo(fake, "DSH: headless") is False
+        assert calls == []
+
+        fake.app.background = False
+        assert sandbox.push_gui_undo(fake, "DSH: gui") is True
+        assert calls == ["DSH: gui"]
