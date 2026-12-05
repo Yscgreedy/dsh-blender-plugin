@@ -39,12 +39,15 @@ from .command_registry import (
     COMMAND_NAMES,
     WIRE_SPECS,
     begin_agent_command,
+    check_pre_write_gate,
     command_requires_network,
     command_mixins,
     drain_human_edits,
     drain_view_observations,
     end_agent_command,
+    flush_agent_command_effects,
     gate_property,
+    push_gui_undo_step,
     start_runtime_handlers,
     stop_runtime_handlers,
     tick_activity,
@@ -366,6 +369,9 @@ class DSHBlenderBridgeServer(*command_mixins()):
                 "instanceId": _INSTANCE_ID,
                 "objects": [e for e in edits if e.get("kind") == "object"],
                 "collections": [e for e in edits if e.get("kind") == "collection"],
+                "datablocks": [
+                    e for e in edits if e.get("kind") in ("material", "node_tree", "world")
+                ],
                 # 观察态只报事实：是否成记录由 Gateway 的纯函数复算（#27：证据可由 host 复核）。
                 "views": views,
             }, ensure_ascii=False))
@@ -451,9 +457,25 @@ class DSHBlenderBridgeServer(*command_mixins()):
                 message=message,
                 error="AI_PAUSED",
             )
+        wg = command.get("write_guard")
+        wg_enabled = isinstance(wg, dict) and bool(wg.get("enabled", True))
+        if wg_enabled:
+            blocked = check_pre_write_gate(
+                wg, command_label(command.get("type")), report_cb=self._report_human_edits
+            )
+            if blocked is not None:
+                return blocked
         try:
             with begin_agent_command():
-                return self._execute_command_internal(command)
+                try:
+                    response = self._execute_command_internal(command)
+                    if wg_enabled and isinstance(response, dict) and response.get("status") == "success":
+                        label = str(wg.get("undo_label") or ("DSH: " + command_label(command.get("type"))))
+                        push_gui_undo_step(label)
+                    return response
+                finally:
+                    # #56: flush depsgraph synchronously while _suppressed() is still True.
+                    flush_agent_command_effects()
 
         except Exception as exc:
             print("Error executing command: %s" % str(exc))

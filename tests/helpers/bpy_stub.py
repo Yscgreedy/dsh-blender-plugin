@@ -37,6 +37,18 @@ class _Collection(_Base):
     pass
 
 
+class _Material(_Base):
+    pass
+
+
+class _NodeTree(_Base):
+    pass
+
+
+class _World(_Base):
+    pass
+
+
 class _Node(_Base):
     pass
 
@@ -179,6 +191,9 @@ def install():
         setattr(types_mod, name, globals().get(name, _Base))
     types_mod.Object = _Object
     types_mod.Collection = _Collection
+    types_mod.Material = _Material
+    types_mod.NodeTree = _NodeTree
+    types_mod.World = _World
     types_mod.Node = _Node
     types_mod.Scene = _Scene
     types_mod.ShaderNodeTexSky = _ShaderNodeTexSky
@@ -238,6 +253,7 @@ def install():
 
     ops_mod = types.ModuleType("bpy.ops")
     for name in (
+        "ed",
         "export_scene",
         "import_scene",
         "mesh",

@@ -18,11 +18,14 @@ import { callerKey, fail, ownerMatches } from './types.js'
 import type {
   CallerIdentity,
   HumanEdit,
+  HumanEditKind,
   HumanLock,
   HumanObserved,
   SessionRecord,
   SessionResult,
 } from './types.js'
+
+const VALID_EDIT_KINDS = new Set<string>(['object', 'collection', 'material', 'node_tree', 'world'])
 
 /**
  * Membership cap. The single source is `HUMAN_EDIT_MEMBER_LIMIT` in
@@ -53,6 +56,10 @@ export interface HumanEditInput {
    * observation still carries the real object/collection identity.
    */
   observed?: unknown
+  /** True when the human deleted this object (#56). */
+  deleted?: unknown
+  /** Blender node_tree type (#56). */
+  tree_type?: unknown
   /** addon 的分类证据，见 activity.py 的 `evidence`。 */
   evidence?: unknown
 }
@@ -121,8 +128,8 @@ export function decideHumanEvent(
   const rawOrigin = String(item.origin || '')
   const approximate = item.approximate === true || rawOrigin === 'agent_window'
   const observedReason = signals?.reason || ''
-  if (kind !== 'object' && kind !== 'collection') {
-    if (kind !== 'view') return { bucket: 'ignore', reason: 'unknown_kind' }
+  if (!VALID_EDIT_KINDS.has(String(kind)) && kind !== 'view') {
+    return { bucket: 'ignore', reason: 'unknown_kind' }
   }
   if (approximate) return { bucket: 'observed', reason: 'agent_window' }
   const degraded = signals?.degraded || ''
@@ -238,19 +245,14 @@ export function recordHumanEdits(
   for (const edit of edits) {
     const decision = decideHumanEvent(edit.kind, edit)
     if (decision.bucket === 'ignore') continue
-    const kind: 'object' | 'collection' = edit.kind === 'collection' ? 'collection' : 'object'
+    const kind: HumanEditKind = VALID_EDIT_KINDS.has(String(edit.kind))
+      ? (edit.kind as HumanEditKind)
+      : 'object'
     const name = String(edit.name || '').trim()
     if (!name) continue
     const key = editKey(kind, name)
     if (decision.bucket === 'observed') {
-      rememberObserved(
-        session,
-        key,
-        kind === 'collection' ? 'collection' : 'object',
-        name,
-        decision.reason,
-        now,
-      )
+      rememberObserved(session, key, kind, name, decision.reason, now)
       continue
     }
     const previous = session.humanEdits.get(key)
@@ -260,8 +262,17 @@ export function recordHumanEdits(
         ? previous.revision + 1
         : 1
     if (previous && previous.revision > revision) continue
-    const reported = stringList(kind === 'object' ? edit.collections : edit.objects)
+    const reported =
+      kind === 'object' || kind === 'collection'
+        ? stringList(kind === 'object' ? edit.collections : edit.objects)
+        : []
     const members = mergeMembers(previous?.members, reported)
+    const evRec =
+      edit.evidence && typeof edit.evidence === 'object'
+        ? (edit.evidence as Record<string, unknown>)
+        : null
+    const treeType = String(edit.tree_type || evRec?.tree_type || '').trim()
+    const deleted = edit.deleted === true || evRec?.deleted === true
     session.humanEdits.set(key, {
       kind,
       name,
@@ -269,6 +280,8 @@ export function recordHumanEdits(
       at: now,
       reason: decision.reason,
       ...(members.length ? { members } : {}),
+      ...(deleted ? { deleted: true } : {}),
+      ...(treeType ? { treeType } : {}),
     })
     recorded += 1
   }
@@ -339,9 +352,26 @@ function membership(session: SessionRecord): Family {
 
 /** One identity a write scope can touch: an edit record or a lock. */
 interface Identity {
-  kind: 'object' | 'collection'
+  kind: HumanEditKind
   name: string
   members?: string[]
+  treeType?: string
+}
+
+function datablockOverlaps(identity: Identity, scope: ScopeSpec): boolean {
+  const aspect = String(scope.value || '')
+  if (identity.kind === 'world') return scope.kind === 'aspect' && aspect === 'world'
+  if (identity.kind === 'material') {
+    if (scope.kind === 'aspect') return aspect === 'materials'
+    return scope.kind === 'object' || scope.kind === 'collection' || scope.kind === 'prefix'
+      ? (identity.members || []).includes(aspect)
+      : false
+  }
+  if (scope.kind !== 'aspect') return false
+  if (identity.treeType === 'ShaderNodeTree') return aspect === 'materials' || aspect === 'world'
+  if (identity.treeType === 'CompositorNodeTree') return aspect === 'compositor'
+  if (identity.treeType === 'GeometryNodeTree') return false
+  return aspect === 'materials' || aspect === 'compositor' || aspect === 'world'
 }
 
 function membersOf(family: Family, identity: Identity): string[] {
@@ -362,6 +392,9 @@ function membersOf(family: Family, identity: Identity): string[] {
  */
 function overlaps(family: Family, identity: Identity, scope: ScopeSpec): boolean {
   if (scope.kind === 'exclusive') return true
+  if (identity.kind === 'material' || identity.kind === 'node_tree' || identity.kind === 'world') {
+    return datablockOverlaps(identity, scope)
+  }
   if (scope.kind === 'aspect' || scope.kind === 'frames') return false
   const value = String(scope.value || '')
   if (!value) return false

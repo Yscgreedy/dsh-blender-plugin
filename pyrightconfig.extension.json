@@ -8,6 +8,8 @@
     "extension/dsh_blender_bridge/compat.py",
     "extension/dsh_blender_bridge/selection/caps.py",
     "extension/dsh_blender_bridge/selection/payload.py",
+    "extension/dsh_blender_bridge/recorders/signals.py",
+    "extension/dsh_blender_bridge/recorders/write_guard.py",
     "extension/dsh_blender_bridge/recorders/activity.py",
     "extension/dsh_blender_bridge/recorders/user_edit.py",
     "extension/dsh_blender_bridge/integrations/hunyuan_client.py",

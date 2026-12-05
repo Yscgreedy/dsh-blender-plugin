@@ -11,7 +11,7 @@ export interface AddonClient {
     type: string,
     params?: Record<string, unknown>,
     timeoutMs?: number,
-    opts?: { instanceId?: string; noMark?: boolean },
+    opts?: { instanceId?: string; noMark?: boolean; writeGuard?: Record<string, unknown> },
   ): Promise<unknown>
   close(): void
 }

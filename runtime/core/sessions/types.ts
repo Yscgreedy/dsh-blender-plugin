@@ -82,9 +82,11 @@ export interface AgentPresence {
   displayName: string
 }
 
-/** One object/collection the human changed since the last mark_read. */
+export type HumanEditKind = 'object' | 'collection' | 'material' | 'node_tree' | 'world'
+
+/** One object/collection/datablock the human changed since the last mark_read. */
 export interface HumanEdit {
-  kind: 'object' | 'collection'
+  kind: HumanEditKind
   name: string
   revision: number
   at: number
@@ -97,6 +99,10 @@ export interface HumanEdit {
   members?: string[]
   /** Why the Gateway classified this record as data (add-on evidence + host decision). */
   reason?: string
+  /** True when the human deleted this object (#56). */
+  deleted?: boolean
+  /** Blender node_tree type (ShaderNodeTree / CompositorNodeTree / GeometryNodeTree). */
+  treeType?: string
 }
 
 /**
@@ -106,7 +112,7 @@ export interface HumanEdit {
  * agent command is not silently lost, and the policy can tighten later.
  */
 export interface HumanObserved {
-  kind: 'object' | 'collection' | 'view'
+  kind: HumanEditKind | 'view'
   name: string
   at: number
   reason: string
@@ -228,15 +234,33 @@ function humanSignalView(s: SessionRecord): {
         }
       : null,
     humanModified: edits.length
-      ? {
-          at: s.humanModifiedAt,
-          objects: edits
-            .filter((edit) => edit.kind === 'object')
-            .map((edit) => ({ name: edit.name, revision: edit.revision })),
-          collections: edits
-            .filter((edit) => edit.kind === 'collection')
-            .map((edit) => ({ name: edit.name, revision: edit.revision })),
-        }
+      ? (() => {
+          const mats = edits
+            .filter((edit) => edit.kind === 'material')
+            .map((edit) => ({ name: edit.name, revision: edit.revision }))
+          const trees = edits
+            .filter((edit) => edit.kind === 'node_tree')
+            .map((edit) => ({ name: edit.name, revision: edit.revision }))
+          const worlds = edits
+            .filter((edit) => edit.kind === 'world')
+            .map((edit) => ({ name: edit.name, revision: edit.revision }))
+          return {
+            at: s.humanModifiedAt,
+            objects: edits
+              .filter((edit) => edit.kind === 'object')
+              .map((edit) => ({
+                name: edit.name,
+                revision: edit.revision,
+                ...(edit.deleted ? { deleted: true } : {}),
+              })),
+            collections: edits
+              .filter((edit) => edit.kind === 'collection')
+              .map((edit) => ({ name: edit.name, revision: edit.revision })),
+            ...(mats.length ? { materials: mats } : {}),
+            ...(trees.length ? { node_trees: trees } : {}),
+            ...(worlds.length ? { worlds } : {}),
+          }
+        })()
       : null,
   }
 }
