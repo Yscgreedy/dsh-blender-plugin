@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,36 +11,13 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 
-import { losslessSanitize } from '../lib/contracts/lossless.js'
-import {
-  base,
-  ensureBackend,
-  isPaused,
-  killBackendByCmd,
-  killChildHandle,
-  probe,
-  resolveHttpPort,
-  sleep,
-} from '../lib/host/backend/index.js'
-import {
-  canRestartGateway,
-  noteGatewayRestartFailure,
-  noteGatewayRestartSuccess,
-} from '../lib/host/backend/restart.js'
-import { EXEC_CTX } from '../lib/host/exec-context.js'
-import { executeInspect } from '../lib/tools/inspect/execute.js'
-import { executeOp } from '../lib/tools/op/execute.js'
-import { executePy } from '../lib/tools/py/execute.js'
-import { executeRun } from '../lib/tools/run/execute.js'
-import { executeSee } from '../lib/tools/see/execute.js'
-import { pngSize } from '../lib/tools/see/presenter.js'
-import { executeSession } from '../lib/tools/session/execute.js'
-import { requireReadySession, sessionRequiredFailure } from '../lib/tools/shared/session.js'
+import { PLUGIN_VERSION } from '../lib/constants.js'
+import { base, ensureBackend, probe, resolveHttpPort } from '../lib/host/backend/index.js'
+import { createGatewayLifecycle } from '../lib/host/backend/watchdog.js'
+import { callModelMcpTool, listModelMcpTools } from '../lib/host/mcp-bridge.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PANEL_URI = 'ui://dsh-blender/panel.html'
-const MAX_INLINE_IMAGES = 6
-const MAX_INLINE_IMAGE_BYTES = 750 * 1024
 const PORT = resolveHttpPort()
 
 const CALLER = {
@@ -49,85 +25,6 @@ const CALLER = {
   dshSessionId: process.env.ANTIGRAVITY_SESSION_ID || `antigravity-mcp-${process.pid}`,
   agentId: 'antigravity',
   role: 'main',
-}
-
-const EXEC_STUB = {
-  agent: {
-    id: CALLER.agentId,
-    role: CALLER.role,
-    session: {
-      id: CALLER.dshSessionId,
-      cwd: process.cwd(),
-    },
-  },
-}
-
-function createMockContext() {
-  const savedImages = new Map()
-  const ctx = {
-    get(name) {
-      if (name !== 'attachments') return undefined
-      return {
-        imageLimits: { mediaTypes: ['image/png', 'image/jpeg', 'image/webp'] },
-        async saveImage({ data, mediaType, name: fileName }) {
-          const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
-          const [width, height] = pngSize(bytes)
-          const attachmentId = randomUUID()
-          savedImages.set(attachmentId, {
-            base64: Buffer.from(bytes).toString('base64'),
-            mediaType: mediaType || 'image/png',
-            bytes: bytes.byteLength,
-          })
-          return {
-            attachmentId,
-            mediaType: mediaType || 'image/png',
-            bytes: bytes.byteLength,
-            width: width || 0,
-            height: height || 0,
-            name: fileName,
-          }
-        },
-      }
-    },
-  }
-  return { ctx, savedImages }
-}
-
-function toMcpToolResult(raw, savedImages) {
-  const { value } = losslessSanitize(raw)
-  const record = value && typeof value === 'object' ? value : { text: String(value ?? '') }
-  const content = []
-  if (record.envelope) {
-    content.push({ type: 'text', text: JSON.stringify(record.envelope) })
-  }
-  content.push({ type: 'text', text: String(record.text || '') })
-
-  const refs = []
-  if (record.image) refs.push(record.image)
-  if (Array.isArray(record.images)) refs.push(...record.images)
-
-  let usedBytes = 0
-  let attached = 0
-  let omitted = 0
-  for (const ref of refs) {
-    const id = ref && typeof ref === 'object' ? ref.attachmentId : null
-    if (!id || !savedImages.has(id)) continue
-    const entry = savedImages.get(id)
-    if (attached >= MAX_INLINE_IMAGES || usedBytes + entry.base64.length > MAX_INLINE_IMAGE_BYTES) {
-      omitted += 1
-      continue
-    }
-    content.push({ type: 'image', data: entry.base64, mimeType: entry.mediaType })
-    usedBytes += entry.base64.length
-    attached += 1
-  }
-  if (omitted > 0) {
-    content.push({
-      type: 'text',
-      text: `[antigravity-mcp] 已省略 ${omitted} 张图片以控制单次工具回执在 1 MiB 上限内。`,
-    })
-  }
-  return { content, isError: Boolean(record.isError) }
 }
 
 async function fetchJsonNoIdentity(urlPath, init) {
@@ -203,191 +100,7 @@ async function collectPanelState(includeFrame = false) {
   }
 }
 
-const TOOLS = [
-  {
-    name: 'blender_session',
-    description:
-      '【会话 / 归属 / 权限】管理 GUI 会话：list/status/doctor/attach/claim/detach/release/grant/revoke/grants/pause/resume/mark_read/presence/heartbeat/start/stop/consent_request/consent_status/txn/reload/help。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', description: '会话动作，默认 list' },
-        session_id: { type: 'string' },
-        instance_id: { type: 'string' },
-        kind: { type: 'string' },
-        wait_ms: { type: 'integer' },
-        scopes: { type: 'string' },
-        target_agent_id: { type: 'string' },
-        target_dsh_session_id: { type: 'string' },
-        target_host_id: { type: 'string' },
-        grant_id: { type: 'string' },
-        request_id: { type: 'string' },
-        ttl_ms: { type: 'integer' },
-        op: { type: 'string' },
-        label: { type: 'string' },
-        note: { type: 'string' },
-        objects: { type: 'string' },
-        keep: { type: 'integer' },
-        into: { type: 'string' },
-        backup: { type: 'boolean' },
-        force: { type: 'boolean' },
-        dry_run: { type: 'boolean' },
-        reason: { type: 'string' },
-        probeFixture: { type: 'string' },
-        forceNoAddon: { type: 'boolean' },
-      },
-      required: ['action'],
-    },
-  },
-  {
-    name: 'blender_op',
-    description:
-      '【算子】执行 catalog 的 plan 算子（38 family / 270 op；op=catalog 看目录），以及 loop/opt/preset/help。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', description: 'plan | loop | opt | preset | help（默认 plan）' },
-        op: { type: 'string' },
-        args: { type: ['object', 'string'] },
-        path: { type: 'string' },
-        instance_id: { type: 'string' },
-        write_scope: { type: ['object', 'string'] },
-        attach_images: { type: 'boolean' },
-        headless: { type: 'boolean' },
-        session: { type: 'string' },
-        target: { type: 'string' },
-        spec: { type: ['object', 'string'] },
-        history: { type: 'integer' },
-        board: { type: 'integer' },
-        limit: { type: 'integer' },
-        groups: { type: 'boolean' },
-        top: { type: 'integer' },
-        include_variants: { type: 'boolean' },
-        note: { type: 'string' },
-        iterations: { type: 'integer' },
-        name: { type: 'string' },
-        kind: { type: 'string' },
-        tags: { type: 'string' },
-        names: { type: 'string' },
-        targets: { type: 'string' },
-        data: { type: ['object', 'string'] },
-        overwrite: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    name: 'blender_py',
-    description:
-      '【执行 Python】在 ready 的 GUI 会话里跑 agent 写的 Python（/act 通道），可选 see=true 抓一帧。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        code: { type: 'string' },
-        file: { type: 'string' },
-        see: { type: 'boolean' },
-        max_size: { type: 'integer' },
-        force: { type: 'boolean' },
-        write_scope: { type: ['object', 'string'] },
-        checkpoint: { type: 'string' },
-        wait_ms: { type: 'integer' },
-      },
-    },
-  },
-  {
-    name: 'blender_see',
-    description:
-      '【看 GUI】从 ready 的 GUI 会话抓帧（viewport / camera / custom，mode=frame 或 sequence）。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        mode: { type: 'string' },
-        camera: { type: 'string' },
-        aspect: { type: 'string' },
-        max_size: { type: 'integer' },
-        from: { type: ['array', 'string'] },
-        look_at: { type: ['array', 'string'] },
-        lens: { type: 'number' },
-        ortho: { type: 'boolean' },
-        ortho_scale: { type: 'number' },
-        fit: { type: 'string' },
-        fit_object: { type: ['boolean', 'string', 'array'] },
-        clip_start: { type: 'number' },
-        full: { type: 'boolean' },
-        area: { type: 'integer' },
-        shading: { type: 'string' },
-        overlays: { type: 'boolean' },
-        diagnostics: { type: 'boolean' },
-        seconds: { type: 'number' },
-        fps: { type: 'number' },
-        force: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    name: 'blender_run',
-    description:
-      '【作业 / 渲染】后台异步作业（submit kind=render|headless）、队列查询（status/wait/collect/cancel/list）、持久无头 worker 与性能调优（tune）。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string' },
-        kind: { type: 'string' },
-        id: { type: 'string' },
-        priority: { type: 'integer' },
-        timeout_ms: { type: 'integer' },
-        tail: { type: 'integer' },
-        state: { type: 'string' },
-        owner: { type: 'string' },
-        limit: { type: 'integer' },
-        offset: { type: 'integer' },
-        since_ms: { type: 'integer' },
-        file: { type: 'string' },
-        output: { type: 'string' },
-        outdir: { type: 'string' },
-        frames: { type: ['array', 'string', 'integer'] },
-        resolution: { type: ['array', 'string'] },
-        samples: { type: 'integer' },
-        engine: { type: 'string' },
-        format: { type: 'string' },
-        camera: { type: ['string', 'boolean'] },
-        device: { type: 'string' },
-        compute_device_type: { type: 'string' },
-        channels: { type: ['array', 'string'] },
-        script: { type: 'string' },
-        code: { type: 'string' },
-        script_file: { type: 'string' },
-        preload: { type: 'string' },
-        factory_startup: { type: 'boolean' },
-        bootstrap: { type: 'boolean' },
-        workdir: { type: 'string' },
-        include_noise: { type: 'boolean' },
-        out_json: { type: 'string' },
-        args: { type: ['array', 'string', 'object'] },
-        env: { type: ['object', 'string'] },
-        op: { type: 'string' },
-        digest: { type: 'boolean' },
-        session: { type: 'string' },
-        label: { type: 'string' },
-        purge: { type: 'string' },
-        spec: { type: ['object', 'string'] },
-      },
-    },
-  },
-  {
-    name: 'blender_inspect',
-    description:
-      '【只读检查】列出 addon 只读命令目录（help）或执行只读命令（如 get_scene_info / bpy_api_lookup）。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        command: { type: 'string' },
-        args: { type: ['object', 'string'] },
-        force_headless: { type: 'boolean' },
-        expect_version: { type: 'string' },
-        version_fixture: { type: 'string' },
-      },
-    },
-  },
+const PANEL_TOOLS = [
   {
     name: 'blender_panel',
     title: 'Blender 会话',
@@ -451,8 +164,10 @@ const TOOLS = [
   },
 ]
 
+const TOOLS = [...listModelMcpTools(), ...PANEL_TOOLS]
+
 const server = new Server(
-  { name: 'dsh-blender-mcp', version: '3.3.0' },
+  { name: 'dsh-blender-mcp', version: PLUGIN_VERSION },
   { capabilities: { tools: {}, resources: {} } },
 )
 
@@ -553,49 +268,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
   }
 
-  const { ctx, savedImages } = createMockContext()
-  return EXEC_CTX.run({ caller: CALLER }, async () => {
-    let raw
-    if (name === 'blender_session') {
-      raw = await executeSession(PORT, args)
-    } else if (name === 'blender_op') {
-      raw = await executeOp(ctx, PORT, args, EXEC_STUB)
-    } else if (name === 'blender_py') {
-      const ready = await requireReadySession(PORT)
-      raw = ready.ok ? await executePy(ctx, PORT, args, ready.session) : ready.failure
-    } else if (name === 'blender_see') {
-      const ready = await requireReadySession(PORT)
-      raw = ready.ok ? await executeSee(ctx, PORT, args, ready.session) : sessionRequiredFailure()
-    } else if (name === 'blender_run') {
-      raw = await executeRun(ctx, PORT, args, EXEC_STUB)
-    } else if (name === 'blender_inspect') {
-      raw = await executeInspect(PORT, args)
-    } else {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: `Unknown tool: ${name}` }],
-      }
-    }
-    return toMcpToolResult(raw, savedImages)
-  })
+  return callModelMcpTool(name, args, { port: PORT, caller: CALLER, cwd: process.cwd() })
 })
 
-let probeMisses = 0
-let watchdog = null
-let cleanedUp = false
+const lifecycle =
+  process.env.DSH_BLENDER_TEST_NO_SPAWN !== '1'
+    ? createGatewayLifecycle({ port: PORT, autoStart: true, refreshManifest: true, unrefTimer: true })
+    : null
 
 function cleanup() {
-  if (cleanedUp) return
-  cleanedUp = true
-  if (watchdog) {
-    clearInterval(watchdog)
-    watchdog = null
-  }
-  try {
-    killChildHandle()
-  } catch {
-    /* ignore */
-  }
+  lifecycle?.stop()
 }
 
 process.on('SIGINT', () => {
@@ -609,49 +291,6 @@ process.on('SIGTERM', () => {
 process.stdin.on('close', () => {
   cleanup()
 })
-
-if (process.env.DSH_BLENDER_TEST_NO_SPAWN !== '1') {
-  void ensureBackend(PORT)
-    .then((ok) => {
-      if (ok) noteGatewayRestartSuccess()
-      else noteGatewayRestartFailure()
-    })
-    .catch(() => noteGatewayRestartFailure())
-
-  watchdog = setInterval(() => {
-    void (async () => {
-      try {
-        if (isPaused()) return
-        if (await probe(PORT)) {
-          probeMisses = 0
-          noteGatewayRestartSuccess()
-          return
-        }
-        probeMisses += 1
-        if (probeMisses >= 2) {
-          probeMisses = 0
-          try {
-            killBackendByCmd(PORT, 'SIGTERM')
-          } catch {
-            /* ignore */
-          }
-          await sleep(1200)
-          try {
-            killBackendByCmd(PORT, 'SIGKILL')
-          } catch {
-            /* ignore */
-          }
-        }
-        if (!canRestartGateway()) return
-        if (await ensureBackend(PORT)) noteGatewayRestartSuccess()
-        else noteGatewayRestartFailure()
-      } catch {
-        /* ignore */
-      }
-    })()
-  }, 15000)
-  watchdog.unref()
-}
 
 const transport = new StdioServerTransport()
 await server.connect(transport)

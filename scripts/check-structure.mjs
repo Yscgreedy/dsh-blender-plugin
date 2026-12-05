@@ -149,6 +149,8 @@ const TARGET_FILES = [
   'src/tools/receipt.ts',
   'src/host/skill.ts',
   'src/tools/index.ts',
+  'src/tools/spec.ts',
+  'src/tools/registry.ts',
   'src/tools/shared/session.ts',
   'src/tools/session/index.ts',
   'src/tools/session/execute.ts',
