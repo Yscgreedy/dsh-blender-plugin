@@ -94,6 +94,6 @@ describe('工单 7 worker digest evidence', () => {
     expect(out.text).toContain('"digest_before":{"type":"string"}')
     const schema = fs.readFileSync(pkgPath('src', 'tools', 'py', 'index.ts'), 'utf8')
     expect(schema).toContain('digest:')
-    expect(schema).toContain('exec 前后算内容哈希')
+    expect(schema).toContain('worker 内容哈希')
   })
 })

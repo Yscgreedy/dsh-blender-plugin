@@ -5,7 +5,6 @@ import type { HostContext } from '../host/context.js'
 import { renderOne } from '../ui/cards.js'
 import { legacyToolHint } from './migration.js'
 import { ALL_TOOL_SPECS } from './registry.js'
-import { ANY_SCHEMA } from './schema-diagnostic.js'
 import { toDshParameters } from './spec.js'
 
 export function registerTools(ctx: HostContext, port: number): void {
@@ -18,7 +17,7 @@ export function registerTools(ctx: HostContext, port: number): void {
             name: spec.name,
             description: spec.description,
             parameters: toDshParameters(spec.parameters),
-            output: { schema: ANY_SCHEMA, render: renderOne },
+            output: { schema: spec.outputSchema, render: renderOne },
             isConcurrencySafe: () => spec.isConcurrencySafe,
             timeoutMs: spec.timeoutMs,
             execute: (args: unknown, exec?: unknown) =>

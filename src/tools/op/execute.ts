@@ -14,6 +14,7 @@ import { ensureBackend } from '../../host/backend/index.js'
 import { jsonPayload } from '../../host/http.js'
 import { toolError } from '../errors.js'
 import { resolveSession } from '../shared/session.js'
+import { mergeNestedArgs } from '../spec.js'
 import { tryLocalLane } from './local.js'
 import { executeLoop } from './loop.js'
 import { executeOpt } from './opt.js'
@@ -30,8 +31,6 @@ export function opHelp(): string {
     '  action=loop   op=start|status|stop|board|export|help|bench：参数搜索内环（target=gui|session）',
     '  action=opt    op=analyze|join|help：对象精简分析/合并',
     '  action=preset op=list|get|apply|save|delete|export|import|help：配方库',
-    '旧工具迁移：blender_rt_plan → action=plan；blender_rt_loop → action=loop；',
-    '  blender_rt_opt → action=opt；blender_rt_preset → action=preset。',
   ].join(String.fromCharCode(10))
 }
 
@@ -70,9 +69,10 @@ async function gate(
 export async function executeOp(
   ctx: HostContext,
   port: number,
-  args: Record<string, unknown>,
+  rawArgs: Record<string, unknown>,
   exec?: unknown,
 ): Promise<unknown> {
+  const args = mergeNestedArgs(rawArgs, 'loop', 'preset')
   const action = text(args.action).trim() || 'plan'
   const instanceId = targetInstance(args)
   if (action === 'help') return { text: opHelp() }

@@ -10,7 +10,9 @@ import { ensureBackend } from '../../host/backend/index.js'
 import { backendJson, backendPost, jsonPayload, leasedText } from '../../host/http.js'
 import { toolError } from '../errors.js'
 import type { ToolFailure } from '../errors.js'
+import { receiptV2 } from '../receipt.js'
 import { formatCommandResult, formatHelp, rowsOf, type CommandRow } from './presenter.js'
+import { lookupInspectTopic } from './topics.js'
 
 interface WrongToolTarget {
   tool: string
@@ -31,7 +33,7 @@ const WRONG_TOOL: Record<string, WrongToolTarget> = {
   },
   create_rodin_job: {
     tool: 'blender_py',
-    hint: '生成提交没有 op：用 blender_py 调集成 API（或 blender_run 跑脚本），提交后用 command=poll_rodin_job_status 轮询；模板见 skills/blender-modeling/references/资产与生成.md',
+    hint: '生成提交没有 op：用 blender_py 调集成 API（或 blender_job 跑脚本），提交后用 command=poll_rodin_job_status 轮询；模板见 skills/blender-modeling/references/资产与生成.md',
   },
   import_generated_asset: {
     tool: 'blender_py',
@@ -47,7 +49,7 @@ const WRONG_TOOL: Record<string, WrongToolTarget> = {
   },
   create_hunyuan_job: {
     tool: 'blender_py',
-    hint: '生成提交没有 op：用 blender_py 调集成 API（或 blender_run 跑脚本），提交后用 command=poll_hunyuan_job_status 轮询；模板见 skills/blender-modeling/references/资产与生成.md',
+    hint: '生成提交没有 op：用 blender_py 调集成 API（或 blender_job 跑脚本），提交后用 command=poll_hunyuan_job_status 轮询；模板见 skills/blender-modeling/references/资产与生成.md',
   },
   import_generated_asset_hunyuan: {
     tool: 'blender_py',
@@ -220,10 +222,28 @@ async function fetchRows(
   return { ok: true, body }
 }
 
+function inspectTopicResponse(rawTopic: string): unknown {
+  const found = lookupInspectTopic(rawTopic)
+  if (!found.ok) return found.failure
+  return {
+    text: found.text,
+    topic: found.topic,
+    topics: found.topics,
+    envelope: receiptV2({
+      op: 'blender_inspect',
+      topic: found.topic,
+      verdict: 'pass',
+      summary: 'INSPECT topic=' + found.topic,
+    }),
+  }
+}
+
 export async function executeInspect(
   port: number,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  const topic = text(args.topic).trim()
+  if (topic) return inspectTopicResponse(topic)
   if (!(await ensureBackend(port)))
     return toolError(
       'gateway_unreachable',

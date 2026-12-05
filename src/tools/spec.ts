@@ -6,6 +6,7 @@
  * names, descriptions, parameters, required fields, session gates, and lossless
  * sanitization never drift between hosts.
  */
+import type { ObjectValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { asRecord, isRecord } from '../contracts/dynamic.js'
 import { sanitizeToolResult } from '../contracts/lossless.js'
 import { callerFromExec, EXEC_CTX, type CallerInfo } from '../host/exec-context.js'
@@ -32,6 +33,7 @@ export interface ToolSpec {
   effectKey: string
   description: string
   parameters: Record<string, ToolParamDef>
+  outputSchema: ObjectValueSchemaSpec
   isConcurrencySafe: boolean
   timeoutMs: number
   run: (args: Record<string, unknown>, env: ToolRunEnv) => Promise<unknown>
@@ -99,4 +101,24 @@ export async function invokeToolSpec(
     spec.run(asRecord(args), { ctx: opts.ctx, port: opts.port, exec: opts.exec }),
   )
   return sanitizeToolResult(raw, opts.warnOnSanitize ?? true)
+}
+
+/** Merge nested parameter group objects (`framing`, `loop`, etc.) with top-level flat args. */
+export function mergeNestedArgs(
+  args: Record<string, unknown>,
+  ...groupKeys: string[]
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const key of groupKeys) {
+    const group = args[key]
+    if (isRecord(group)) {
+      for (const [k, v] of Object.entries(group)) {
+        if (v !== undefined) out[k] = v
+      }
+    }
+  }
+  for (const [k, v] of Object.entries(args)) {
+    if (v !== undefined) out[k] = v
+  }
+  return out
 }

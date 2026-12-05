@@ -2,7 +2,6 @@ import { vTool } from '../contracts/tool.js'
 import { schemaResolve } from '../contracts/tool.js'
 import type { HostContext } from '../host/context.js'
 
-export const ANY_SCHEMA: Record<string, unknown> = { type: 'json' }
 export const HINT_KERNEL =
   '持久内核：K.x = 1 这次写，下次调用还能读到；预置 bpy / math / mathutils / Vector。'
 
@@ -14,7 +13,7 @@ export const HINT_KERNEL =
  */
 export function registerSchemaDiagnostic(ctx: HostContext): void {
   const text = [
-    '⛔ dsh-blender-plugin 以**降级模式**加载：schemastery 未能解析，6 个模型工具（blender_session/op/py/see/run/inspect）都未注册（这是**可读的失败**，不是插件消失）。',
+    '⛔ dsh-blender-plugin 以**降级模式**加载：schemastery 未能解析，7 个模型工具（blender_session/tx/op/py/see/job/inspect）都未注册（这是**可读的失败**，不是插件消失）。',
     '原因：' + String(schemaResolve.error || '(未知)'),
     '试过的名字与错误：' + (schemaResolve.tried.length ? schemaResolve.tried.join(' / ') : '(空)'),
     '修法：让宿主能解析到 @deepseek-ai/schemastery 或 schemastery 任一（同一份包的两种发布形态）；若用的是只提供带 scope 名的宿主，请升级到含本修复的版本。',
