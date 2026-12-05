@@ -38,9 +38,31 @@ class DSHBB_PT_Panel(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         activity = self._activity_snapshot()
+        self._draw_observe_box(layout, scene)
         self._draw_activity(layout, activity)
         self._draw_connection(layout, scene, context)
         self._draw_selection(layout, scene, activity)
+
+    @staticmethod
+    def _draw_observe_box(layout, scene):
+        observing = bool(getattr(scene, "dshbb_observe_mode", False))
+        if not observing:
+            row = layout.row()
+            row.scale_y = 1.2
+            row.operator("dshbb.toggle_observe_mode",
+                         text="进入安全观察模式（观战防误触）", icon="HIDE_OFF")
+            return
+        obs_box = layout.box()
+        hdr = obs_box.row()
+        hdr.alert = True
+        hdr.label(text="安全观察模式已开启（_DSH_Observe）", icon="HIDE_OFF")
+        btn = obs_box.row(align=True)
+        btn.scale_y = 1.15
+        btn.operator("dshbb.send_selection_to_dsh", text="发送选中给 AI", icon="EXPORT")
+        btn.operator("dshbb.observe_takeover", text="暂停 AI 并接管", icon="PAUSE")
+        btn.operator("dshbb.toggle_observe_mode", text="退出观察", icon="X")
+        obs_box.label(text="可自由旋转/缩放/框选/眼睛隐藏/勾选集合，不影响 AI", icon="INFO")
+        obs_box.label(text="勿点大纲显示器图标（全局隐藏）或修改右侧属性面板", icon="INFO")
 
     @staticmethod
     def _activity_snapshot():

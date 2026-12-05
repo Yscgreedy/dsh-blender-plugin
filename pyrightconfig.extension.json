@@ -17,7 +17,8 @@
     "extension/dsh_blender_bridge/integrations/sketchfab_client.py",
     "extension/dsh_blender_bridge/integrations/polypizza_client.py",
     "extension/dsh_blender_bridge/commands/selection.py",
-    "extension/dsh_blender_bridge/commands/activity.py"
+    "extension/dsh_blender_bridge/commands/activity.py",
+    "extension/dsh_blender_bridge/ui/observe.py"
   ],
   "exclude": ["**/__pycache__"],
   "typeCheckingMode": "basic",
