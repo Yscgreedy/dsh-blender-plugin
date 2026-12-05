@@ -1,14 +1,15 @@
 {
   "families_count": 39,
   "ops_count": 283,
-  "tools_count": 6,
+  "tools_count": 7,
   "tools": [
     "blender_inspect",
+    "blender_job",
     "blender_op",
     "blender_py",
-    "blender_run",
     "blender_see",
-    "blender_session"
+    "blender_session",
+    "blender_tx"
   ],
   "families": [
     {

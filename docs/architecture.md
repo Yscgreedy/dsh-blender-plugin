@@ -138,7 +138,7 @@ cv2) reports `foreground_px / coverage / n_components / bbox` per channel, and t
 job to `degraded`, never `fail`; the command line is byte-identical when `channels` is absent.
 The channel vocabulary has one source, `runtime/py/render/channels_impl/channels.json`: the runtime
 postlude and the Python metrics both read that file, and the host allowlist in
-`src/tools/run/execute.ts` is kept in parity by `tests/unit/js/contract/channel-vocabulary.test.ts`.
+`src/tools/job/execute.ts` is kept in parity by `tests/unit/js/contract/channel-vocabulary.test.ts`.
 
 Every render parameter (engine / resolution / samples / device / compute_device_type / format / output /
 camera) travels as **one structured JSON payload**, built by `runtime/execution/render-config.ts` and

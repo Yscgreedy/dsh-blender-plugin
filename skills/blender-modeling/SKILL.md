@@ -1,13 +1,13 @@
 ---
 name: blender-modeling
-description: Blender 建模与交付的**总入口（router）**（v3.3.1，GUI 优先，后台作业备用）——本页只放全局语义：6 个模型工具的通道语义、GUI / 后台作业怎么选、单位与尺度、证据链与回执、建模类型 → 工具指路表、三条铁律与回执读法，以及「任务 → 加载哪个子技能」的路由表。具体做法在 7 个子技能里：blender-workflow（通道与状态机）、blender-mesh-craft（网格手艺与已知坑）、blender-refimage（参考图量测 / 轮廓反推 / 白模 / 同机位 QC）、blender-assembly（装配 / 干涉 / 数值门）、blender-delivery（导出 / 强制门 / 最终清单）、blender-render-anim（渲染 / 镜头 / 动画 / 长活）、blender-parallel（多 agent 并行）。触发词：建模、做模型、3D 物体、白模、参考图还原、装配、穿模、浮空、交付导出、验收门、渲染取景、批量出图、多 agent 并行建模、先看哪一页。
-compatibility: Blender 5.x（实测 5.3）+ dsh-blender-plugin v3.3.1，6 个模型工具 / 39 个 family / 283 个 op，addon v2.0.0 / protocol 12；GUI 会话需 doctor 返回 kind=ok
+description: Blender 建模与交付的**总入口（router）**（v3.3.1，GUI 优先，后台作业备用）——本页只放全局语义：7 个模型工具的通道语义、GUI / 后台作业怎么选、单位与尺度、证据链与回执、建模类型 → 工具指路表、三条铁律与回执读法，以及「任务 → 加载哪个子技能」的路由表。具体做法在 7 个子技能里：blender-workflow（通道与状态机）、blender-mesh-craft（网格手艺与已知坑）、blender-refimage（参考图量测 / 轮廓反推 / 白模 / 同机位 QC）、blender-assembly（装配 / 干涉 / 数值门）、blender-delivery（导出 / 强制门 / 最终清单）、blender-render-anim（渲染 / 镜头 / 动画 / 长活）、blender-parallel（多 agent 并行）。触发词：建模、做模型、3D 物体、白模、参考图还原、装配、穿模、浮空、交付导出、验收门、渲染取景、批量出图、多 agent 并行建模、先看哪一页。
+compatibility: Blender 5.x（实测 5.3）+ dsh-blender-plugin v3.3.1，7 个模型工具 / 39 个 family / 283 个 op，addon v2.0.0 / protocol 12；GUI 会话需 doctor 返回 kind=ok
 license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，见 NOTICE.md）
 ---
 
 # Blender 建模流程
 
-> **v3.3.1 · 2026-11-28 · 技能已分片**：本页是**总入口**，不是全本。配套插件 dsh-blender-plugin v3.3.1：**6 个模型工具**、plan 通道 **39 个 family / 283 个 op**、addon **v2.0.0 / protocol 12**。默认 GUI 优先；无头用于批处理 / 长活 / 全新场景。
+> **v3.3.1 · 2026-11-28 · 技能已分片**：本页是**总入口**，不是全本。配套插件 dsh-blender-plugin v3.3.1：**7 个模型工具**、plan 通道 **39 个 family / 283 个 op**、addon **v2.0.0 / protocol 12**。默认 GUI 优先；无头用于批处理 / 长活 / 全新场景。
 > 先把本页读完（它决定你怎么调工具），再按 **§路由表** 只加载当前任务的那一页。**别在本页找配方**——配方、坑表、门表都在子技能里。
 
 先定形状，再走流程，改一步看一眼。**不要一口气写完整个模型再回来看**——每一步都要有画面或数字证据。
@@ -16,15 +16,16 @@ license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，�
 
 ## 0. 全局语义（每个任务都适用）
 
-### 0.1 当前工具面（6 个模型工具）
+### 0.1 当前工具面（7 个模型工具）
 
 | 工具 | 什么时候用 | 关键点 |
 |---|---|---|
-| blender_session | 会话与通道运维 | list/status/doctor/attach/claim/release/grant/revoke/pause/mark_read/presence；action=txn 回滚；Blender/Gateway 生命周期由宿主管理 |
+| blender_session | 会话与通道运维 | list/status/doctor/attach/claim/release/grant/revoke/pause/mark_read/presence；支持 `target=gui\|worker[:name]` 管生命周期 |
+| blender_tx | 场景事务与回滚 | checkpoint/rollback/list/prune/mark/revert/marks/drop（写工具）；支持 `target=gui\|worker[:name]` |
 | blender_op | 契约层 + 判定/验收/导出/造型 | op=catalog 先查 39 个 family / 283 个 op；执行 op 需要 ready 的 GUI 会话（catalog/dry-run 本地只读、无需会话）；action=loop/opt/preset |
-| blender_py | 改一步看一眼 | 在已 attach 的 GUI 会话里跑 Python，持久内核 K；see=true 回一帧；仅 GUI，重活转 blender_run |
-| blender_see | 看一眼画面 | 仅 GUI 取帧：viewpoint=viewport/camera/custom、mode=frame/sequence，固定分档；不动用户视口 |
-| blender_run | 批处理/长活 | 唯一作业入口：submit kind=render|headless 立即回 job id；status/wait/collect/cancel/list；action=tune 管渲染性能；超时不等于失败 |
+| blender_py | 改一步看一眼 | 在 GUI 会话或热无头 worker（`target=worker`）跑 Python；GUI 跑完 `see=true` 回一帧，离线重活转 `blender_job` |
+| blender_see | 看一眼画面 | 统一 GUI / Worker 取帧（`target=gui\|worker`）：viewpoint=viewport/camera/custom、mode=frame/sequence |
+| blender_job | 批处理/长活 | 唯一异步作业入口：submit kind=render\|headless 立即回 job id；status/wait/collect/cancel/list；action=tune 管渲染性能 |
 | blender_inspect | addon 命令目录 | 默认 help 列出可执行只读命令；command=X args=Y 执行；写命令已删除，会回 wrong_tool |
 
 **硬规则**：

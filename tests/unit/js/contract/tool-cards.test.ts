@@ -22,8 +22,8 @@ const result = (name: string, args: unknown, content: unknown[], isError = false
   (tools.get(name)!.presentResult as any)(args, { content, isError })
 
 describe('tool cards', () => {
-  it('attaches presenters to exactly the 6 model tools', () => {
-    expect(tools.size).toBe(6)
+  it('attaches presenters to exactly the 7 model tools', () => {
+    expect(tools.size).toBe(7)
     for (const tool of tools.values()) {
       expect(typeof tool.presentCall, tool.name).toBe('function')
       expect(typeof tool.presentResult, tool.name).toBe('function')
@@ -52,10 +52,13 @@ describe('tool cards', () => {
     expect(call('blender_see', { from: '4,-4,3', look_at: '0,0,1' }).title).toBe(
       'Blender 看视口 · custom · frame · 4,-4,3 → 0,0,1',
     )
-    expect(call('blender_run', { action: 'submit', kind: 'render' }).title).toBe(
+    expect(call('blender_tx', { op: 'checkpoint', label: 'cp1' }).title).toBe(
+      'Blender 事务 · checkpoint · cp1',
+    )
+    expect(call('blender_job', { action: 'submit', kind: 'render' }).title).toBe(
       'Blender 作业 · submit · render',
     )
-    expect(call('blender_run', {}).title).toBe('Blender 作业 · list')
+    expect(call('blender_job', {}).title).toBe('Blender 作业 · list')
     expect(call('blender_inspect', {}).title).toBe('Blender 只读检查 · 命令目录')
     expect(call('blender_inspect', { command: 'get_scene_info' }).title).toBe(
       'Blender 只读检查 · get_scene_info',

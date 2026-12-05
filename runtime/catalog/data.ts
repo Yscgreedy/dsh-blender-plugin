@@ -635,16 +635,26 @@ export function planOpNames(): string[] {
 }
 
 export const PLAN_TOOL_MAP: Array<{ t: string; use: string }> = [
-  { t: 'blender_session', use: '会话/归属/写权限/事务快照（status、doctor、attach、grant、txn）' },
+  {
+    t: 'blender_session',
+    use: 'GUI/Worker 会话生命周期与权限（status、doctor、attach、grant、start/stop）',
+  },
+  {
+    t: 'blender_tx',
+    use: '场景事务快照与标记回滚（checkpoint、rollback、list、mark、revert；写工具）',
+  },
   {
     t: 'blender_op',
     use: 'catalog 算子（判定/验收/导出/雕刻/修复/UV/制造/扫掠；不确定就 op="catalog"）+ loop/opt/preset',
   },
-  { t: 'blender_py', use: '在 GUI 会话里执行 agent 写的 Python（改一步看一眼，变量跨调用保留）' },
-  { t: 'blender_see', use: '看 GUI：viewport/camera/custom 视点，frame 单帧或 sequence 序列帧' },
+  { t: 'blender_py', use: '在 GUI 或 Worker 会话里执行 Python（改一步看一眼，变量跨调用保留）' },
   {
-    t: 'blender_run',
-    use: '唯一作业入口：submit 返回 jobId，status/wait/collect/cancel/list/perf；kind=render|headless',
+    t: 'blender_see',
+    use: '看 GUI/Worker：viewport/camera/custom 视点，frame 单帧或 sequence 序列帧',
+  },
+  {
+    t: 'blender_job',
+    use: '异步作业队列：submit 返回 jobId，status/wait/collect/cancel/list/perf/tune；kind=render|headless',
   },
   { t: 'blender_inspect', use: '只读 addon 命令目录与执行（help 只列可执行只读命令）' },
 ]

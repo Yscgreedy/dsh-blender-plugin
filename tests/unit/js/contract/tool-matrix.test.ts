@@ -1,5 +1,5 @@
 /**
- * 6 个模型工具 × 7 个方面的可执行矩阵（逐工具、逐方面真实调用）。
+ * 7 个模型工具 × 7 个方面的可执行矩阵（逐工具、逐方面真实调用）。
  *
  * 与既有 contract 测试的分工：
  *   - tool-execution / tool-failure-matrix / tool-presenter 各自覆盖一个切面；
@@ -70,10 +70,11 @@ const ASPECTS = [
 
 const TOOLS = [
   'blender_session',
+  'blender_tx',
   'blender_op',
   'blender_py',
   'blender_see',
-  'blender_run',
+  'blender_job',
   'blender_inspect',
 ]
 
@@ -147,6 +148,15 @@ const SUCCESS_CASES: SuccessCase[] = [
     },
   ],
   [
+    'blender_tx',
+    { op: 'list' },
+    ['TXN list ok'],
+    (_out, reqs) => {
+      const req = reqs.find((r) => r.path === '/txn')
+      expect(req?.body).toMatchObject({ op: 'list' })
+    },
+  ],
+  [
     'blender_op',
     { action: 'plan', op: 'catalog' },
     ['OP catalog'],
@@ -174,7 +184,7 @@ const SUCCESS_CASES: SuccessCase[] = [
     },
   ],
   [
-    'blender_run',
+    'blender_job',
     { action: 'list' },
     ['RUN list'],
     (_out, reqs) => {
@@ -249,7 +259,7 @@ afterAll(async () => {
   }
 })
 
-describe('success：6 个工具的成功执行', () => {
+describe('success：7 个工具的成功执行', () => {
   it('covers exactly the 6 registered model tools', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([...TOOLS].sort())
   })
@@ -267,11 +277,12 @@ describe('success：6 个工具的成功执行', () => {
 type ParamCheck = { args: Record<string, unknown>; throws?: RegExp; contains?: string[] }
 const PARAM_CASES: Array<[string, ParamCheck[]]> = [
   ['blender_session', [{ args: {}, throws: /action/ }]],
+  ['blender_tx', [{ args: { op: 'nope' }, contains: ['blender_tx'] }]],
   ['blender_op', [{ args: { action: 'nope' }, contains: ['blender_op action'] }]],
   ['blender_py', [{ args: {}, contains: ['code'] }]],
   ['blender_see', [{ args: { view_size: '1024x1024' }, contains: ['view_size'] }]],
   [
-    'blender_run',
+    'blender_job',
     [{ args: { action: 'submit', kind: 'render', script: 'print(1)' }, contains: ['script'] }],
   ],
   ['blender_inspect', [{ args: { command: 123 }, throws: /command/ }]],
@@ -334,10 +345,11 @@ describe('backendUnreachable：连接被拒时 5s 内可读失败', () => {
 // ───────────────────────────── 超时 / abort ─────────────────────────────
 const ABORT_CASES: Array<[string, Record<string, unknown>, string]> = [
   ['blender_session', { action: 'list' }, 'POST /lease'],
+  ['blender_tx', { op: 'list' }, 'POST /txn'],
   ['blender_op', { action: 'plan', op: 'catalog' }, 'POST /plan'],
   ['blender_py', { code: 'x = 1', see: false }, 'POST /act'],
   ['blender_see', { max_size: 1024 }, 'POST /view'],
-  ['blender_run', { action: 'list' }, 'POST /job'],
+  ['blender_job', { action: 'list' }, 'POST /job'],
   ['blender_inspect', {}, 'GET /commands'],
 ]
 
@@ -461,7 +473,7 @@ describe('sessionFallback：无 ready 会话时拒绝并给两个选择', () => 
     record(name, 'sessionFallback', 'PASS', evidence)
   })
 
-  it.each(['blender_session', 'blender_run', 'blender_inspect'])(
+  it.each(['blender_session', 'blender_tx', 'blender_job', 'blender_inspect'])(
     '%s has no headless fallback concept',
     (name) => {
       record(
@@ -469,7 +481,7 @@ describe('sessionFallback：无 ready 会话时拒绝并给两个选择', () => 
         'sessionFallback',
         'N/A',
         '工具的失败路径已由 backendUnreachable / paramError 覆盖',
-        '3.1 没有 GUI→headless 自动降级：session 是会话面，op=catalog/dry_run 与 inspect 是只读面，run 直接提交队列',
+        '没有 GUI→headless 自动降级：session 是会话面，tx 是事务面，op=catalog/dry_run 与 inspect 是只读面，job 直接提交队列',
       )
     },
   )
@@ -490,7 +502,7 @@ describe('sessionFallback：无 ready 会话时拒绝并给两个选择', () => 
       })
       const laneText = textOf(laneOut)
       expect(laneText).toContain('job-1')
-      expect(laneText).toContain('blender_run')
+      expect(laneText).toContain('blender_job')
       expect(laneText).toContain('degraded')
       const laneReqs = requestsSince(laneStart)
       const submit = laneReqs.find((r) => r.path === '/job')

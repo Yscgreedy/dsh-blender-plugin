@@ -19,8 +19,9 @@ import {
   formatStatus,
   sessionHelp,
 } from './presenter.js'
+import { parseTarget } from '../shared/target.js'
+import { executeWorker } from '../shared/worker.js'
 import { executeReload } from './reload.js'
-import { executeTxn } from './txn.js'
 
 /**
  * 人类专属的决定动作。保留在这里只为了给出**明确的拒绝**（而不是"未知动作"），
@@ -310,19 +311,75 @@ function sessionReceipt(action: string, body: Record<string, unknown>): Record<s
   if (action === 'unlock') out.released = Number(body.released) || 0
   return out
 }
+const WORKER_SESSION_ACTIONS = [
+  'start',
+  'stop',
+  'restart',
+  'status',
+  'list',
+  'reset',
+  'relocate',
+  'help',
+]
+
+async function executeWorkerSession(
+  port: number,
+  action: string,
+  session: string,
+  args: Record<string, unknown>,
+  ctx?: unknown,
+  exec?: unknown,
+): Promise<unknown> {
+  if (!WORKER_SESSION_ACTIONS.includes(action)) {
+    return toolError(
+      'invalid_params',
+      'worker target 不支持 session action=' + action,
+      'worker 生命周期可用：' + WORKER_SESSION_ACTIONS.join(' | '),
+    )
+  }
+  if (!(await ensureBackend(port))) {
+    return toolError(
+      'backend_unreachable',
+      '后端不可用（127.0.0.1:' + String(port) + '）',
+      BACKEND_HINT,
+    )
+  }
+  return executeWorker(ctx, port, { ...args, op: action, session }, exec)
+}
+
 export async function executeSession(
   port: number,
   args: Record<string, unknown>,
+  ctx?: unknown,
+  exec?: unknown,
 ): Promise<unknown> {
+  const action = text(args.action).trim() || 'list'
+  if (action === 'txn') {
+    return toolError(
+      'invalid_params',
+      'txn 已拆分为独立写工具 blender_tx（isConcurrencySafe: false）',
+      '请改用 blender_tx(op=..., target=...) 进行快照或回滚',
+    )
+  }
+  const targetRes = parseTarget(args.target, ['gui', 'worker'])
+  if (!targetRes.ok) return targetRes.failure
+  if (targetRes.target.kind === 'worker') {
+    return executeWorkerSession(port, action, targetRes.target.session, args, ctx, exec)
+  }
+  if (action === 'restart' || action === 'reset' || action === 'relocate') {
+    return toolError(
+      'invalid_params',
+      'GUI 会话不支持 action=' + action,
+      '请传 target="worker" 或 target="worker:<name>" 管理热无头 worker 生命周期',
+    )
+  }
   if (!(await ensureBackend(port)))
     return toolError(
       'backend_unreachable',
       '后端不可用（127.0.0.1:' + String(port) + '）',
       BACKEND_HINT,
     )
-  const action = text(args.action).trim() || 'list'
   if (action === 'help') return { text: sessionHelp() }
-  if (action === 'txn') return executeTxn(port, args)
   // H2：reload 是**宿主**的动作（写 profile patch / 杀自己的 Gateway 句柄），不转发给 /lease
   // 的会话动作通道 —— 那条通道只会 409，并把 ReloadReport 包成一句 request failed。
   if (action === 'reload') return executeReload(port, args)

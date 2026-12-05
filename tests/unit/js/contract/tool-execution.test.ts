@@ -89,12 +89,12 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(req?.body).toMatchObject({ action: 'attach', instanceId: 'inst-1' })
   })
 
-  it('blender_session action=txn keeps the txn route and renders its receipt', async () => {
+  it('blender_session action=txn rejects with migration hint to blender_tx', async () => {
     const mark = backend.requests.length
     const out = await run('blender_session', { action: 'txn', op: 'list' })
-    expect(out.text).toContain('TXN list ok')
-    expect(out.text).toContain('目录：/tmp/fake')
-    expect(requestSince(mark, 'POST', '/txn')?.body.op).toBe('list')
+    expect(out.text).toContain('blender_tx')
+    expect(out.text).toContain('invalid_params')
+    expect(requestSince(mark, 'POST', '/txn')).toBeUndefined()
   })
 
   it('blender_op plan catalog runs without a GUI session', async () => {
@@ -240,29 +240,29 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(seq.text).toContain('invalid_params')
   })
 
-  it('blender_run submits a declarative render job to the queue', async () => {
+  it('blender_job submits a declarative render job to the queue', async () => {
     backend.setHandler('POST /job', () => ({
       status: 200,
       headers: { 'content-type': 'application/json' },
       body: Buffer.from(JSON.stringify({ ok: true, op: 'submit', job: QUEUED_JOB })),
     }))
     const mark = backend.requests.length
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'render',
       file: '',
       frames: [1, 2],
     })
     expect(out.text).toContain('RUN job-1 · render · queued')
-    expect(out.text).toContain('next  blender_run action=wait id=job-1')
+    expect(out.text).toContain('next  blender_job action=wait id=job-1')
     const body = requestSince(mark, 'POST', '/job')?.body
     expect(body).toMatchObject({ surface: 'queue', op: 'submit', kind: 'render' })
     backend.setHandler('POST /job')
   })
 
-  it('blender_run refuses script parameters on a render submit', async () => {
+  it('blender_job refuses script parameters on a render submit', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'render',
       script: 'print(1)',
@@ -272,7 +272,7 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(requestsSince(mark).some((r: any) => r.path === '/job')).toBe(false)
   })
 
-  it('blender_run forwards render pre_script and still refuses script/script_file', async () => {
+  it('blender_job forwards render pre_script and still refuses script/script_file', async () => {
     backend.setHandler('POST /job', () => ({
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -280,12 +280,12 @@ describe('model tool execution semantics (six-tool surface)', () => {
     }))
     const PRE = 'import bpy\nbpy.data.objects["HELPER"].hide_render = True'
     const mark = backend.requests.length
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'render',
       file: '',
       frames: [1, 2],
-      pre_script: PRE,
+      render: { pre_script: PRE },
     })
     expect(out.text).toContain('RUN job-1 · render · queued')
     // 白名单漏了它就会静默丢弃：这里直接看发出去的 /job body。
@@ -294,21 +294,21 @@ describe('model tool execution semantics (six-tool surface)', () => {
     // 整段脚本的两种写法仍被拒，且一次 /job 都不发。
     for (const bad of [{ script: 'print(1)' }, { script_file: 'C:/tmp/x.py' }]) {
       const badMark = backend.requests.length
-      const denied = await run('blender_run', { action: 'submit', kind: 'render', ...bad })
+      const denied = await run('blender_job', { action: 'submit', kind: 'render', ...bad })
       expect(denied.text).toContain('render 不接受 script/script_file')
       expect(requestsSince(badMark).some((r: any) => r.path === '/job')).toBe(false)
     }
     backend.setHandler('POST /job')
   })
 
-  it('blender_run requires a script or file for a headless submit', async () => {
-    const out = await run('blender_run', { action: 'submit', kind: 'headless' })
+  it('blender_job requires a script or file for a headless submit', async () => {
+    const out = await run('blender_job', { action: 'submit', kind: 'headless' })
     expect(out.text).toContain('headless 需要 script / script_file / file 之一')
   })
 
-  it('blender_run rejects // output without file before submitting', async () => {
+  it('blender_job rejects // output without file before submitting', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'render',
       output: '//render/f_####',
@@ -318,16 +318,33 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(requestsSince(mark).some((r: any) => r.path === '/job')).toBe(false)
   })
 
-  it('blender_run lists queued jobs', async () => {
+  it('blender_job lists queued jobs', async () => {
     backend.setHandler('POST /job', () => ({
       status: 200,
       headers: { 'content-type': 'application/json' },
       body: Buffer.from(JSON.stringify({ ok: true, jobs: [QUEUED_JOB] })),
     }))
-    const out = await run('blender_run', { action: 'list' })
+    const out = await run('blender_job', { action: 'list' })
     expect(out.text).toContain('RUN list · 1 个作业')
     expect(out.text).toContain('job-1')
     backend.setHandler('POST /job')
+  })
+
+  it('blender_tx executes checkpoint/list through the txn route', async () => {
+    const mark = backend.requests.length
+    const out = await run('blender_tx', { op: 'list' })
+    expect(out.text).toContain('TXN list ok')
+    expect(requestSince(mark, 'POST', '/txn')?.body).toMatchObject({ op: 'list' })
+  })
+
+  it('blender_tx routes worker checkpoints through the worker route', async () => {
+    const mark = backend.requests.length
+    const out = await run('blender_tx', { op: 'list', target: 'worker:w1' })
+    expect(out.text).toContain('WORKER checkpoints')
+    expect(requestSince(mark, 'POST', '/worker')?.body).toMatchObject({
+      op: 'checkpoints',
+      name: 'w1',
+    })
   })
 
   it('blender_inspect help lists only executable read commands', async () => {
@@ -391,9 +408,9 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(requestSince(mark, 'POST', '/preset')?.body.op).toBe('list')
   })
 
-  it('blender_run submit keeps kind=headless and returns a job id immediately', async () => {
+  it('blender_job submit keeps kind=headless and returns a job id immediately', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_run', {
+    const out = await run('blender_job', {
       action: 'submit',
       kind: 'headless',
       script: 'print(\'HEADLESS {"a": 1}\')',
@@ -410,10 +427,10 @@ describe('model tool execution semantics (six-tool surface)', () => {
     expect(body.script).toContain('HEADLESS')
   })
 
-  it('blender_run tune uses the legacy perf route, not the queue', async () => {
+  it('blender_job tune uses the legacy perf route, not the queue', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_run', { action: 'tune', op: 'status' })
-    expect(out.text).toContain('RUN tune status')
+    const out = await run('blender_job', { action: 'tune', tune: { op: 'status' } })
+    expect(out.text).toContain('JOB tune status')
     expect(requestSince(mark, 'POST', '/perf')?.body.op).toBe('status')
     expect(requestSince(mark, 'POST', '/job')).toBeUndefined()
   })

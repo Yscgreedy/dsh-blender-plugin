@@ -1,17 +1,23 @@
-/** blender_see：GUI 视点捕获（viewpoint=viewport|camera|custom，mode=frame|sequence）。 */
+/** blender_see：GUI / Worker 视点捕获（viewpoint=viewport|camera|custom，mode=frame|sequence）。 */
 import { T } from '../../constants.js'
 import type { HostContext } from '../../host/context.js'
 import { resolveSession } from '../shared/session.js'
+import { parseTarget } from '../shared/target.js'
 import {
   JSON_ARRAY_OR_STRING,
+  JSON_ARRAY_STRING_INT,
   JSON_BOOL_STRING_ARRAY,
   type ToolParamDef,
   type ToolSpec,
 } from '../spec.js'
-import { executeSee } from './execute.js'
+import { executeSee, executeWorkerSee } from './execute.js'
 
 function seeParameters(): Record<string, ToolParamDef> {
   return {
+    target: {
+      type: 'string',
+      description: '目标：gui（默认）| gui:<instance_id> | worker | worker:<name>',
+    },
     mode: { type: 'string', description: 'frame（默认，单帧）| sequence（固定机位序列帧）' },
     camera: {
       type: 'string',
@@ -54,6 +60,7 @@ function seeParameters(): Record<string, ToolParamDef> {
       jsonTypes: JSON_BOOL_STRING_ARRAY,
       description: '【custom】fit 别名（true/对象名/数组）',
     },
+    fit_margin: { type: 'number', description: '【custom/worker】自动取景留白比例（默认 1.2）' },
     clip_start: {
       type: 'number',
       description: '【custom/current/camera】近裁剪面 BU；近摄全白时调小（默认 0.1）',
@@ -77,6 +84,11 @@ function seeParameters(): Record<string, ToolParamDef> {
       type: 'number',
       description: '【sequence】采样频率，0.5–8，默认 4；帧数 round(seconds*fps) ≤32',
     },
+    frames: {
+      type: 'json',
+      jsonTypes: JSON_ARRAY_STRING_INT,
+      description: '【worker sequence】指定帧列表/区间',
+    },
     force: { type: 'boolean', description: '同画面默认不重复附图；true 强制重发' },
   }
 }
@@ -85,15 +97,19 @@ export const SEE_SPEC: ToolSpec = {
   name: 'blender_see',
   effectKey: 'dsh-blender-plugin: see',
   description:
-    '【看 GUI】只服务 GUI 会话：viewpoint=viewport（当前视口）/ camera（当前帧相机）/ custom（from+look_at 自定义机位），mode=frame（默认单帧）或 sequence（固定机位序列帧，只 viewport/custom）。' +
-    '固定档位 aspect=1:1（544/768/1024/1280）、4:3（640/960/1280）、16:9（1024/1152/1280），默认 16:9+1024；只给 aspect 取该比例最小档；非法值直接报错不夹取。' +
-    'camera 只取当前帧求值（不改 scene.camera / 帧 / 选择 / 用户视口）；PANO 不支持、DOF/运动模糊只给 preview_only。' +
-    'sequence 不执行 code、不改场景、失败不回落无头 worker。headless 渲染请用 blender_run(kind=render)。',
+    '【看画面】统一服务 GUI 与 Worker（target=gui|gui:<id>|worker[:<name>]）：viewpoint=viewport/camera/custom，mode=frame（默认单帧）或 sequence（固定机位序列帧）。' +
+    'GUI 固定档位 aspect=1:1（544/768/1024/1280）、4:3（640/960/1280）、16:9（1024/1152/1280），默认 16:9+1024；camera 只取当前帧求值，PANO/DOF 走 blender_job(kind=render)。',
   parameters: seeParameters(),
   isConcurrencySafe: true,
   timeoutMs: T.see,
-  async run(args, { ctx, port }) {
-    const ref = await resolveSession(port)
+  async run(args, { ctx, port, exec }) {
+    const targetRes = parseTarget(args.target, ['gui', 'worker'])
+    if (!targetRes.ok) return targetRes.failure
+    if (targetRes.target.kind === 'worker') {
+      return executeWorkerSee(ctx, port, args, targetRes.target.session, exec)
+    }
+    const instanceId = targetRes.target.kind === 'gui' ? targetRes.target.instanceId : undefined
+    const ref = await resolveSession(port, undefined, instanceId)
     // 保留结构化的 session_required（含 instance 线索），不再重建一个丢失上下文的失败。
     if (!ref.ok) return ref.failure
     return executeSee(ctx as HostContext, port, args, ref.row)

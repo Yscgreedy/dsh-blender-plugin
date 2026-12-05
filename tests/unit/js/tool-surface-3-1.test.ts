@@ -8,13 +8,14 @@ import { LEGACY_TOOL_MAP, legacyToolHint } from '../../../src/tools/migration'
 import { CARD_SPECS } from '../../../src/ui/cards'
 import { createFakeContext, type CapturedTool } from '../../helpers/fake-context'
 
-const SIX = [
+const SEVEN = [
   'blender_inspect',
+  'blender_job',
   'blender_op',
   'blender_py',
-  'blender_run',
   'blender_see',
   'blender_session',
+  'blender_tx',
 ]
 const OLD = [
   'blender_rt_see',
@@ -45,9 +46,9 @@ beforeAll(() => {
 
 afterAll(() => fake.dispose())
 
-describe('3.1 six-tool surface', () => {
-  it('registers exactly the six public names', () => {
-    expect(tools.map((t) => t.name).sort()).toEqual(SIX)
+describe('R1 seven-tool surface', () => {
+  it('registers exactly the seven public names', () => {
+    expect(tools.map((t) => t.name).sort()).toEqual(SEVEN)
   })
 
   it('does not expose any legacy or internal concept as a tool', () => {
@@ -67,18 +68,28 @@ describe('3.1 six-tool surface', () => {
       expect(names.has(name), name).toBe(false)
   })
 
-  it('keeps card specs exactly in sync with the six tools', () => {
-    expect(Object.keys(CARD_SPECS).sort()).toEqual(SIX)
+  it('keeps card specs exactly in sync with the seven tools', () => {
+    expect(Object.keys(CARD_SPECS).sort()).toEqual(SEVEN)
   })
 
-  it('maps every legacy tool name to one of the six tools', () => {
-    for (const name of OLD) {
+  it('maps every legacy tool name to one of the seven tools', () => {
+    for (const name of [...OLD, 'blender_run']) {
       const target = LEGACY_TOOL_MAP[name]
       expect(target, name).toBeDefined()
-      expect(SIX.includes(target), name + ' -> ' + String(target)).toBe(true)
+      expect(SEVEN.includes(target), name + ' -> ' + String(target)).toBe(true)
     }
-    for (const name of [...OLD, 'session', 'op', 'py', 'see', 'run', 'inspect']) {
-      expect(legacyToolHint(name), name).toContain('six tools')
+    for (const name of [
+      ...OLD,
+      'blender_run',
+      'session',
+      'tx',
+      'op',
+      'py',
+      'see',
+      'job',
+      'inspect',
+    ]) {
+      expect(legacyToolHint(name), name).toContain('seven tools')
     }
     expect(legacyToolHint('blender_see')).toBeUndefined()
     expect(legacyToolHint('run_code')).toBeUndefined()
@@ -88,8 +99,9 @@ describe('3.1 six-tool surface', () => {
     expect(fake.guards).toHaveLength(1)
     const guard = fake.guards[0]
     expect(guard({ name: 'blender_rt_see' })).toContain('blender_see')
-    expect(guard({ name: 'blender_rt_headless' })).toContain('blender_run')
-    expect(guard({ name: 'blender_rt_txn' })).toContain('blender_session')
+    expect(guard({ name: 'blender_rt_headless' })).toContain('blender_job')
+    expect(guard({ name: 'blender_run' })).toContain('blender_job')
+    expect(guard({ name: 'blender_rt_txn' })).toContain('blender_tx')
     expect(guard({ name: 'blender_viewport' })).toContain('blender_session')
     expect(guard({ name: 'session' })).toContain('blender_session')
     expect(guard({ name: 'inspect' })).toContain('blender_inspect')

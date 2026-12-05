@@ -89,7 +89,7 @@ function workerPayload(
 /**
  * start / restart / stop 的终态行。
  *
- * 反向假回执（3.2.0-alpha.1 复测 P1a 对称面）：旧的判据是 `result.ok === true`，
+ * 反向假回执（3.2.0-alpha.1 回归复测）：旧的判据是 `result.ok === true`，
  * 而 start/stop 的结果是 worker 快照（name/alive/ready/pid/port…），根本没有 ok 字段，
  * 于是**每次成功的 start / stop 都被写成 FAIL**，agent 判定"没起来/没停掉"→ 重试 →
  * 第二个 start 撞同一个端口。现在判据来自信封（body.ok），状态一律按显式字段读。
@@ -121,7 +121,7 @@ function lifecycleLines(op: string, name: string, r: Record<string, unknown>): s
     if (r.alive !== true || r.ready !== true)
       lines.push(
         'state: pending（进程还没到 ready —— 不是失败）',
-        'next_action: blender_run(action="worker", op=status, session="' + name + '")',
+        'next_action: blender_session(action="status", target="worker:' + name + '")',
       )
   }
   if (op === 'stop') {
@@ -148,7 +148,7 @@ function lifecycleLines(op: string, name: string, r: Record<string, unknown>): s
     else if (r.stopped !== true)
       lines.push(
         'state: stopping（进程还没退出）',
-        'next_action: blender_run(action="worker", op=status, session="' + name + '")',
+        'next_action: blender_session(action="status", target="worker:' + name + '")',
       )
   }
   return lines
@@ -206,7 +206,9 @@ function auxText(op: string, name: string, r: Record<string, unknown>, ok = true
   }
   if (r.revert)
     lines.push(
-      'next_revert: blender_run(action=worker, op=revert, label="' +
+      'next_revert: blender_tx(op="rollback", target="worker:' +
+        name +
+        '", label="' +
         text(r.revert).replace(/.*label="|".*/g, '') +
         '")',
     )

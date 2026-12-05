@@ -77,9 +77,9 @@ describe('tool description budget', () => {
   const declared = declaredTools()
   const names = [...new Set(declared.map((t) => t.name))]
 
-  it('registers exactly 6 distinct tools and no pick tool', () => {
-    expect(declared).toHaveLength(6)
-    expect(names).toHaveLength(6)
+  it('registers exactly 7 distinct tools and no pick tool', () => {
+    expect(declared).toHaveLength(7)
+    expect(names).toHaveLength(7)
     expect(names).not.toContain('blender_rt_pick')
   })
 
@@ -91,7 +91,7 @@ describe('tool description budget', () => {
     expect(total).toBeLessThanOrEqual(12000)
     const worst = rows.slice().sort((a, b) => b[1] - a[1])[0]
     expect(worst[1]).toBeLessThan(1600)
-    expect((rows.find((row) => row[0] === 'blender_run') || [0, 1e9])[1]).toBeLessThan(1600)
+    expect((rows.find((row) => row[0] === 'blender_job') || [0, 1e9])[1]).toBeLessThan(1600)
   })
 
   it('keeps the op description under 2000 characters and points at catalog', () => {
@@ -117,7 +117,7 @@ describe('tool description budget', () => {
     expect(payload({ family: 'sculpt' }).text.length).toBeLessThan(1500)
     expect(payload({ full: true }).detail).toHaveLength(text.families.length)
     expect(payload({ family: '__nope__' }).ok).toBe(false)
-    expect(payload({ tool: 'run' }).text).toContain('jobId')
+    expect(payload({ tool: 'job' }).text).toContain('jobId')
   })
 
   it('suggests the nearest plan op and corrects cross-channel calls', () => {

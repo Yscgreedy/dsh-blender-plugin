@@ -949,15 +949,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "src/tools/run/execute.ts",
-      "name": "executeRun",
-      "lines": 106,
-      "classification": "dispatch-table",
-      "owner": "runtime",
-      "reason": "blender_run action dispatcher: one branch per action (submit/status/wait/collect/cancel/list/perf/tune/worker) whose length tracks the tool surface.",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "src/tui/commands.ts",
       "name": "blenderCommand",
       "lines": 85,

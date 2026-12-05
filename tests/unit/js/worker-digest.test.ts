@@ -8,8 +8,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import { digestBaselineEvidence, digestEvidence } from '../../../src/tools/run/worker-digest.js'
-import { executeWorker } from '../../../src/tools/run/worker.js'
+import { digestBaselineEvidence, digestEvidence } from '../../../src/tools/shared/worker-digest.js'
+import { executeWorker } from '../../../src/tools/shared/worker.js'
 import { pkgPath } from '../../helpers/pkg'
 
 describe('工单 7 worker digest evidence', () => {
@@ -92,8 +92,8 @@ describe('工单 7 worker digest evidence', () => {
     expect(out.text).toContain('auto_restore / restore_applied 恒 false')
     expect(out.text).toContain('digest_before: string')
     expect(out.text).toContain('"digest_before":{"type":"string"}')
-    const schema = fs.readFileSync(pkgPath('src', 'tools', 'run', 'index.ts'), 'utf8')
-    expect(schema).toContain('exec | digest | see')
-    expect(schema).toContain('auto_restore=false')
+    const schema = fs.readFileSync(pkgPath('src', 'tools', 'py', 'index.ts'), 'utf8')
+    expect(schema).toContain('digest:')
+    expect(schema).toContain('exec 前后算内容哈希')
   })
 })

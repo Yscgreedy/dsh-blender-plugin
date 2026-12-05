@@ -194,14 +194,14 @@ describe('backend lifecycle operations', () => {
     f.dispose()
   })
 
-  it('re-registers all 6 tools after a host dispose and reload', () => {
+  it('re-registers all 7 tools after a host dispose and reload', () => {
     const first = createFakeContext()
     plugin.apply(first.ctx, { autoStart: false, tui: false, port: 9898 })
-    expect(first.tools).toHaveLength(6)
+    expect(first.tools).toHaveLength(7)
     first.dispose()
     const second = createFakeContext()
     plugin.apply(second.ctx, { autoStart: false, tui: false, port: 9898 })
-    expect(second.tools).toHaveLength(6)
+    expect(second.tools).toHaveLength(7)
     second.dispose()
   })
 

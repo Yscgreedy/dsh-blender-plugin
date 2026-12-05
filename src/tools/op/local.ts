@@ -27,7 +27,7 @@ const LF = String.fromCharCode(10)
 const BLEND_END = '.blend'
 /** Gateway 不可达时的补救建议（与 blender_run 同一条提示，不各写一份）。 */
 const LOCAL_LANE_HINT =
-  'blender_session action=doctor 看 Gateway/addon；或 blender_run action=list 查作业是否已建'
+  'blender_session action=doctor 看 Gateway/addon；或 blender_job action=list 查作业是否已建'
 
 /**
  * 本地可执行白名单：唯一定义在 config/local-ops.json，生成到 src/contracts/local-lane.ts
@@ -85,7 +85,7 @@ export function resolveBlendFile(file: string, exec: unknown, ctx: HostContext):
         file +
         '（本次没有提交任何作业）已尝试：' +
         tried.join(' , '),
-      '给绝对路径，或传会话工作区内的路径（args.file / blender_run 同一解析口径）',
+      '给绝对路径，或传会话工作区内的路径（args.file / blender_job 同一解析口径）',
     ),
   }
 }
@@ -145,7 +145,7 @@ export function localLaneReceipt(
 ): Record<string, unknown> {
   const job = asRecord(body.job)
   const id = text(job.id || body.jobId)
-  const take = 'blender_run(action="wait", id="' + id + '")'
+  const take = 'blender_job(action="wait", id="' + id + '")'
   const lines = [
     'OP ' +
       op +
@@ -156,7 +156,7 @@ export function localLaneReceipt(
     'job_id: ' + id + ' · kind=headless · file: ' + file,
     '取件：' + take + '（status / collect / cancel；长活不在本次调用里同步等）',
     'verdict: degraded —— 作业已提交、结果未取回，不是 pass；作业失败或结果 ok=false 一律按 degraded + evidence 处理',
-    '证据：驱动把 verdict/evidence 写进 HEADLESS 回执行，blender_run action=collect 可读',
+    '证据：驱动把 verdict/evidence 写进 HEADLESS 回执行，blender_job action=collect 可读',
   ]
   // verdict 由证据产出：作业只提交、结果还在队列里 —— 不是 pass（deriveVerdict 规则 3）。
   const envelope: Record<string, unknown> = receiptV2({

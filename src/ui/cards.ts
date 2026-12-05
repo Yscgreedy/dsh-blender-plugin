@@ -112,8 +112,18 @@ export const CARD_SPECS: Record<string, CardSpec> = {
     title: (a) =>
       cardTitle('Blender 会话', [
         a.action || 'list',
+        a.target && a.target !== 'gui' ? String(a.target) : '',
         a.session_id ? cardClip(a.session_id, 24) : '',
         a.instance_id ? 'instance ' + cardClip(a.instance_id, 16) : '',
+      ]),
+  },
+  blender_tx: {
+    kind: 'execute',
+    title: (a) =>
+      cardTitle('Blender 事务', [
+        a.op || 'list',
+        a.target && a.target !== 'gui' ? String(a.target) : '',
+        a.label || '',
       ]),
   },
   blender_op: {
@@ -129,13 +139,17 @@ export const CARD_SPECS: Record<string, CardSpec> = {
   blender_py: {
     kind: 'execute',
     title: (a) =>
-      cardTitle('Blender 执行 Python', [a.code ? cardCodeHeadline(a.code) : cardBaseName(a.file)]),
+      cardTitle('Blender 执行 Python', [
+        a.target && a.target !== 'gui' ? String(a.target) : '',
+        a.code ? cardCodeHeadline(a.code) : cardBaseName(a.file),
+      ]),
     code: (a) => cardPython(a.code),
   },
   blender_see: {
     kind: 'read',
     title: (a) =>
       cardTitle('Blender 看视口', [
+        a.target && a.target !== 'gui' ? String(a.target) : '',
         a.viewpoint || (a.from || a.look_at ? 'custom' : 'viewport'),
         a.mode || 'frame',
         a.from ? cardClip(a.from, 20) + ' → ' + cardClip(a.look_at || '?', 20) : '',
@@ -144,7 +158,7 @@ export const CARD_SPECS: Record<string, CardSpec> = {
         a.seconds ? String(a.seconds) + 's@' + String(a.fps || 4) + 'fps' : '',
       ]),
   },
-  blender_run: {
+  blender_job: {
     kind: 'execute',
     title: (a) =>
       cardTitle('Blender 作业', [

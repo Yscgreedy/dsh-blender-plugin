@@ -14,8 +14,8 @@ beforeAll(() => {
 afterAll(() => fake.dispose())
 
 describe('tool presenters', () => {
-  it('attaches presentCall and presentResult to all 6 tools', () => {
-    expect(tools).toHaveLength(6)
+  it('attaches presentCall and presentResult to all 7 tools', () => {
+    expect(tools).toHaveLength(7)
     for (const t of tools) {
       expect(typeof t.presentCall, t.name).toBe('function')
       expect(typeof t.presentResult, t.name).toBe('function')

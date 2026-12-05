@@ -151,13 +151,14 @@ export function classGuideStats(): { classes: number; keys: string[]; missing: s
   }
 }
 
-/** 模型侧工具清单（3.1：恰好 6 个）—— 与 capability.lock.json 逐名对拍（guidance contract test 守） */
+/** 模型侧工具清单（7 个统一 target 工具）—— 与 capability.lock.json 逐名对拍（guidance contract test 守） */
 export const MODEL_FACING_TOOLS = [
   'blender_session',
+  'blender_tx',
   'blender_op',
   'blender_py',
   'blender_see',
-  'blender_run',
+  'blender_job',
   'blender_inspect',
 ]
 
@@ -205,12 +206,12 @@ export function renderHandoff(): string {
   L.push('')
   L.push('## 通道纪律')
   L.push(
-    '- 长活（>1 min / 长渲染 / 批量几何）走 `blender_run(action="submit", kind="render"|"headless")`，别同步硬等；',
+    '- 长活（>1 min / 长渲染 / 批量几何）走 `blender_job(action="submit", kind="render"|"headless")`，别同步硬等；',
   )
   L.push('- 写场景**同一时刻只能一个写者**（写租约；别的会话持有时回 409，只读 op 豁免）；')
   L.push('- 改一步看一眼用 `blender_see`；量尺寸用 `img_*`/`audit_*`，**别用眼睛估**。')
   L.push(
-    '- `blender_see` 档位固定：1:1 544/768/1024/1280、4:3 640/960/1280、16:9 1024/1152/1280（默认 16:9+1024），camera 只 frame（PANO 走 blender_run render），多帧用 mode=sequence；旧 watch 的 code 用 blender_py。',
+    '- `blender_see` 档位固定：1:1 544/768/1024/1280、4:3 640/960/1280、16:9 1024/1152/1280（默认 16:9+1024），camera 只 frame（PANO 走 blender_job render），多帧用 mode=sequence；热无头内核用 target="worker"。',
   )
   L.push('')
   L.push('## 本插件不覆盖（别在这找工具）')

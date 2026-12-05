@@ -40,12 +40,12 @@ afterAll(async () => {
 })
 
 describe('MCP adapter parity with DSH host', () => {
-  it('exposes the exact same 6 model tools in the same order with full parameter parity', () => {
+  it('exposes the exact same 7 model tools in the same order with full parameter parity', () => {
     const dshTools = fake.tools
     const mcpTools = listModelMcpTools()
 
     expect(mcpTools.map((t) => t.name)).toEqual(dshTools.map((t) => t.name))
-    expect(mcpTools).toHaveLength(6)
+    expect(mcpTools).toHaveLength(7)
 
     for (let i = 0; i < ALL_TOOL_SPECS.length; i += 1) {
       const spec = ALL_TOOL_SPECS[i]
@@ -71,17 +71,18 @@ describe('MCP adapter parity with DSH host', () => {
 
     const op = mcpTools.find((t) => t.name === 'blender_op')!
     expect(op.description).toContain('39 family / 283 op')
-    const run = mcpTools.find((t) => t.name === 'blender_run')!
-    expect((run.inputSchema.properties as Record<string, unknown>).pre_script).toBeDefined()
+    const job = mcpTools.find((t) => t.name === 'blender_job')!
+    expect((job.inputSchema.properties as Record<string, unknown>).render).toBeDefined()
   })
 
-  it('executes all 6 model tools through callModelMcpTool and attaches inline PNGs', async () => {
+  it('executes all 7 model tools through callModelMcpTool and attaches inline PNGs', async () => {
     const cases: Array<[string, Record<string, unknown>, string]> = [
       ['blender_session', { action: 'list' }, 'SESSION list'],
+      ['blender_tx', { op: 'list' }, 'TXN list ok'],
       ['blender_op', { action: 'plan', op: 'catalog' }, 'OP catalog'],
       ['blender_py', { code: 'x = 1', see: false }, 'PY ok'],
       ['blender_see', { max_size: 1024 }, 'SEE viewport'],
-      ['blender_run', { action: 'list' }, 'RUN list'],
+      ['blender_job', { action: 'list' }, 'RUN list'],
       ['blender_inspect', {}, 'INSPECT help'],
     ]
 
@@ -166,6 +167,6 @@ describe('MCP adapter parity with DSH host', () => {
     expect(serverSrc).not.toContain('38 family / 270 op')
     expect(serverSrc).not.toContain("'3.3.0'")
     expect(serverSrc).not.toContain("name: 'blender_session'")
-    expect(serverSrc).not.toContain("name: 'blender_run'")
+    expect(serverSrc).not.toContain("name: 'blender_job'")
   })
 })

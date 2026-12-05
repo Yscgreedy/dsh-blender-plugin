@@ -1,12 +1,15 @@
 /** blender_py：在 ready 的 GUI 会话里执行 agent 写的 Python（POST /act 通道）。 */
 import fs from 'node:fs'
+import path from 'node:path'
 import { BACKEND_HINT } from '../../constants.js'
 import { isRecord, text } from '../../contracts/dynamic.js'
 import { ensureBackend } from '../../host/backend/index.js'
 import type { HostContext } from '../../host/context.js'
 import { backendPost, leasedText } from '../../host/http.js'
+import { workspaceRoots } from '../../host/workspace.js'
 import { errorLine, redactDiagnostic, toolError, withFailureEvidence } from '../errors.js'
 import type { ToolFailure } from '../errors.js'
+import { executeWorker } from '../shared/worker.js'
 import { hostCancelled } from './cancel.js'
 import { checkpointMode, takePreExecCheckpoint } from './checkpoint.js'
 import type { PreExecCheckpoint } from './checkpoint.js'
@@ -47,7 +50,7 @@ function factoryResetGuard(code: string, file: string | null): string | null {
     'script 里有 wm.read_factory_settings / wm.read_homefile：在 GUI 会话里执行会重置 Blender 并把 ' +
     'DSH Blender Bridge 一起卸掉（会话随即 addon_disconnected，只能人工在 N 面板重新 Enable + Connect）。' +
     '换成：① 逐对象清理 bpy.ops.object.select_all + bpy.ops.object.delete 或 bpy.data.batch_remove(objs)；' +
-    '② 场景重置放 blender_run(kind=headless) / action=worker（那边没有 addon 可被卸掉）；' +
+    '② 场景重置放 blender_job(kind=headless) / blender_py(target="worker")（那边没有 addon 可被卸掉）；' +
     '③ 确认要重置则显式传 allow_factory_reset=true。'
   )
 }
@@ -79,11 +82,9 @@ function unknownOutcome(checkpoint: PreExecCheckpoint, cause: unknown): ToolFail
   const next =
     '先确认现场：blender_inspect command=get_scene_info（看材质/节点有没有重复）；' +
     (label
-      ? '要多退一步 → blender_session action=txn op=restore label=' +
-        label +
-        '（文件级快照，回到这次执行前）；'
+      ? '要多退一步 → blender_tx op=rollback label=' + label + '（文件级快照，回到这次执行前）；'
       : '') +
-    '对象级 mark 用 blender_session action=txn op=revert label=<MARK>；' +
+    '对象级 mark 用 blender_tx op=revert label=<MARK>；' +
     '只有确认场景没变（例如请求根本没送到 Blender）才直接重跑。'
   const failure = toolError('outcome_unknown', message, next, undefined, 'transport')
   failure.envelope.evidence.request_id = checkpoint.requestId
@@ -222,6 +223,74 @@ function outcomeMeta(checkpoint: PreExecCheckpoint): PyOutcomeMeta {
     checkpointMode: checkpoint.mode,
     checkpointWarning: checkpoint.label ? null : checkpoint.note || null,
   }
+}
+
+function resolveWorkerScriptFile(raw: string, exec?: unknown): { code?: string; error?: string } {
+  const candidates = path.isAbsolute(raw)
+    ? [raw]
+    : workspaceRoots(exec).roots.map((r) => path.resolve(r.path, raw))
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) return { code: fs.readFileSync(cand, 'utf8') }
+  }
+  return { error: '找不到脚本文件：' + raw }
+}
+
+export async function executeWorkerPy(
+  ctx: unknown,
+  port: number,
+  args: Record<string, unknown>,
+  session: string,
+  exec?: unknown,
+): Promise<unknown> {
+  if (!(await ensureBackend(port))) {
+    return toolError(
+      'gateway_unreachable',
+      'Gateway 不可用（127.0.0.1:' + String(port) + '）',
+      BACKEND_HINT,
+    )
+  }
+  let code = text(args.code)
+  const script = text(args.script)
+  if (!code.trim() && script.trim()) {
+    return toolError(
+      'invalid_params',
+      'blender_py 统一使用 code（不接受 script）',
+      '请将 Python 源码放入 code 参数',
+    )
+  }
+  const rawFile = text(args.file).trim()
+  let blendFile = ''
+  if (rawFile) {
+    if (rawFile.toLowerCase().endsWith('.py')) {
+      if (!code.trim()) {
+        const readRes = resolveWorkerScriptFile(rawFile, exec)
+        if (readRes.error) return toolError('input_missing', readRes.error, '请检查 .py 文件路径')
+        code = readRes.code || ''
+      }
+    } else {
+      blendFile = rawFile
+    }
+  }
+  if (
+    !code.trim() &&
+    (args.digest === true || String(args.digest ?? '').toLowerCase() === 'true')
+  ) {
+    return executeWorker(ctx, port, { op: 'digest', session, file: blendFile || undefined }, exec)
+  }
+  return executeWorker(
+    ctx,
+    port,
+    {
+      op: 'exec',
+      session,
+      code,
+      file: blendFile || undefined,
+      digest: args.digest,
+      purge: args.purge,
+      timeout_ms: args.timeout_ms,
+    },
+    exec,
+  )
 }
 
 /**

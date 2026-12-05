@@ -108,13 +108,15 @@ const toolReport = {
   names,
   files: Object.fromEntries([...toolDecls].map(([k, v]) => [k, v])),
 }
-if (names.length !== 6) failures.push('tool handler 数 ' + names.length + ' != 6')
 if (expected) {
   const exp = [...new Set(expected)].sort()
+  if (names.length !== exp.length)
+    failures.push('tool handler 数 ' + names.length + ' != ' + exp.length)
   for (const n of exp) if (!toolDecls.has(n)) failures.push('缺少 tool handler: ' + n)
   for (const n of names) if (!exp.includes(n)) failures.push('多出 tool handler: ' + n)
 } else {
-  failures.push('tests/fixtures/capability.lock.json 不存在或没有 tools 列表，无法对拍 6 tool')
+  if (names.length !== 7) failures.push('tool handler 数 ' + names.length + ' != 7')
+  failures.push('tests/fixtures/capability.lock.json 不存在或没有 tools 列表，无法对拍 tool 列表')
 }
 for (const [name, files] of toolDecls) {
   if (!files.some((f) => f.startsWith('src/tools/'))) {
@@ -152,14 +154,18 @@ const TARGET_FILES = [
   'src/tools/spec.ts',
   'src/tools/registry.ts',
   'src/tools/shared/session.ts',
+  'src/tools/shared/target.ts',
+  'src/tools/shared/worker.ts',
+  'src/tools/shared/worker-digest.ts',
   'src/tools/session/index.ts',
   'src/tools/session/execute.ts',
   'src/tools/session/presenter.ts',
   'src/tools/session/evidence-presenter.ts',
-  'src/tools/session/txn.ts',
-  'src/tools/session/txn-response.ts',
   'src/tools/session/lock-receipt.ts',
   'src/tools/session/reload.ts',
+  'src/tools/tx/index.ts',
+  'src/tools/tx/execute.ts',
+  'src/tools/tx/txn-response.ts',
   'src/tools/op/index.ts',
   'src/tools/op/execute.ts',
   'src/tools/op/local.ts',
@@ -183,11 +189,9 @@ const TARGET_FILES = [
   'src/tools/see/validate.ts',
   'src/tools/see/sequence.ts',
   'src/tools/see/presenter.ts',
-  'src/tools/run/index.ts',
-  'src/tools/run/execute.ts',
-  'src/tools/run/worker.ts',
-  'src/tools/run/worker-digest.ts',
-  'src/tools/run/presenter.ts',
+  'src/tools/job/index.ts',
+  'src/tools/job/execute.ts',
+  'src/tools/job/presenter.ts',
   'src/tools/inspect/index.ts',
   'src/tools/inspect/execute.ts',
   'src/tools/inspect/presenter.ts',

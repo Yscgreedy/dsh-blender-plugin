@@ -1,4 +1,4 @@
-/** blender_run 的呈现层：作业记录、等待/收集、队列指标、tune 回执。 */
+/** blender_job 的呈现层：作业记录、等待/收集、队列指标、tune 回执。 */
 import { asRecord, text } from '../../contracts/dynamic.js'
 import { receiptV2 } from '../receipt.js'
 
@@ -192,12 +192,12 @@ export function formatChannels(parsed: unknown): string[] {
 export function formatSubmit(job: Record<string, unknown>): string {
   const lines = formatJob(job)
   lines.push(
-    'next  blender_run action=wait id=' +
+    'next  blender_job action=wait id=' +
       text(job.id) +
       '（默认 120s，上限 600s，超时不取消）；action=collect 取日志/产物；action=cancel 取消',
   )
   lines.push(
-    'list  blender_run action=list（本工具的队列枚举；DSH 宿主的 job_list 只列宿主后台作业，不含 Blender 作业）',
+    'list  blender_job action=list（本工具的队列枚举；DSH 宿主的 job_list 只列宿主后台作业，不含 Blender 作业）',
   )
   return lines.join(LF)
 }
@@ -226,7 +226,7 @@ export function submitEnvelope(
 ): Record<string, unknown> {
   const id = text(job.id)
   return receiptV2({
-    op: 'blender_run',
+    op: 'blender_job',
     action: 'submit',
     verdict: null,
     summary: 'RUN ' + id + ' · ' + text(job.kind) + ' · ' + text(job.state),
@@ -240,8 +240,8 @@ export function submitEnvelope(
     queued_ahead: typeof queuedAhead === 'number' ? queuedAhead : null,
     next: id
       ? [
-          { op: 'blender_run', args: { action: 'wait', id: id } },
-          { op: 'blender_run', args: { action: 'collect', id: id } },
+          { op: 'blender_job', args: { action: 'wait', id: id } },
+          { op: 'blender_job', args: { action: 'collect', id: id } },
         ]
       : [],
     provenance: {
@@ -256,7 +256,7 @@ export function submitEnvelope(
 export function jobEnvelope(action: string, job: Record<string, unknown>): Record<string, unknown> {
   const id = text(job.id)
   return receiptV2({
-    op: 'blender_run',
+    op: 'blender_job',
     action: action,
     verdict: null,
     summary: 'RUN ' + id + ' · ' + text(job.kind) + ' · ' + text(job.state),
@@ -298,7 +298,7 @@ export function listEnvelope(jobs: Array<Record<string, unknown>>): Record<strin
   const rows = listRows(jobs)
   const CAP = 64
   return receiptV2({
-    op: 'blender_run',
+    op: 'blender_job',
     action: 'list',
     verdict: null,
     jobs_count: rows.length,
@@ -425,7 +425,7 @@ export function formatPerf(perf: Record<string, unknown>): string {
 
 export function runHelp(): string {
   return [
-    'blender_run 动作（唯一作业入口：submit → jobId → status/wait/collect/cancel；无同步模式）：',
+    'blender_job 动作（唯一异步作业入口：submit → jobId → status/wait/collect/cancel；无同步模式）：',
     '  action=submit kind=render|headless + 参数',
     '    render（声明式，不接受 script）：file/output/outdir/frames/resolution/samples/engine/format/camera/device/compute_device_type/channels/priority/pre_script',
     '      · pre_script=Python 源码：渲染前跑一次，只做场景准备（隐藏对象/切可见性/材质）；' +
@@ -440,7 +440,7 @@ export function runHelp(): string {
     '  action=status|wait|collect|cancel id=<jobId>；wait 默认 120s、上限 600s，超时不取消',
     '  action=list [state=kind=owner=] | action=perf（队列容量与槽位）',
     '    · list 是本工具的唯一队列枚举（submit 的 jobId）；DSH 宿主的 job_list 只列宿主后台作业，看不到 Blender 作业',
-    '  action=tune op=status|analyze|apply|revert|help（旧 blender_run 的 Cycles 分析）',
-    '旧工具迁移：blender_rt_headless / blender_rt_job → blender_run action=submit（kind=headless / render）；blender_rt_perf → blender_run action=tune。',
+    '  action=tune op=status|analyze|apply|revert|help（Cycles 分析，也可传 tune={op,args}）',
+    '旧工具迁移：blender_run / blender_rt_headless / blender_rt_job → blender_job action=submit；blender_rt_perf → blender_job action=tune；worker → target="worker"。',
   ].join(LF)
 }
