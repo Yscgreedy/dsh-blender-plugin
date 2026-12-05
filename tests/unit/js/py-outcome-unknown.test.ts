@@ -137,7 +137,7 @@ describe('outcome_unknown：客户端等待结束 ≠ 脚本失败', () => {
 
     // 可执行的下一步：先看现场、能退回一步、别直接重跑
     expect(text).toContain('blender_inspect command=get_scene_info')
-    expect(text).toContain('action=txn op=restore label=' + label)
+    expect(text).toContain('blender_tx op=rollback label=' + label)
     expect(text).toContain('next_action:')
 
     // 顺序是语义：先留回退点，再执行；/act 的等待窗口仍是 180 s
