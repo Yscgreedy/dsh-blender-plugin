@@ -207,10 +207,22 @@ describe('virtual-gui consent panel (3.3.1)', () => {
     expect(pending.length).toBe(0)
 
     // 同一条投影给面板 UI：auto 必须常显（不是只在配置文件里）
-    const model = clientSelf().panelModel(panel, Date.now())
+    const self = clientSelf()
+    const model = self.panelModel(panel, Date.now())
     expect(model.auto).toBe(true)
     expect(model.autoBanner).toContain('自动批准已开')
-    expect(model.title).toContain('自动批准已开')
+    // 收起状态下也要渲染（硬要求）。面板标题不再重复带状态，靠的就是这条横幅。
+    const collapsedText = treeText(
+      self.panelTree(h, {
+        model,
+        error: '',
+        busy: '',
+        collapsed: true,
+        confirmAuto: '',
+        onToggle: () => {},
+      }),
+    )
+    expect(collapsedText).toContain('自动批准已开')
   })
 
   it('[验收3] deny：reason=policy_denied 且不 spawn', async () => {
@@ -794,9 +806,9 @@ describe('session panel rendering (client half)', () => {
       onToggle: () => {},
     })
     const text = treeText(tree)
-    expect(text).toContain('Blender 会话 · 1 待批准')
-    expect(text).toContain('待批准 1 ｜ 认领 2')
-    expect(text).toContain('实例 1/4')
+    // 标题行 = 「Blender 会话」+ 两个数 + 实例数；待批准数只出现一次（不再写进标题里重复一遍）
+    expect(text).toContain('Blender 会话 | 待批准 1 ｜ 认领 2 | 实例 1/4 |')
+    expect(text).not.toContain('Blender 会话 · 1 待批准')
     expect(text).toContain('策略')
     expect(text).toContain('当前 manual · default')
     expect(text).toContain('改完立即生效，无需重启')

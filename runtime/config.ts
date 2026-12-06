@@ -378,11 +378,31 @@ const QUEUE = readQueueSettings(FILE.cfg, process.env, FILE.from)
 /** 图像像素预算：解析与 profile 表都在 runtime/config-image.ts（供应商二次缩放的唯一口径）。 */
 const IMAGE = readImageBudget(FILE.cfg, process.env, FILE.from)
 
-/** 会话调用分布统计（#58）：opt-in 环境变量 DSH_BLENDER_TRACE（默认 off；1=元数据；verbose=附带脱敏摘要）。 */
+/**
+ * 会话调用分布统计（#58）：opt-in，默认 off（零磁盘 IO）；1=脱敏元数据；verbose=附带脱敏摘要。
+ *
+ * 三段式与其它键一致：**启动环境 → 配置文件 `trace` → 默认**。
+ *
+ * 为什么必须给配置文件这条路（2026-12-05）：DSH 宿主的 `loadLayeredEnv` 把整个 `DSH_` 前缀
+ * 当 bootstrap-only，`~/.dsh/.env` 里写一行 `DSH_BLENDER_TRACE=1` 会让宿主在启动期抛错
+ * （DesktopHostFatalError，进程直接起不来）。trace 原本只有环境变量一个入口，于是「最自然的
+ * 打开方式」正好是唯一会炸的那条 —— 这是配置面的设计缺口，不是用户写错。
+ * 现在 `.env` 这条路是显式关掉的：设了也只会炸宿主，插件这里读不到任何东西；
+ * 真要开 trace 走下面两条合法路径。
+ */
 const TRACE_SETTING = (() => {
   const env = readEnv('DSH_BLENDER_TRACE')
-  if (!env) return { mode: 'off' as const, source: 'default' }
-  return { mode: parseTraceMode(env.value), source: env.source }
+  if (env) return { mode: parseTraceMode(env.value), source: env.source }
+  // 配置文件：`"trace": "1"`（也认 `"trace": {"mode": "verbose"}` 的写法）
+  const cfgRaw = FILE.cfg.trace
+  const fileRaw = isRecord(cfgRaw) ? readString(cfgRaw.mode) : readString(cfgRaw)
+  if (fileRaw && fileRaw.trim()) {
+    return {
+      mode: parseTraceMode(fileRaw),
+      source: 'file:' + String(FILE.from || 'config') + ':trace',
+    }
+  }
+  return { mode: 'off' as const, source: 'default' }
 })()
 
 /** blender.exe 探测在 runtime/blender-detect.ts（可注入依赖；Windows 含 Steam 库）。
@@ -545,14 +565,19 @@ export function describeConfig(over: { httpPort?: number | string } = {}) {
     leaseTtlMs: CFG.leaseTtlMs,
     // 图像像素预算（供应商二次缩放口径）：换 profile 或改 env 后看这里确认生效。
     image: CFG.image,
-    // 只列这 5 个排错入口（快照形状是 doctor 契约的一部分）：名字与取值都走
+    // 只列这 6 个排错入口（快照形状是 doctor 契约的一部分）：名字与取值都走
     // runtime/config/env.ts 的表，未设置就是 null。
+    // DSH_BLENDER_TRACE 在这里只做**诊断**：它一旦写进 `.env` 会炸宿主，所以「配了没生效」
+    // 必须能一眼看出来 —— 快照给 null（未设置）而 trace.mode 是 file:… 时，就是配置文件在生效。
     env: envSnapshot([
       'DSH_BLENDER_WORKDIR',
       'DSH_BLENDER_EXE',
       'DSH_BLENDER_HTTP_PORT',
       'DSH_BLENDER_ADDON_PROTOCOL',
       'DSH_BLENDER_CONFIG',
+      'DSH_BLENDER_TRACE',
     ]),
+    // trace 解析结果与来源（env:… / file:…:trace / default），排错时先看这一行。
+    trace: CFG.trace,
   }
 }

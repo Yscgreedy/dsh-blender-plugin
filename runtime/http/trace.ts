@@ -102,11 +102,27 @@ export interface TraceRecorderOptions {
   maxFileBytes?: number
 }
 
-export interface TraceRecorder {
+/** 路由器只需要这三个成员：模式、记录、冲刷（面板换 recorder 时由一个可换的槽位实现）。 */
+export interface TraceSink {
+  readonly mode: TraceMode
+  record(entry: TraceRecord): Promise<void>
+  flush(): Promise<void>
+}
+
+export interface TraceRecorder extends TraceSink {
+  /** 当前生效模式：装配时的 CFG.trace 或面板改写后的值（见 setMode）。 */
   readonly mode: TraceMode
   readonly traceDir: string
   record(entry: TraceRecord): Promise<void>
   flush(): Promise<void>
+  /**
+   * 运行期切模式（面板的 trace 开关走这一条）。
+   *
+   * 只在**已经开着**的写入器上调用：`off → 1` 需要重新构造（createTraceRecorder 返回 null），
+   * 由 Gateway 换掉整个 recorder；这里负责 1 ↔ verbose 与 1 → off 的即时生效。
+   * 切到 off 后不再落盘（进程内已排队的行仍会写完），切回来不需要重启。
+   */
+  setMode(mode: TraceMode): void
 }
 
 const TRACE_CTX = new AsyncLocalStorage<TraceCapture>()
@@ -425,16 +441,19 @@ export function buildTraceRecord(
   return rec
 }
 
-export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder | null {
-  if (opts.mode === 'off') return null
-  const traceDir = path.join(opts.workDir, 'trace')
+/**
+ * 落盘器：一个 JSONL writer（目录延迟创建、按会话分文件、满 8 MiB 滚动）。
+ *
+ * 从 createTraceRecorder 里拆出来只为让那个函数守住 120 行的硬门；行为一字未变。
+ * 写失败一律吞掉（fail-open：trace 不许打断 live 调用）。
+ */
+function makeTraceWriter(opts: TraceRecorderOptions, traceDir: string) {
   const nowFn = opts.now ?? (() => new Date())
   const maxFileBytes =
     Number.isFinite(opts.maxFileBytes) && Number(opts.maxFileBytes) > 0
       ? Math.floor(Number(opts.maxFileBytes))
       : TRACE_MAX_FILE_BYTES
   let dirReady = false
-  let pending: Promise<void> = Promise.resolve()
   // 每个文件的已写字节数；首次写时用 stat 补齐（Gateway 换代后继续追加旧文件时也按真实大小滚动）。
   const fileSizes = new Map<string, number>()
 
@@ -459,7 +478,7 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
     fileSizes.set(file, 0)
   }
 
-  const writeLine = async (entry: TraceRecord): Promise<void> => {
+  return async function writeLine(entry: TraceRecord): Promise<void> {
     const date = (entry.ts || nowFn().toISOString()).slice(0, 10)
     const file = path.join(traceDir, `${date}_${sanitizeSessionId(entry.session)}.jsonl`)
     const line = JSON.stringify(entry) + '\n'
@@ -484,11 +503,24 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
     await fs.appendFile(file, line, 'utf8')
     fileSizes.set(file, size + bytes)
   }
+}
+
+export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder | null {
+  if (opts.mode === 'off') return null
+  const traceDir = path.join(opts.workDir, 'trace')
+  const writeLine = makeTraceWriter(opts, traceDir)
+  let pending: Promise<void> = Promise.resolve()
+  // 运行期模式（面板开关）：装配值只作为初值，之后可被 setMode 改写。
+  let mode: TraceMode = opts.mode
 
   return {
-    mode: opts.mode,
+    get mode(): TraceMode {
+      return mode
+    },
     traceDir,
     record(entry: TraceRecord): Promise<void> {
+      // 已切到 off：不再落盘（在途的行照常写完，不丢已接受的数据）。
+      if (mode === 'off') return pending
       pending = pending.then(() =>
         writeLine(entry).catch(() => {
           /* fail-open: trace write failures must never disrupt live calls */
@@ -498,6 +530,9 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
     },
     flush(): Promise<void> {
       return pending
+    },
+    setMode(next: TraceMode): void {
+      mode = next
     },
   }
 }

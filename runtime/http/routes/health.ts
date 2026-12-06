@@ -246,8 +246,16 @@ function attachView(engineAddon: unknown): Record<string, unknown> {
   }
 }
 
-/** GET /status：常规状态 + 可选本地证据（工单 6）；evidenceOnly=1 是 list 的轻量取证据面。 */
-async function statusRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): Promise<void> {
+/**
+ * GET /status：常规状态 + 可选本地证据（工单 6）；evidenceOnly=1 是 list 的轻量取证据面。
+ * `origin` 是请求的 Origin 头：面板的「运行诊断」跨源读这条路由，带上它响应才有 CORS 允许名单。
+ */
+async function statusRoute(
+  E: HealthRouteDeps,
+  res: ServerResponse,
+  url: URL,
+  origin?: string,
+): Promise<void> {
   const { PORT, engine, engineProvenance, json, stats } = E
   if (truthy(url.searchParams.get('evidenceOnly'))) {
     const attach = attachView(E.addon ?? engine.addon)
@@ -256,12 +264,17 @@ async function statusRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): P
       addonConnected: attach.connected === true,
     })
     if (evidence) evidence.sessions = sessionBriefs(E)
-    json(res, 200, {
-      ok: true,
-      local_evidence: evidence,
-      addon: attach,
-      next_actions: attach.next_actions,
-    })
+    json(
+      res,
+      200,
+      {
+        ok: true,
+        local_evidence: evidence,
+        addon: attach,
+        next_actions: attach.next_actions,
+      },
+      origin,
+    )
     return
   }
   try {
@@ -277,16 +290,21 @@ async function statusRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): P
       addonConnected: attach.connected === true,
     })
     if (evidence) payload.local_evidence = evidence
-    json(res, 200, payload)
+    json(res, 200, payload, origin)
   } catch (e) {
     const m2 = objArg(engine.metrics())
-    json(res, 200, {
-      ok: false,
-      error: errorMessage(e),
-      stats: stats,
-      metrics: m2,
-      diagnosis: errorField(e, 'diagnosis') || m2.lastDiagnosis || null,
-    })
+    json(
+      res,
+      200,
+      {
+        ok: false,
+        error: errorMessage(e),
+        stats: stats,
+        metrics: m2,
+        diagnosis: errorField(e, 'diagnosis') || m2.lastDiagnosis || null,
+      },
+      origin,
+    )
   }
 }
 
@@ -306,8 +324,16 @@ function callerUserGuiClaim(E: HealthRouteDeps, caller: CallerIdentity): UserGui
   }
 }
 
-/** GET /doctor：forced no-addon / fixture 回放 + 同源证据（6b/c）。 */
-async function doctorRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): Promise<void> {
+/**
+ * GET /doctor：forced no-addon / fixture 回放 + 同源证据（6b/c）。
+ * `origin` 同 statusRoute：面板跨源读，带上才有 CORS 允许名单。
+ */
+async function doctorRoute(
+  E: HealthRouteDeps,
+  res: ServerResponse,
+  url: URL,
+  origin?: string,
+): Promise<void> {
   const { PORT, describeConfig, engine, json, stats } = E
   try {
     const opts = doctorOptions(url)
@@ -358,41 +384,60 @@ async function doctorRoute(E: HealthRouteDeps, res: ServerResponse, url: URL): P
     if (!Array.isArray(d.next_actions) || d.next_actions.length === 0) {
       d.next_actions = attach.next_actions
     }
-    json(res, 200, {
-      ok: true,
-      ...d,
-      config: describeConfig({ httpPort: PORT }),
-      metrics: engine.metrics(),
-      stats: stats,
-    })
+    json(
+      res,
+      200,
+      {
+        ok: true,
+        ...d,
+        config: describeConfig({ httpPort: PORT }),
+        metrics: engine.metrics(),
+        stats: stats,
+      },
+      origin,
+    )
   } catch (e) {
-    json(res, 200, { ok: false, error: errorMessage(e), metrics: engine.metrics() })
+    json(res, 200, { ok: false, error: errorMessage(e), metrics: engine.metrics() }, origin)
   }
 }
 
 // HTTP 路由 /health：健康/状态/医生 + 已移除面板 410
+/**
+ * 三条浏览器可读的路由（/health /status /doctor）都把请求的 Origin 交给 json()：
+ * 面板跨源读它们，没有 CORS 允许名单浏览器直接 `Failed to fetch`（2026-12-05 现场）。
+ * 没有 Origin 的调用（看护、宿主、curl）响应头不变。
+ */
 export function createHealthRoutes(E: HealthRouteDeps) {
   const { engineProvenance, json, leaseView, reqCounts, rttView, stats } = E
+  /** 请求的 Origin（没有请求对象也安全：处理器在单测里会被以裸对象直接调用）。 */
+  const originOf = (req: IncomingMessage | undefined): string | undefined =>
+    req && req.headers ? req.headers.origin : undefined
   return {
     async health(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
-      json(res, 200, {
-        ok: true,
-        stats: stats,
-        lease: leaseView(),
-        requests: Object.fromEntries(reqCounts),
-        // v0.9.4：分布 + 后端自身内存。⚠ 不含 blender.exe 的 RSS ——
-        // 它在 Windows 侧，取一次要起 tasklist（~百 ms 级），不该塞进健康探针的热路径。
-        rtt: rttView(),
-        // v0.9.6：加载版本自证（内容哈希，不是 mtime）——"要不要重启后端"在这里一眼可见。
-        // 只做本地读+哈希（~0.5 ms），不 spawn 干净进程；强对拍走 /plan op=catalog args={verify:true}。
-        provenance: provenanceOf(engineProvenance, { layers: { host: hostLayerAtEdge() } }),
-        gateway: typeof E.gatewayOwner === 'function' ? (E.gatewayOwner as () => unknown)() : null,
-        backend: {
-          pid: process.pid,
-          rssMB: Math.round(process.memoryUsage().rss / 1048576),
-          uptimeMs: Date.now() - stats.startedAt,
+      json(
+        res,
+        200,
+        {
+          ok: true,
+          stats: stats,
+          lease: leaseView(),
+          requests: Object.fromEntries(reqCounts),
+          // v0.9.4：分布 + 后端自身内存。⚠ 不含 blender.exe 的 RSS ——
+          // 它在 Windows 侧，取一次要起 tasklist（~百 ms 级），不该塞进健康探针的热路径。
+          rtt: rttView(),
+          // v0.9.6：加载版本自证（内容哈希，不是 mtime）——"要不要重启后端"在这里一眼可见。
+          // 只做本地读+哈希（~0.5 ms），不 spawn 干净进程；强对拍走 /plan op=catalog args={verify:true}。
+          provenance: provenanceOf(engineProvenance, { layers: { host: hostLayerAtEdge() } }),
+          gateway:
+            typeof E.gatewayOwner === 'function' ? (E.gatewayOwner as () => unknown)() : null,
+          backend: {
+            pid: process.pid,
+            rssMB: Math.round(process.memoryUsage().rss / 1048576),
+            uptimeMs: Date.now() - stats.startedAt,
+          },
         },
-      })
+        originOf(req),
+      )
       return
     },
     async gone(req: IncomingMessage, res: ServerResponse, _url: URL, _p: string): Promise<void> {
@@ -406,10 +451,10 @@ export function createHealthRoutes(E: HealthRouteDeps) {
       return
     },
     status(req: IncomingMessage, res: ServerResponse, url: URL, _p: string): Promise<void> {
-      return statusRoute(E, res, url)
+      return statusRoute(E, res, url, originOf(req))
     },
     doctor(req: IncomingMessage, res: ServerResponse, url: URL, _p: string): Promise<void> {
-      return doctorRoute(E, res, url)
+      return doctorRoute(E, res, url, originOf(req))
     },
   }
 }

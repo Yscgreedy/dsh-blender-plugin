@@ -2,6 +2,75 @@
 
 ## Unreleased
 
+### 2026-12-06 会话面板「连接」一直 Failed to fetch 的根因修复 + 面板视觉重做
+
+- **现场**：右侧栏「Blender 会话」→「连接 / 通道」一直显示 `health：Failed to fetch`，同面板的作业与
+  其他信息却正常。带 `Origin: dsh-app://app` 打 `/health`、`/status`、`/doctor` 对比 `/host/state` 后
+  坐实：前三条走不带 CORS 头的 `json()`，浏览器把跨源响应拦掉，`fetch` 只抛 `TypeError: Failed to fetch`
+  —— 不是 Gateway 没起，是**面板读不到**。
+- **修法（后端）**：`json()` 增加可选 `origin` 参数（传了才带 §1.1 的宿主 CORS 允许名单），`/health`、
+  `/status`、`/doctor` 把请求 Origin 递进去。没有 Origin 的调用（看护、宿主、curl）响应头逐字不变；
+  归一化与 trace 响应记录也不受影响（这是它与 `hostJson()` 的关键区别，直接换 `hostJson` 会丢 `resp_bytes`）。
+- **修法（面板）**：新增 `fetchFailureText()` —— 浏览器原话不上面板。本轮有别的路由读到 ⇒「浏览器读不到
+  这条响应 —— Gateway 版本过旧，这条路由没带跨源头，重启 Gateway 即可」；全读不到 ⇒「Gateway 未响应（没启动，
+  或后端地址 / 端口不对）」；三条同一原因时合成一句，不按 state / health / jobs 重复三遍。`/status` 与
+  `/doctor` 只读到一半时也明确报出缺的那条。
+- **顺带修**：作业状态中文表只有 `completed` / `killed`，而台账真实回的是 `done` / `canceled`，已完成作业
+  一直显示英文；`shortId()` 只留头部，`run-mwix…` 前缀相同的作业行彼此分不开（改成头 8 + 尾 4）。
+- **视觉**：接 DSH 宿主设计令牌（`--dsw-alias-label-* / border-* / card-fill / state-* / radius-*`，定义在
+  `body` 上、随 `data-ds-dark-theme` 翻转），明暗主题自动跟随，宿主没有这些变量时用回退值。新增状态胶囊、
+  「标签 · 值」字段行、提示块三个小件与按钮工厂/分段按钮（重复标记收拢）；每块统一为「标题 + 状态胶囊 +
+  动作 → 正文」，未连接时不渲染一排空字段；认领表一行改成小标签；策略 / 调用统计改为分段控件；标题不再重复
+  待批准数。用临时预览页（不进仓库）在明暗两种主题、六种场景下逐屏截图核对。
+- **测试**：`tests/integration/js/health-cors.test.ts`（三条路由对面板来源回显、其它来源不回显、无 Origin
+  时头不变）、`tests/unit/js/panel-connection-status.test.ts`（文案分档 / 同因合并 / 胶囊三态 / 字段行 /
+  作业状态中文）、`tests/unit/js/ensure-build-fresh.test.ts`（见下）。原有面板用例同步适配新结构。
+- **加门**：`scripts/ensure-build.mjs` 的新鲜度检查只盯 `.ts|.mjs|.json`，漏了浏览器 bundle 的源
+  `src/client/index.js` —— 只改客户端时 `lib/` 被当成「还新」，面板测试会跑在旧产物上（这次改面板时就
+  撞上了：新用例一直报旧行为）。补 `.js` 并用测试钉住。客户端行 ratchet 抬到 3294（理由写在
+  `check-client-budget.mjs`）。
+- **文档**：`docs/操作教程.md` 运维区补「胶囊 + 两列 + 读不到时的文案」；契约 §S2 写明 `/health`、
+  `/status`、`/doctor` 也回显 CORS。
+
+### 2026-12-05 trace 开关搬进 Blender 会话面板（热切换，不重启）
+
+- **为什么**：上一轮把 trace 的入口从「只能 `.env`」补成了配置文件，但人仍然要手改 JSON。
+  观测开关应该在被观测的同一处：对话右侧栏的「Blender 会话」面板。
+- **面板**：策略区下面一行三态 `off` / `1` / `verbose`，带当前来源（`env:…` / `file:…:trace` / `default`）
+  与一句「改完立即生效」；收起面板时不占位置（与策略区同一条规则）。
+- **后端**：新增 `runtime/core/sessions/trace-policy.ts`（读状态 / 只写 `trace` 一个键 / `.bak`），
+  `GET /lease?action=trace_panel` 读、`POST /lease {action:trace_set}` 写；两条都只答回环来源、
+  都不认 DSH 身份头 —— 模型不能自己开关「别人如何观测它」。env 钉住时面板只读（写了也会被盖掉）。
+- **热切换**：`TraceRecorder` 增加 `setMode()` + 新增 `TraceSink` 接口，Gateway 用一个可换的槽位
+  交给路由器（`installTrace`）—— `off ↔ 1/verbose` 换对象、`1 ↔ verbose` 原地改模式，
+  **下一次调用就按新模式记录**，不重启（重启会掉 Blender 会话，那正是原来只能用环境变量的代价）。
+  切到 `off` 后不再落盘，在途的行照常写完。
+- **测试**：`trace-panel-switch`（写盘口径 / env 锁 / 未知模式拒绝）、`trace-panel-http`（三条通道 +
+  403 来源 + 503 未接线 + GET 轮询）、`trace-panel-ui`（三态渲染 / 锁定置灰 / 未接线不发死按钮）、
+  `trace-sink-hotswap`（真路由器：off → 1 → off → verbose 四次调用，行数逐次可验）。
+- **门槛**：`createTraceRecorder` 拆出 `makeTraceWriter` 后回到 80–120 band（`createGatewayApp` 的
+  硬门 120 行同样守住）；客户端 bundle 行 ratchet 抬到 3172（理由写在 `check-client-budget.mjs`）。
+- **文档**：`docs/操作教程.md` 新增「面板里的调用统计开关」小节；`docs/配置参考.md` 的 `trace` 行指向面板。
+
+### 2026-12-05 trace 开关改成「配置文件优先」，`.env` 硬错误不再撞上它
+
+- **现场**：为了打开 trace，往 `~/.dsh/.env` 写了一行 `DSH_BLENDER_TRACE=1`。DSH 宿主的
+  `loadLayeredEnv` 把**整个 `DSH_` 前缀**当 bootstrap-only（`BOOTSTRAP_PREFIXES = ['DSH_', …]`），
+  于是宿主在启动期抛 `DesktopHostFatalError`（`…/.env sets "DSH_BLENDER_TRACE", which only the
+launching environment may set …`），进程直接起不来。缺口在**配置面**，不是写错：trace 这类
+  运行期开关当时只有环境变量一个入口，而用户最容易想到的 `.env` 恰好是唯一会炸的那条。
+- **修法**：`DSH_BLENDER_TRACE` 补 `fileKey: 'trace'`，解析改成三段式
+  **启动环境 → 配置文件 `trace` → 关闭**（`runtime/config.ts`），`"trace": "1"` 与
+  `{"trace": {"mode": "verbose"}}` 两种写法都认，env 仍优先。`dsh-blender.config.example.json`
+  加了 `trace` 示例与注记。
+- **加门**：`tests/unit/js/config-env.test.ts` 新增「运行期配置键必须有 `fileKey`」的断言 ——
+  只有环境变量入口（也就是只有会炸的那条路）的键，测试直接红。另加两条真子进程用例证明
+  `file:…:trace` 来源标记与「env 覆盖文件」。
+- **诊断**：`describeConfig().env` 快照扩到 6 键（含 `DSH_BLENDER_TRACE`），并新增
+  `describeConfig().trace` —— `env` 为 `null` 而 `trace.source` 是 `file:…` 时，说明生效的是配置文件。
+- **文档**：`docs/配置参考.md` §2 新增 `trace` 键行、§3 顶部新增「`DSH_*` 不能写进 `.env`」的边界说明，
+  并同步 `DSH_BLENDER_TRACE` 行；`runtime/config/env.ts` 头部把 `.env` 边界写成模块级约束。
+
 ### 2026-12-04 trace 降噪与单文件上限（#58）
 
 - **只记录模型调用**：trace 现在要求调用带真实的 `x-dsh-host-id` / `x-dsh-session-id` /
@@ -233,7 +302,6 @@
   `docs/发布后跟进-3.x.md`；openspec `gateway-topology-3-1` 已归档并合并 7 份 spec。
 - **门**：修 4 处仍在找已删产物的门（catalog barrel → data/commands、`src/plugin-surfaces.ts`）；
   `runtime/py/core/kit.py` 1027 行登记 file-budget 例外（拆分留 Wave 3 后续）。
-
 
 ### 2026-11-30 文档清理（归档 P0 计划，清掉临时审计产物）
 
@@ -482,7 +550,7 @@
   有作业/渲染时自动 1000 ms）、原始快照开关（排错用，截断 4 KB）。**这些都不碰 Gateway 的
   权限面**：不改 owner / grant / 策略文件。
 - **认领表**：每行补 kind / status 与「复制 attach」命令（`blender_session action=attach
-  instance_id=…`），并把 instanceId 加粗 —— 多 agent 共机时先看清"这个窗口是谁的"。
+instance_id=…`），并把 instanceId 加粗 —— 多 agent 共机时先看清"这个窗口是谁的"。
 - **轮询策略**：三条只读快照走同一条共享轮询（多面板位复用），空闲 2500 ms、忙时 1000 ms，
   单个请求失败只进 `problems` 行，其余块照常显示。
 - **测试**：`tests/unit/js/blender-session-panel-ops.test.ts`（14 条：投影合并、缺数据降级、
@@ -591,6 +659,7 @@
   addon 仍 **2.0.0 / protocol 12**，工具面仍 6 tools / 38 family / 270 op / 29 routes。
 - **未在 3.3.1 处理**：台账里仍未收口的条目（全局安装路径、远程发布管线、Mixar 真机、参考图三原语、
   车道粒度）。
+
 ## v3.3.0（2026-11-21）
 
 ### 2026-11-21 发布收口：3.3.0 · 行预算拆分 · 口径统一

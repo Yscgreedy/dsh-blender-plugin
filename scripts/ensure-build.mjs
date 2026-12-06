@@ -44,7 +44,9 @@ function collectTimes(dir, out) {
       continue
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) collectTimes(full, out)
-    else if (/\.(?:ts|mjs|json)$/.test(entry.name)) {
+    // .js 也要盯：src/client/index.js 是浏览器 bundle 的源（原样拷成 lib/client.js），
+    // 漏了它，只改客户端时 lib/ 会被当成「还新」，面板测试就跑在旧产物上。
+    else if (/\.(?:ts|mjs|js|json)$/.test(entry.name)) {
       try {
         out.push(fs.statSync(full).mtimeMs)
       } catch {
@@ -54,7 +56,7 @@ function collectTimes(dir, out) {
   }
 }
 
-function newestSource() {
+export function newestSource() {
   const times = []
   for (const rel of WATCH_DIRS) collectTimes(path.join(ROOT, rel), times)
   for (const rel of WATCH_FILES) {

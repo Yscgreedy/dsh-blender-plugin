@@ -6,7 +6,7 @@ import { dispatchSessionAction } from './api.js'
 import type { SessionControl } from './api.js'
 import { buildReloadReport, drainGateway } from './control.js'
 import { hostCorsHeaders } from '../../response.js'
-import { panelOriginAllowed } from './api.js'
+import { panelOriginAllowed } from './panel-origin.js'
 
 /**
  * One action through the session API. Browser-facing answers (the session panel)
@@ -45,6 +45,9 @@ const CONSENT_HTTP_ACTIONS = new Set([
   'consent_approve',
   'consent_deny',
   'consent_status',
+  // 面板的 trace 开关：读状态走 GET（与 consent_panel 同一个浏览者通道），
+  // 写入仍然是 POST trace_set。
+  'trace_panel',
   'lock',
   'unlock',
   'locks',
@@ -161,6 +164,9 @@ export function createLeaseHandler(E: HttpRouteDeps) {
     httpBase: 'http://' + String(E.HOST || '127.0.0.1') + ':' + String(E.PORT),
     // 台账 B：action=list 的 crew[] 要数在跑作业 —— 队列从 E 透传，缺了也不影响 list。
     jobQueue: E.jobQueue,
+    // 面板的 trace 开关：读写都交给 Gateway 装配时接进来的控制器（见 app.ts），
+    // 路由层不自己碰配置文件，也不自己换 recorder。
+    trace: E.traceControl || null,
   }
   return async function lease(
     req: IncomingMessage,

@@ -142,9 +142,9 @@ describe('panelOpsModel（连接 / 通道 / 作业 / 诊断投影）', () => {
     expect(model.connection.renderBusy).toBe(true)
     expect(model.connection.renderLabel).toContain('渲染中')
     expect(model.connection.renderLabel).toContain('已 32s')
-    // 作业行：短 id / kind / 中文状态 / 耗时
+    // 作业行：短 id（头 + 尾，同前缀的 id 也分得开）/ kind / 中文状态 / 耗时
     expect(model.jobs.label).toBe('运行中 2 ｜ 共 12')
-    expect(model.jobs.rows[0].short).toBe('job-abcd…')
+    expect(model.jobs.rows[0].short).toBe('job-abcd…3456')
     expect(model.jobs.rows[0].statusLabel).toBe('运行中 · cycles')
     expect(model.jobs.rows[1].statusLabel).toBe('失败')
     expect(model.problems).toEqual([])
@@ -378,12 +378,16 @@ describe('opsTree（运维区渲染树）', () => {
       }),
       TS,
     )
-    const text = treeText(self.panelTree(h, view({ model: base, ops: withDiag })))
+    const tree = self.panelTree(h, view({ model: base, ops: withDiag }))
+    const text = treeText(tree)
     expect(text).toContain('有缺口 · degraded')
     expect(text).toContain('addon 半开')
-    expect(text).toContain('修法：重启 Blender 里的 addon')
-    expect(text).toContain('下一步 1：blender_session action=doctor')
     expect(text).toContain('127.0.0.1:39877')
+    // 修法 / 下一步是「标签 · 值」一行：按行的 key 找，标签与值都要在
+    const rowText = (key: string) =>
+      treeText(findByType(tree, 'div').find((d: any) => d.props.key === key))
+    expect(rowText('diag-fix')).toBe('修法 | 重启 Blender 里的 addon')
+    expect(rowText('diag-next-0')).toBe('下一步 1 | blender_session action=doctor')
   })
 
   it('设置区：后端地址输入 + 保存/恢复默认 + 原始快照开关；覆盖来源写进提示', () => {
@@ -495,7 +499,9 @@ describe('运维面 URL 与工具函数（纯函数）', () => {
   it('小工具：短 id / 状态中文 / 租约 / 渲染 / scope', () => {
     const self = clientSelf()
     expect(self.shortId('abc')).toBe('abc')
-    expect(self.shortId('0123456789abcdef')).toBe('01234567…')
+    // 头 8 + 尾 4：台账 id 都是 `run-mwix…` 这种同前缀，只留头部每行都一样
+    expect(self.shortId('0123456789abcdef')).toBe('01234567…cdef')
+    expect(self.shortId('run-mwix9czp4lg5')).not.toBe(self.shortId('run-mwixo6ja0c19'))
     expect(self.jobStatusLabel({ status: 'killed' })).toBe('已取消')
     expect(self.jobStatusLabel({ status: 'running', stageName: 'cycles' })).toBe('运行中 · cycles')
     expect(self.jobStatusLabel({})).toBe('未知')
@@ -520,7 +526,8 @@ describe('运维面 URL 与工具函数（纯函数）', () => {
     expect(snap.state).toBe(null)
     expect(snap.health).toBe(null)
     expect(snap.jobs).toBe(null)
-    expect(snap.errors.length).toBe(3)
+    // 三条是同一个原因（这个沙箱里 window.fetch 不存在）→ 合成一句，不重复三遍
+    expect(snap.errors.length).toBe(1)
     const diag = await self.fetchDiagnostics()
     expect(diag.status).toBe(null)
     expect(diag.doctor).toBe(null)

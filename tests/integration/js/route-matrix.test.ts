@@ -1309,9 +1309,25 @@ const HOST_ROUTES = [
   '/host/selection/latest',
   '/host/selection/consume',
 ]
-const NON_HOST_ROUTES = ROUTE_PATHS.filter((p) => !p.startsWith('/host/'))
+// 面板跨源读的三条：2026-12-06 起与 /host/* 同一套 CORS 允许名单（见宿主集成契约的后端路由一节）。
+// 在此之前它们按「CORS 只属于 /host/*」设计，浏览器把响应拦掉 → 面板显示 health：Failed to fetch。
+const PANEL_CORS_ROUTES = ['/health', '/status', '/doctor']
+const NON_HOST_ROUTES = ROUTE_PATHS.filter(
+  (p) => !p.startsWith('/host/') && PANEL_CORS_ROUTES.indexOf(p) < 0,
+)
 
 describe('cors：/host Origin 白名单与预检', () => {
+  it.each(PANEL_CORS_ROUTES)('%s panel CORS', async (path) => {
+    const allowed = 'dsh-app://app'
+    const app = await call(path, { origin: allowed })
+    expect(app.headers.get('access-control-allow-origin')).toBe(allowed)
+    const local = await call(path, { origin: 'http://127.0.0.1:3456' })
+    expect(local.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:3456')
+    const evil = await call(path, { origin: 'https://evil.example' })
+    expect(evil.headers.get('access-control-allow-origin')).toBeNull()
+    record(path, 'cors', 'PASS', '面板来源回显 ACAO；非回环来源不回显（与 /host/* 同一名单）')
+  })
+
   it.each(HOST_ROUTES)('%s host CORS', async (path) => {
     const allowed = 'dsh-app://app'
     const preflight = await call(path, { method: 'OPTIONS', origin: allowed })

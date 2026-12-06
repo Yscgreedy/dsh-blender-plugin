@@ -1,19 +1,19 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-12-01T01:30:31.137Z",
+  "generatedAt": "2026-12-06T01:15:56.300Z",
   "mode": "warn",
   "totals": {
-    "all": 1783,
-    "exempt": 1783,
+    "all": 1784,
+    "exempt": 1784,
     "residual": 0
   },
   "byPrefix": {},
   "byKind": {},
   "files": {
     "CHANGELOG.md": {
-      "count": 272,
-      "exempt": 272,
+      "count": 273,
+      "exempt": 273,
       "residual": 0
     },
     "MIGRATIONS.md": {
@@ -87,8 +87,8 @@
       "residual": 0
     },
     "docs/操作教程.md": {
-      "count": 1,
-      "exempt": 1,
+      "count": 2,
+      "exempt": 2,
       "residual": 0
     },
     "docs/证据分级与读图纪律.md": {

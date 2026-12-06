@@ -661,6 +661,46 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * trace（调用统计）开关的投影：三个档位 + 来源 + 是否被启动环境钉住。
+     *
+     * 这是人自己的观测决定：面板只写配置文件里的 `trace` 一个键（后端 setTraceMode），
+     * 换模式立刻生效、不重启 Gateway —— 重启会掉 Blender 会话，那正是原来只能用
+     * `.env` 的代价（而 `.env` 里的 DSH_* 会让宿主启动失败）。
+     */
+    function traceView(trace) {
+      var t = trace && typeof trace === 'object' ? trace : {}
+      var mode = String(t.mode || 'off')
+      var locked = t.locked === true
+      var wired = t.wired !== false
+      return {
+        mode: mode,
+        modes: ['off', '1', 'verbose'],
+        modeLabel: mode === '1' ? '1（元数据）' : mode === 'verbose' ? 'verbose（含摘要）' : 'off',
+        source: String(t.source || 'default'),
+        sourceLabel:
+          mode +
+          ' · ' +
+          String(t.source || 'default') +
+          (t.trace_dir ? ' · ' + shortPath(String(t.trace_dir)) : ''),
+        locked: locked,
+        lockEnv: locked ? String(t.lock_env || 'DSH_BLENDER_TRACE') : null,
+        writable: !locked && t.writable !== false && wired,
+        wired: wired,
+        target: t.write_target ? String(t.write_target) : null,
+        dir: t.trace_dir ? String(t.trace_dir) : null,
+        note: locked
+          ? '被启动环境 ' +
+            String(t.lock_env || 'DSH_BLENDER_TRACE') +
+            ' 锁定：面板只读（那个变量只能 export 后启动，写进 .env 会让宿主起不来）'
+          : !wired
+            ? '这个 Gateway 装配时没有接上 trace 控制器：重启后端后再切'
+            : '写入 ' +
+              String(t.write_target || '配置文件') +
+              '，改完立即生效、不重启；只有模型调用会记录（UI 轮询不算）',
+      }
+    }
+
     /** 面板的纯投影（测试直接对拍；不碰 DOM、不抛）。 */
     function panelModel(payload, now) {
       var p = payload && typeof payload === 'object' ? payload : {}
@@ -695,6 +735,7 @@ window.__ModuleLoader__.load({
           ? '自动批准已开：virtual-gui 的每次 start 都直接放行（consent_source=policy:allow），不再弹卡片'
           : null,
         policy: policyView(p.policy),
+        trace: traceView(p.trace),
         policyLabel:
           String((p.policy && p.policy.mode) || 'manual') +
           ' · ' +
@@ -710,10 +751,6 @@ window.__ModuleLoader__.load({
         instanceLabel: instanceText,
         resourceLabel: instanceText,
         countsLabel: '待批准 ' + pending.length + ' ｜ 认领 ' + claimM,
-        title:
-          'Blender 会话' +
-          (pending.length ? ' · ' + pending.length + ' 待批准' : '') +
-          (auto ? ' · 自动批准已开' : ''),
         chipLabel: 'Blender · ' + pending.length + ' 待批准',
         chipActive: pending.length > 0,
       }
@@ -749,6 +786,20 @@ window.__ModuleLoader__.load({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action: 'consent_policy_set', mode: String(mode || '') }),
+      })
+    }
+
+    /**
+     * trace 开关的写路径：POST /lease {action:trace_set, mode}。
+     *
+     * 与 consent_policy_set 同一条门（只答回环来源、不认身份头），只写配置文件里的
+     * `trace` 一个键；后端顺手把活着的 recorder 换掉，所以下一次调用就按新模式记录。
+     */
+    async function postTrace(mode) {
+      return fetchJSON(policyUrl(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'trace_set', mode: String(mode || '') }),
       })
     }
 
@@ -851,12 +902,17 @@ window.__ModuleLoader__.load({
     var LS_SETTINGS_OPEN_KEY = 'dsh-blender-plugin:panel:settings-open'
     var LS_RAW_KEY = 'dsh-blender-plugin:panel:raw'
 
+    // 台账真实回的词是 done / canceled（runtime/execution/jobs、ledger/recover），
+    // 队列自己的状态是 queued / assigned / running / completed；两套都认，免得面板里漏出英文原词。
     var JOB_STATUS_LABELS = {
       running: '运行中',
       completed: '完成',
+      done: '完成',
       failed: '失败',
       killed: '已取消',
+      canceled: '已取消',
       queued: '排队',
+      assigned: '已分配',
       pending: '待跑',
       unknown: '未知',
     }
@@ -977,18 +1033,17 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 短 id：头 8 + 尾 4。台账 id 形如 `run-mwix9czp4lg5`，只留头部的话每一行都长得一样。 */
     function shortId(id) {
       var s = String(id === null || id === undefined ? '' : id)
-      if (s.length <= 12) return s
-      return s.slice(0, 8) + '…'
+      return s.length <= 12 ? s : s.slice(0, 8) + '…' + s.slice(-4)
     }
 
     function jobStatusLabel(job) {
       var j = job && typeof job === 'object' ? job : {}
       var key = String(j.status || 'unknown')
       var label = JOB_STATUS_LABELS[key] || key
-      if (key === 'running' && j.stageName) label += ' · ' + String(j.stageName)
-      return label
+      return key === 'running' && j.stageName ? label + ' · ' + String(j.stageName) : label
     }
 
     function scopeLabel(scope) {
@@ -1070,6 +1125,25 @@ window.__ModuleLoader__.load({
       return backend() + '/doctor'
     }
 
+    /** 浏览器对「请求没回来」的统一说辞（Chromium / Firefox / Safari 各一句），不上面板。 */
+    var NET_FAIL_RE =
+      /^(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed)$/i
+
+    /**
+     * 一份快照取不到时的可读文案 —— 不把浏览器的原话（`Failed to fetch`）直接甩给人。
+     * status 0 = 请求本身没回来。`reachable`：同一轮里别的路由读到了 ⇒ Gateway 在、是这一条
+     * 被浏览器拦下（老版本 Gateway 的 /health、/status、/doctor 没带跨源头）→ 重启就好；
+     * 全读不到 ⇒ Gateway 没响应。少见的报错原文留在括号里，排错不丢线索。
+     */
+    function fetchFailureText(res, reachable) {
+      var raw = res && res.error ? String(res.error) : ''
+      var detail = raw && !NET_FAIL_RE.test(raw) ? '（' + raw + '）' : ''
+      if (res && res.status) return 'HTTP ' + res.status + detail
+      return reachable
+        ? '浏览器读不到这条响应 —— Gateway 版本过旧，这条路由没带跨源头，重启 Gateway 即可' + detail
+        : 'Gateway 未响应（没启动，或后端地址 / 端口不对）' + detail
+    }
+
     /** 一次取三份只读快照；单个失败只记进 errors，不拖垮其余两块。 */
     async function fetchOpsSnapshot() {
       var out = { ts: Date.now(), state: null, health: null, jobs: null, errors: [] }
@@ -1079,15 +1153,23 @@ window.__ModuleLoader__.load({
         fetchJSON(opsUrlJobs(OPS_JOB_LIMIT), { cache: 'no-store' }),
       ])
       var keys = ['state', 'health', 'jobs']
+      // 同一轮里有谁读到过：读到的那些证明 Gateway 在，剩下的失败就不是「没启动」。
+      var reachable = results.some(function (r) {
+        return !!(r && r.ok)
+      })
+      var failed = []
       for (var i = 0; i < results.length; i++) {
         var res = results[i]
         var body = res && res.body ? res.body : null
         if (res && res.ok && body && body.ok !== false) out[keys[i]] = body
-        else
-          out.errors.push(
-            keys[i] + '：' + String((res && (res.error || 'HTTP ' + res.status)) || '取不到'),
-          )
+        else failed.push([keys[i], fetchFailureText(res, reachable)])
       }
+      // 三条都没回来、而且原因相同（Gateway 没响应）：一句话就够，不按 state / health / jobs 各重复一遍。
+      var same =
+        failed.length === 3 && failed[0][1] === failed[1][1] && failed[0][1] === failed[2][1]
+      if (same) out.errors.push(failed[0][1])
+      else
+        for (var f = 0; f < failed.length; f++) out.errors.push(failed[f][0] + '：' + failed[f][1])
       return out
     }
 
@@ -1098,16 +1180,15 @@ window.__ModuleLoader__.load({
         fetchJSON(opsUrlDoctor(), { cache: 'no-store' }),
       ])
       var out = { ts: Date.now(), status: null, doctor: null, error: '' }
-      if (results[0] && results[0].ok && results[0].body) out.status = results[0].body
-      if (results[1] && results[1].ok && results[1].body) out.doctor = results[1].body
-      if (!out.status && !out.doctor)
-        out.error =
-          '诊断取不到：' +
-          String(
-            (results[1] && results[1].error) ||
-              (results[0] && results[0].error) ||
-              'Gateway 未响应',
-          )
+      var gotStatus = !!(results[0] && results[0].ok && results[0].body)
+      var gotDoctor = !!(results[1] && results[1].ok && results[1].body)
+      if (gotStatus) out.status = results[0].body
+      if (gotDoctor) out.doctor = results[1].body
+      // 半份也要说出来：只读到 status 时 verdict 会是 unknown，不报就是让人对着「有缺口」猜。
+      // （文案里不写裸的 '/doctor' / '/status'：客户端扫描门只认契约路由字面量。）
+      if (!gotStatus && !gotDoctor) out.error = '诊断取不到：' + fetchFailureText(results[1], false)
+      else if (!gotDoctor) out.error = 'doctor 没读到：' + fetchFailureText(results[1], true)
+      else if (!gotStatus) out.error = 'status 没读到：' + fetchFailureText(results[0], true)
       return out
     }
 
@@ -1119,7 +1200,7 @@ window.__ModuleLoader__.load({
         return {
           id: jobId,
           text: '',
-          error: '日志取不到：' + String((res && res.error) || 'unknown'),
+          error: '日志取不到：' + fetchFailureText(res, false),
         }
       if (res.body.ok === false)
         return {
@@ -1322,6 +1403,7 @@ window.__ModuleLoader__.load({
       }
 
       var source = backendSource()
+      var tone = connectionTone(o)
       var dg = null
       if (diag) {
         var doc = diag.doctor && typeof diag.doctor === 'object' ? diag.doctor : {}
@@ -1355,32 +1437,52 @@ window.__ModuleLoader__.load({
         for (var c = 0; c < pairs.length; c++) {
           if (pairs[c][1]) configRows.push({ label: pairs[c][0], value: pairs[c][1] })
         }
+        var pluginVersion = String(stt.pluginVersion || (stt.plugin && stt.plugin.version) || '')
+        var provenance = String(
+          (stt.plugin && stt.plugin.provenance && stt.plugin.provenance.verdict) ||
+            prov.verdict ||
+            '',
+        )
+        var ready =
+          addon.ready_instances === null || addon.ready_instances === undefined
+            ? null
+            : Number(addon.ready_instances)
+        var instanceId = addon.instanceId ? String(addon.instanceId) : ''
+        var blenderVersion = blender.version ? String(blender.version) : ''
+        var blenderExe = blender.exe ? String(blender.exe) : ''
+        var ageLabel = diag.ts
+          ? msLabel(Math.max(0, (Number(now) || Date.now()) - Number(diag.ts))) + '前'
+          : ''
         dg = {
           verdict: String(doc.verdict || 'unknown'),
           ok: doc.ok === true,
           error: String(diag.error || ''),
           summary: String((diagnosis && diagnosis.summary) || stt.addonError || '').slice(0, 300),
           fix: String((diagnosis && diagnosis.fix) || '').slice(0, 240),
-          readyInstances:
-            addon.ready_instances === null || addon.ready_instances === undefined
-              ? null
-              : Number(addon.ready_instances),
-          instanceId: addon.instanceId ? String(addon.instanceId) : '',
-          pluginVersion: String(stt.pluginVersion || (stt.plugin && stt.plugin.version) || ''),
-          provenance: String(
-            (stt.plugin && stt.plugin.provenance && stt.plugin.provenance.verdict) ||
-              prov.verdict ||
-              '',
-          ),
-          blenderVersion: blender.version ? String(blender.version) : '',
-          blenderExe: blender.exe ? String(blender.exe) : '',
+          readyInstances: ready,
+          instanceId: instanceId,
+          pluginVersion: pluginVersion,
+          provenance: provenance,
+          blenderVersion: blenderVersion,
+          blenderExe: blenderExe,
           nextActions: next.slice(0, 3).map(function (x) {
             return String(x)
           }),
           configRows: configRows,
-          ageLabel: diag.ts
-            ? msLabel(Math.max(0, (Number(now) || Date.now()) - Number(diag.ts))) + '前'
-            : '',
+          ageLabel: ageLabel,
+          // 渲染树直接显示的两行：文案在这里拼好，渲染函数不拼。
+          headLine: [
+            pluginVersion,
+            provenance && 'provenance ' + provenance,
+            '就绪 ' + (ready === null ? '-' : String(ready)),
+            instanceId && 'addon ' + instanceId,
+            ageLabel,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          blenderLine: [blenderVersion, blenderExe && shortPath(blenderExe)]
+            .filter(Boolean)
+            .join(' · '),
         }
       }
 
@@ -1417,6 +1519,9 @@ window.__ModuleLoader__.load({
         problems: problems,
         problemLabel: problems.length ? problems[0] : '',
         connection: {
+          tone: tone,
+          toneLabel: CONNECTION_TONE_LABELS[tone] || tone,
+          states: connectionStates(chan, lease, render, tone),
           backendLabel: backend(),
           backendSource: source,
           backendSourceLabel: BACKEND_SOURCE_LABELS[source] || source,
@@ -1540,6 +1645,7 @@ window.__ModuleLoader__.load({
       var confirmAuto = view.confirmAuto
       var decide = view.onDecide
       var onPolicy = view.onPolicy
+      var onTrace = view.onTrace
       var toggle = view.onToggle
       var policy = model.policy
       var children = []
@@ -1547,7 +1653,8 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { key: 'head', style: PANEL_STYLE.head, onClick: toggle },
-          h('span', { style: PANEL_STYLE.title }, model.title),
+          // 标题不带待批准数：旁边那行状态已经写了「待批准 N」，不重复。
+          h('span', { style: PANEL_STYLE.title }, PANEL_TITLE),
           h('span', { style: PANEL_STYLE.meta }, model.countsLabel),
           h('span', { style: PANEL_STYLE.meta }, model.instanceLabel),
           h('span', { style: PANEL_STYLE.toggle }, collapsed ? '展开' : '收起'),
@@ -1573,21 +1680,13 @@ window.__ModuleLoader__.load({
           var isCurrent = policy.mode === mode
           var confirming = confirmAuto === 'auto' && mode === 'auto'
           radios.push(
-            h(
-              'button',
-              {
-                key: 'mode-' + mode,
-                type: 'button',
-                'data-mode': mode,
-                'aria-pressed': isCurrent ? 'true' : 'false',
-                disabled: !policy.writable || busy !== '',
-                style: isCurrent ? PANEL_STYLE.modeActive : PANEL_STYLE.mode,
-                onClick: (function (m) {
-                  return function () {
-                    if (onPolicy) onPolicy(m)
-                  }
-                })(mode),
-              },
+            segButton(
+              h,
+              'mode',
+              mode,
+              isCurrent,
+              !policy.writable || busy !== '',
+              onPolicy,
               (isCurrent ? '● ' : '○ ') +
                 (confirming ? '确认自动批准' : mode) +
                 (mode === 'auto' && confirming ? '（以后每次 start 都直接放行、不再询问）' : ''),
@@ -1620,6 +1719,33 @@ window.__ModuleLoader__.load({
               '再点一次「确认自动批准」：开启后 virtual-gui 的每次 start 都直接放行，不再询问（人只在面板里能看到它开着）。',
             ),
           )
+        // trace（调用统计）：人的观测开关。env 在时只读 —— 写了也会被盖掉。
+        var trace = model.trace
+        var traceBtns = []
+        for (var tv = 0; tv < trace.modes.length; tv++) {
+          var tmode = trace.modes[tv]
+          traceBtns.push(
+            segButton(
+              h,
+              'trace',
+              tmode,
+              trace.mode === tmode,
+              !trace.writable || busy !== '',
+              onTrace,
+              (trace.mode === tmode ? '● ' : '○ ') +
+                (tmode === '1' ? '1' : tmode === 'verbose' ? 'verbose' : 'off'),
+            ),
+          )
+        }
+        children.push(
+          h(
+            'div',
+            { key: 'trace', style: PANEL_STYLE.policy },
+            h('span', { style: PANEL_STYLE.policyLabel }, '调用统计'),
+            h('span', { style: PANEL_STYLE.radios }, traceBtns),
+            h('span', { style: trace.locked ? PANEL_STYLE.locked : PANEL_STYLE.meta }, trace.note),
+          ),
+        )
         for (var i = 0; i < model.pendingShown.length; i++) {
           var c = model.pendingShown[i]
           children.push(
@@ -1683,56 +1809,34 @@ window.__ModuleLoader__.load({
           children.push(h('div', { key: 'empty', style: PANEL_STYLE.meta }, '0 待批准 · 0 实例'))
         for (var k = 0; k < model.rows.length; k++) {
           var row = model.rows[k]
+          var inst = row.instanceId || row.id
+          // 认领表的一行：实例名 + 一串事实（kind · status / owner / is_mine / …）+ 复制 attach。
+          var facts = [
+            String(row.kind || '') + (row.status ? ' · ' + row.status : ''),
+            row.ownerSession
+              ? row.ownerSession + '/' + (row.ownerAgent || '?')
+              : '（无主，可 attach 认领）',
+            row.isMine ? 'is_mine ✓' : 'is_mine ✗',
+            row.viewer ? 'viewer' : '',
+            row.borrowed ? 'borrowed' : '',
+            row.heartbeatAgeMs === null ? '心跳 -' : '心跳 ' + msLabel(row.heartbeatAgeMs),
+            row.expiresInMs === null ? '归属 -' : '归属剩 ' + msLabel(row.expiresInMs),
+            row.grantCount ? 'grant ×' + row.grantCount : '无 grant',
+          ]
           children.push(
             h(
               'div',
               { key: 'row-' + row.id, style: PANEL_STYLE.row },
               h('span', { style: PANEL_STYLE.cellStrong }, row.instanceId || row.id),
-              h(
-                'span',
-                { style: PANEL_STYLE.cell },
-                String(row.kind || '') + (row.status ? ' · ' + row.status : ''),
-              ),
-              h(
-                'span',
-                { style: PANEL_STYLE.cell },
-                row.ownerSession
-                  ? row.ownerSession + '/' + (row.ownerAgent || '?')
-                  : '（无主，可 attach 认领）',
-              ),
-              h('span', { style: PANEL_STYLE.cell }, row.isMine ? 'is_mine ✓' : 'is_mine ✗'),
-              h('span', { style: PANEL_STYLE.cell }, row.viewer ? 'viewer' : '—'),
-              h('span', { style: PANEL_STYLE.cell }, row.borrowed ? 'borrowed' : '—'),
-              h(
-                'span',
-                { style: PANEL_STYLE.cell },
-                row.heartbeatAgeMs === null ? '心跳 -' : '心跳 ' + msLabel(row.heartbeatAgeMs),
-              ),
-              h(
-                'span',
-                { style: PANEL_STYLE.cell },
-                row.expiresInMs === null ? '归属 -' : '归属剩 ' + msLabel(row.expiresInMs),
-              ),
-              h(
-                'span',
-                { style: PANEL_STYLE.cell },
-                row.grantCount ? 'grant ×' + row.grantCount : '无 grant',
-              ),
-              h(
-                'button',
-                {
-                  key: 'copy-' + row.id,
-                  type: 'button',
-                  'data-copy': row.instanceId || row.id,
-                  style: PANEL_STYLE.small,
-                  onClick: (function (inst) {
-                    return function () {
-                      if (view.onCopy)
-                        view.onCopy('blender_session action=attach instance_id=' + inst)
-                    }
-                  })(row.instanceId || row.id),
-                },
+              facts.filter(Boolean).map(function (text) {
+                return h('span', { style: PANEL_STYLE.cell }, text)
+              }),
+              buttonMaker(h)(
+                null,
+                caller(view.onCopy, 'blender_session action=attach instance_id=' + inst),
                 '复制 attach',
+                '',
+                { key: 'copy-' + row.id, 'data-copy': inst },
               ),
               row.crewText
                 ? h('span', { style: PANEL_STYLE.meta }, 'crew · ' + row.crewText)
@@ -1746,44 +1850,209 @@ window.__ModuleLoader__.load({
       return h('div', { style: PANEL_STYLE.root }, children)
     }
 
-    /** 连接行：后端 + 来源 + Gateway 进程 + 版本。 */
-    function connectionLine(conn) {
-      var c = conn && typeof conn === 'object' ? conn : {}
+    // ------------------------------------------------------------ 小件（胶囊 / 字段行 / 按钮）
+    /**
+     * DSH 宿主的设计令牌（`--dsw-alias-*` 定义在 body 上、随明暗主题翻转，级联进面板）。
+     * 宿主没有这些变量时用回退值 —— 面板在别的宿主 / 浏览器预览里也读得清。
+     */
+    function tk(name, fallback) {
+      return 'var(' + name + ', ' + fallback + ')'
+    }
+
+    /** 这套面板用到的令牌：文字 / 边框 / 卡片底 / 悬停底 / 强调色 / 错误色 / 圆角 / 等宽字体。 */
+    var T = {
+      text: tk('--dsw-alias-label-primary', 'inherit'),
+      muted: tk('--dsw-alias-label-secondary', 'inherit'),
+      border: tk('--dsw-alias-border-l2', 'rgba(127,127,127,.3)'),
+      card: tk('--dsw-alias-card-fill', 'rgba(127,127,127,.06)'),
+      hover: tk('--dsw-alias-interactive-bg-hover', 'rgba(127,127,127,.12)'),
+      onAccent: tk('--dsw-alias-label-primary-foreground', '#fff'),
+      accent: tk('--dsw-alias-brand-primary-new-colorprimary-new-color', '#4C8DFF'),
+      err: tk('--dsw-alias-state-error-primary', '#c0392b'),
+      radius: tk('--dsw-radius-sm', '8px'),
+      code: tk('--ds-font-family-code', 'ui-monospace, Consolas, monospace'),
+    }
+
+    function pillTone(token, fallback, tint) {
+      return { color: tk(token, fallback), background: tint }
+    }
+
+    /**
+     * 胶囊色调：状态色只上圆点和淡底，文字始终是正文色 ——
+     * 宿主的绿 / 黄在浅色主题下做小字对比度不够，上圆点刚好。
+     */
+    var PILL_TONE = {
+      ok: pillTone('--dsw-alias-state-success-primary', '#22a35a', 'rgba(34,197,94,.13)'),
+      warn: pillTone('--dsw-alias-state-warn-primary', '#d98a0b', 'rgba(245,158,11,.16)'),
+      err: { color: T.err, background: 'rgba(236,19,19,.09)' },
+      info: { color: T.accent, background: 'rgba(65,118,230,.12)' },
+      idle: { color: tk('--dsw-alias-state-idle-primary', '#8a8f98'), background: T.hover },
+    }
+
+    /** 状态胶囊：彩色圆点 + 一句状态。`tone` 不认识时按中性处理。 */
+    function pill(h, tone, text, key) {
+      var known = !!PILL_TONE[tone]
+      return h(
+        'span',
+        {
+          key: key,
+          'data-tone': known ? tone : 'idle',
+          style: Object.assign({}, PANEL_STYLE.pill, known ? PILL_TONE[tone] : PILL_TONE.idle),
+        },
+        h('span', { style: PANEL_STYLE.dot }),
+        h('span', { style: PANEL_STYLE.plain }, text),
+      )
+    }
+
+    /** 提示块：左侧色条 + 同色淡底，正文色文字（取不到 / 诊断缺口 / 日志报错都用它）。 */
+    function alertBox(h, tone, text, key) {
+      var t = PILL_TONE[tone] || PILL_TONE.idle
+      return h(
+        'div',
+        {
+          key: key,
+          'data-alert': PILL_TONE[tone] ? tone : 'idle',
+          style: Object.assign(
+            {},
+            PANEL_STYLE.alert,
+            t,
+            { borderLeftColor: t.color },
+            PANEL_STYLE.plain,
+          ),
+        },
+        text,
+      )
+    }
+
+    /** 一行「标签 · 值」：标签定宽弱化，值可折行（长 URL / 路径不撑破侧栏）。 */
+    function kvRow(h, label, value, key, valueStyle) {
+      return h(
+        'div',
+        { key: key, style: PANEL_STYLE.kv },
+        h('span', { style: PANEL_STYLE.kvKey }, label),
+        h('span', { style: valueStyle || PANEL_STYLE.kvValue }, value),
+      )
+    }
+
+    /** 生成一个点击器：渲染树里不用写 IIFE（`caller(view.onCopy, text)`）。 */
+    function caller(fn, arg) {
+      return function () {
+        if (typeof fn === 'function') fn(arg)
+      }
+    }
+
+    /**
+     * 小按钮工厂：同一个样子；`busyLabel` 非空 = 置灰并换成进行中文案。
+     * 悬停反馈走事件（面板只有内联样式、不注入 `<style>`：宿主的 CSP 不一定放行）。
+     */
+    function buttonMaker(h) {
+      return function (action, onClick, label, busyLabel, data) {
+        var props = {
+          type: 'button',
+          disabled: !!busyLabel,
+          style: PANEL_STYLE.small,
+          onMouseEnter: hoverIn,
+          onMouseLeave: hoverOut,
+          onClick: onClick,
+        }
+        if (action) props['data-action'] = action
+        return h('button', Object.assign(props, data || {}), busyLabel || label)
+      }
+    }
+    function hoverIn(ev) {
+      var el = ev && ev.currentTarget
+      if (el) el.style.background = T.hover
+    }
+    function hoverOut(ev) {
+      var el = ev && ev.currentTarget
+      if (el) el.style.background = ''
+    }
+
+    /** 分段控件里的一项（策略 / 调用统计）：`kind` 同时是 key 前缀与 `data-*` 属性名。 */
+    function segButton(h, kind, value, active, disabled, onPick, label) {
+      var props = {
+        key: kind + '-' + value,
+        type: 'button',
+        'aria-pressed': active ? 'true' : 'false',
+        disabled: disabled,
+        style: active ? PANEL_STYLE.modeActive : PANEL_STYLE.mode,
+        onClick: caller(onPick, value),
+      }
+      props['data-' + kind] = value
+      return h('button', props, label)
+    }
+
+    /** 作业状态 → 胶囊色调：跑着蓝、完成绿、失败红、取消黄，其余中性。 */
+    function jobTone(status) {
+      if (status === 'running') return 'info'
+      if (status === 'done' || status === 'completed') return 'ok'
+      if (status === 'failed') return 'err'
+      if (status === 'killed' || status === 'canceled') return 'warn'
+      return 'idle'
+    }
+
+    /** 连接三态：三份快照都在 = 已连接；只到一部分 = 部分取不到；一份都没有 = 未连接。 */
+    function connectionTone(ops) {
+      var o = ops && typeof ops === 'object' ? ops : {}
+      var got = [o.state, o.health, o.jobs].filter(function (x) {
+        return !!x
+      }).length
+      return !o.ts && !got ? 'idle' : got === 3 ? 'ok' : got ? 'warn' : 'err'
+    }
+    var CONNECTION_TONE_LABELS = {
+      idle: '连接中…',
+      ok: '已连接',
+      warn: '部分取不到',
+      err: '未连接',
+    }
+
+    /**
+     * 连接区标题下的一排状态胶囊，每条是 [色调, 文字, key]；读到了快照才给。
+     * `lastOkAgeMs` 是「上一次成功命令多久以前」—— 空闲时会一直涨，不是心跳，不拿它判通道好坏。
+     */
+    function connectionStates(chan, lease, render, tone) {
+      var chanOk = chan.lastOkAgeMs !== null && chan.lastOkAgeMs !== undefined
+      return [
+        [
+          chan.lastError ? 'err' : chanOk ? 'ok' : 'idle',
+          chan.lastError ? '通道出错' : channelLabel({ lastOkAgeMs: chan.lastOkAgeMs }),
+          'channel',
+        ],
+        [chan.aiPaused === true && 'warn', 'AI 已暂停', 'ai-paused'],
+        [Number(chan.inflight) > 0 && 'info', '在飞 ' + Number(chan.inflight), 'inflight'],
+        [render.busy === true && 'info', '渲染中', 'render'],
+        [!!lease && lease.active === true && 'info', '写租约', 'lease'],
+      ]
+        .filter(function (s) {
+          return !!s[0] && tone !== 'idle' && tone !== 'err'
+        })
+        .map(function (s) {
+          return { tone: s[0], text: s[1], key: 'state-' + s[2] }
+        })
+    }
+
+    /** Gateway 进程一行：pid · 运行时长 · 内存（缺哪个跳哪个）。 */
+    function gatewayLine(c) {
+      var c = c && typeof c === 'object' ? c : {}
       var parts = []
-      if (c.backendLabel)
-        parts.push(String(c.backendLabel) + '（' + String(c.backendSourceLabel || '') + '）')
       if (c.gatewayPid) parts.push('pid ' + c.gatewayPid)
       if (c.uptimeLabel) parts.push('运行 ' + c.uptimeLabel)
       if (c.rssLabel) parts.push('RSS ' + c.rssLabel)
-      if (c.pluginVersion) parts.push('插件 ' + c.pluginVersion)
-      if (c.provenance) parts.push(String(c.provenance))
       return parts.join(' · ')
     }
 
-    /** 一条作业行：短 id · kind · 状态 · 耗时 · 日志按钮。 */
+    /** 一条作业行：短 id · kind · 状态胶囊 · 耗时 · 日志按钮。 */
     function jobRowTree(h, view, row) {
       var r = row && typeof row === 'object' ? row : {}
-      var failed = String(r.status || '') === 'failed'
+      var id = String(r.id || '')
       return h(
         'div',
-        { key: 'job-' + String(r.id || r.short), style: PANEL_STYLE.row },
+        { key: 'job-' + (id || r.short), style: PANEL_STYLE.row },
         h('span', { style: PANEL_STYLE.cellStrong }, r.short),
-        h('span', { style: PANEL_STYLE.cell }, r.kind),
-        h('span', { style: failed ? PANEL_STYLE.err : PANEL_STYLE.cell }, r.statusLabel),
-        h('span', { style: PANEL_STYLE.cell }, r.msLabel),
-        h(
-          'button',
-          {
-            key: 'job-log-' + String(r.id || r.short),
-            type: 'button',
-            'data-job': String(r.id || ''),
-            style: PANEL_STYLE.small,
-            onClick: function () {
-              if (view.onJobLog) view.onJobLog(String(r.id || ''))
-            },
-          },
-          '日志',
-        ),
+        h('span', { style: PANEL_STYLE.meta }, r.kind),
+        pill(h, jobTone(r.status), r.statusLabel, 'job-status'),
+        h('span', { style: PANEL_STYLE.meta }, r.msLabel),
+        buttonMaker(h)(null, caller(view.onJobLog, id), '日志', '', { 'data-job': id }),
       )
     }
 
@@ -1797,84 +2066,48 @@ window.__ModuleLoader__.load({
           '作业日志 ' + String(l.short || l.id || ''),
         ),
       ]
-      if (l.error) kids.push(h('div', { key: 'job-log-err', style: PANEL_STYLE.err }, l.error))
+      if (l.error) kids.push(alertBox(h, 'err', l.error, 'job-log-err'))
       kids.push(h('pre', { key: 'job-log-pre', style: PANEL_STYLE.pre }, String(l.text || '')))
-      kids.push(
-        h(
-          'button',
-          {
-            key: 'job-log-close',
-            type: 'button',
-            'data-action': 'job-log-close',
-            style: PANEL_STYLE.small,
-            onClick: function () {
-              if (view.onJobLogClose) view.onJobLogClose()
-            },
-          },
-          '关闭日志',
-        ),
-      )
+      kids.push(buttonMaker(h)('job-log-close', view.onJobLogClose, '关闭日志'))
       return h('div', { key: 'job-log', style: PANEL_STYLE.card }, kids)
     }
 
-    /** 诊断结果：版本 + 缺口 + 修法 + 配置摘要（/doctor 的 config）。 */
+    /** 诊断结果：版本 / addon / Blender / 修法 / 下一步 / 配置摘要（文案在 panelOpsModel 里拼好）。 */
     function diagnosticsTree(h, view, om) {
       var dg = om.diagnostics
-      var kids = []
-      if (!dg) {
-        kids.push(
+      if (!dg)
+        return [
           h(
             'div',
             { key: 'diag-hint', style: PANEL_STYLE.meta },
             '点「运行诊断」取 /status + /doctor：版本自证、addon 就绪、缺失前提、配置与修法（只读，不 spawn 任何进程）',
           ),
-        )
-        return kids
-      }
-      kids.push(
-        h(
-          'div',
-          { key: 'diag-line', style: PANEL_STYLE.meta },
-          '插件 ' +
-            String(dg.pluginVersion || '-') +
-            ' · provenance ' +
-            String(dg.provenance || '-') +
-            ' · addon 就绪 ' +
-            (dg.readyInstances === null ? '-' : String(dg.readyInstances)) +
-            (dg.instanceId ? ' · ' + String(dg.instanceId) : '') +
-            (dg.ageLabel ? ' · ' + dg.ageLabel : ''),
-        ),
-      )
-      if (dg.blenderVersion || dg.blenderExe)
-        kids.push(
-          h(
-            'div',
-            { key: 'diag-blender', style: PANEL_STYLE.meta },
-            'Blender ' +
-              String(dg.blenderVersion || '-') +
-              (dg.blenderExe ? ' · ' + shortPath(dg.blenderExe) : ''),
-          ),
-        )
-      if (dg.error) kids.push(h('div', { key: 'diag-err', style: PANEL_STYLE.err }, dg.error))
-      if (dg.summary)
-        kids.push(h('div', { key: 'diag-summary', style: PANEL_STYLE.warn }, dg.summary))
-      if (dg.fix)
-        kids.push(h('div', { key: 'diag-fix', style: PANEL_STYLE.meta }, '修法：' + dg.fix))
+        ]
+      var kids = [
+        kvRow(h, '插件', dg.headLine, 'diag-line'),
+        kvRow(h, 'Blender', dg.blenderLine, 'diag-blender'),
+      ]
+      if (dg.error) kids.push(alertBox(h, 'err', dg.error, 'diag-err'))
+      if (dg.summary) kids.push(alertBox(h, 'warn', dg.summary, 'diag-summary'))
+      if (dg.fix) kids.push(kvRow(h, '修法', dg.fix, 'diag-fix'))
       for (var i = 0; i < dg.nextActions.length; i++)
         kids.push(
-          h(
-            'div',
-            { key: 'diag-next-' + i, style: PANEL_STYLE.meta },
-            '下一步 ' + (i + 1) + '：' + String(dg.nextActions[i]).slice(0, 160),
+          kvRow(
+            h,
+            '下一步 ' + (i + 1),
+            String(dg.nextActions[i]).slice(0, 160),
+            'diag-next-' + i,
+            PANEL_STYLE.mono,
           ),
         )
       for (var k = 0; k < dg.configRows.length; k++)
         kids.push(
-          h(
-            'div',
-            { key: 'diag-cfg-' + k, style: PANEL_STYLE.kv },
-            h('span', { style: PANEL_STYLE.kvKey }, dg.configRows[k].label),
-            h('span', { style: PANEL_STYLE.kvValue }, dg.configRows[k].value),
+          kvRow(
+            h,
+            dg.configRows[k].label,
+            dg.configRows[k].value,
+            'diag-cfg-' + k,
+            PANEL_STYLE.mono,
           ),
         )
       return kids
@@ -1883,73 +2116,71 @@ window.__ModuleLoader__.load({
     /**
      * 运维区（连接 / 通道 · 作业 · 诊断 · 设置）。只读，动作只有：刷新、看日志、跑诊断、
      * 改本机后端地址/轮询间隔。没有 attach / release / grant 这类会动会话所有权的按钮。
+     * 每块都是「标题行（标题 + 状态胶囊 + 动作）→ 正文」：先看状态，再看细节。
      */
     function opsTree(h, view, opsModel) {
       var om = opsModel && typeof opsModel === 'object' ? opsModel : panelOpsModel(null, Date.now())
       var busy = view.busy || ''
       var conn = om.connection || {}
+      var btn = buttonMaker(h)
       var out = []
+      /** 字段行：没有值就不占一行（读不到的那份快照不该留下一排空白）。 */
+      var fact = function (label, value, key, valueStyle) {
+        return value ? kvRow(h, label, value, 'ops-fact-' + key, valueStyle) : null
+      }
+      var toggle = function (action, onClick, open) {
+        return btn(action, onClick, open ? '收起' : '展开')
+      }
+      var head = function (key, title, tone, label, button) {
+        return h(
+          'div',
+          { key: key, style: PANEL_STYLE.sectionHead },
+          h('span', { style: PANEL_STYLE.sectionTitle }, title),
+          pill(h, tone, label, key + '-tone'),
+          button,
+        )
+      }
 
       var connKids = [
-        h(
-          'div',
-          { key: 'ops-conn-head', style: PANEL_STYLE.sectionHead },
-          h('span', { style: PANEL_STYLE.sectionTitle }, '连接 / 通道'),
-          h(
-            'span',
-            { style: om.ready ? PANEL_STYLE.meta : PANEL_STYLE.err },
-            om.ready ? '实时' : '取不到',
-          ),
-          h(
-            'button',
-            {
-              key: 'ops-refresh',
-              type: 'button',
-              'data-action': 'ops-refresh',
-              disabled: busy === 'ops',
-              style: PANEL_STYLE.small,
-              onClick: function () {
-                if (view.onRefresh) view.onRefresh()
-              },
-            },
-            busy === 'ops' ? '刷新中…' : '刷新',
-          ),
-        ),
-        h('div', { key: 'ops-gw', style: PANEL_STYLE.meta }, connectionLine(conn)),
-        h(
-          'div',
-          { key: 'ops-chan', style: PANEL_STYLE.meta },
-          String(conn.channelLabel || '') + (conn.lastCmd ? ' · 最后命令 ' + conn.lastCmd : ''),
-        ),
-        h(
-          'div',
-          { key: 'ops-lease', style: conn.leaseActive ? PANEL_STYLE.warn : PANEL_STYLE.meta },
-          String(conn.leaseLabel || '') + ' ｜ ' + String(conn.renderLabel || ''),
+        head(
+          'ops-conn',
+          '连接 / 通道',
+          conn.tone,
+          conn.toneLabel,
+          btn('ops-refresh', view.onRefresh, '刷新', busy === 'ops' ? '刷新中…' : ''),
         ),
       ]
+      // 状态胶囊 + 字段行只在读到过快照时出现：没连上时一排空值只会让人以为面板坏了。
+      if (om.ready) {
+        connKids.push(
+          h(
+            'div',
+            { key: 'ops-states', style: PANEL_STYLE.states },
+            (conn.states || []).map(function (s) {
+              return pill(h, s.tone, s.text, s.key)
+            }),
+          ),
+          fact('后端', conn.backendLabel, 'backend', PANEL_STYLE.mono),
+          fact('来源', conn.backendSourceLabel, 'source'),
+          fact('Gateway', gatewayLine(conn), 'gateway'),
+          fact('插件', [conn.pluginVersion, conn.provenance].filter(Boolean).join(' · '), 'plugin'),
+          fact('最后命令', conn.lastCmd, 'last-cmd', PANEL_STYLE.mono),
+          fact('租约', conn.leaseLabel, 'lease'),
+          fact('渲染', conn.renderBusy ? conn.renderLabel : '', 'render'),
+        )
+      }
       for (var p = 0; p < (om.problems || []).length; p++)
-        connKids.push(h('div', { key: 'ops-prob-' + p, style: PANEL_STYLE.err }, om.problems[p]))
+        connKids.push(alertBox(h, 'err', om.problems[p], 'ops-prob-' + p))
       out.push(h('div', { key: 'ops-conn', style: PANEL_STYLE.section }, connKids))
 
+      var diag = om.diagnostics
       var jobKids = [
-        h(
-          'div',
-          { key: 'ops-jobs-head', style: PANEL_STYLE.sectionHead },
-          h('span', { style: PANEL_STYLE.sectionTitle }, '作业'),
-          h('span', { style: PANEL_STYLE.meta }, String((om.jobs && om.jobs.label) || '')),
-          h(
-            'button',
-            {
-              key: 'ops-jobs-toggle',
-              type: 'button',
-              'data-action': 'ops-jobs-toggle',
-              style: PANEL_STYLE.small,
-              onClick: function () {
-                if (view.onToggleOps) view.onToggleOps()
-              },
-            },
-            view.opsOpen ? '收起' : '展开',
-          ),
+        head(
+          'ops-jobs',
+          '作业',
+          om.jobs.running > 0 ? 'info' : 'idle',
+          om.jobs.label,
+          toggle('ops-jobs-toggle', view.onToggleOps, view.opsOpen),
         ),
       ]
       if (view.opsOpen) {
@@ -1967,67 +2198,26 @@ window.__ModuleLoader__.load({
       }
       out.push(h('div', { key: 'ops-jobs', style: PANEL_STYLE.section }, jobKids))
 
-      var diagHead = h(
-        'div',
-        { key: 'ops-diag-head', style: PANEL_STYLE.sectionHead },
-        h('span', { style: PANEL_STYLE.sectionTitle }, '诊断'),
-        h(
-          'span',
-          {
-            style: om.diagnostics
-              ? om.diagnostics.ok
-                ? PANEL_STYLE.okText
-                : PANEL_STYLE.warn
-              : PANEL_STYLE.meta,
-          },
-          om.diagnostics
-            ? om.diagnostics.ok
-              ? 'verdict ' + om.diagnostics.verdict
-              : '有缺口 · ' + om.diagnostics.verdict
-            : '未诊断',
+      var diagKids = [
+        head(
+          'ops-diag',
+          '诊断',
+          !diag ? 'idle' : diag.ok ? 'ok' : 'warn',
+          !diag ? '未诊断' : diag.ok ? 'verdict ' + diag.verdict : '有缺口 · ' + diag.verdict,
+          btn('ops-diagnose', view.onDiagnose, '运行诊断', busy === 'diagnose' ? '诊断中…' : ''),
         ),
-        h(
-          'button',
-          {
-            key: 'ops-diag-run',
-            type: 'button',
-            'data-action': 'ops-diagnose',
-            disabled: busy === 'diagnose',
-            style: PANEL_STYLE.small,
-            onClick: function () {
-              if (view.onDiagnose) view.onDiagnose()
-            },
-          },
-          busy === 'diagnose' ? '诊断中…' : '运行诊断',
-        ),
-      )
-      var diagKids = [diagHead]
+      ]
       if (view.opsOpen) diagKids = diagKids.concat(diagnosticsTree(h, view, om))
       out.push(h('div', { key: 'ops-diag', style: PANEL_STYLE.section }, diagKids))
 
+      var pollMs = String(om.settings && om.settings.pollMs)
       var setKids = [
-        h(
-          'div',
-          { key: 'ops-set-head', style: PANEL_STYLE.sectionHead },
-          h('span', { style: PANEL_STYLE.sectionTitle }, '设置（本机）'),
-          h(
-            'span',
-            { style: PANEL_STYLE.meta },
-            '前端缓存 ' + String(om.settings && om.settings.pollMs) + 'ms',
-          ),
-          h(
-            'button',
-            {
-              key: 'ops-set-toggle',
-              type: 'button',
-              'data-action': 'settings-toggle',
-              style: PANEL_STYLE.small,
-              onClick: function () {
-                if (view.onToggleSettings) view.onToggleSettings()
-              },
-            },
-            view.settingsOpen ? '收起' : '展开',
-          ),
+        head(
+          'ops-set',
+          '设置（本机）',
+          'idle',
+          '前端缓存 ' + pollMs + 'ms',
+          toggle('settings-toggle', view.onToggleSettings, view.settingsOpen),
         ),
       ]
       if (view.settingsOpen) {
@@ -2050,94 +2240,30 @@ window.__ModuleLoader__.load({
                 if (view.onBackendDraft) view.onBackendDraft(ev && ev.target ? ev.target.value : '')
               },
             }),
-            h(
-              'button',
-              {
-                key: 'ops-set-save',
-                type: 'button',
-                'data-action': 'backend-save',
-                style: PANEL_STYLE.small,
-                onClick: function () {
-                  if (view.onBackendSave) view.onBackendSave()
-                },
-              },
-              '保存',
-            ),
-            h(
-              'button',
-              {
-                key: 'ops-set-reset',
-                type: 'button',
-                'data-action': 'backend-reset',
-                style: PANEL_STYLE.small,
-                onClick: function () {
-                  if (view.onBackendReset) view.onBackendReset()
-                },
-              },
-              '恢复默认',
-            ),
+            btn('backend-save', view.onBackendSave, '保存'),
+            btn('backend-reset', view.onBackendReset, '恢复默认'),
           ),
-          h(
-            'div',
-            { key: 'ops-set-note', style: PANEL_STYLE.meta },
-            '当前 ' +
-              String(conn.backendLabel || '') +
+          kvRow(
+            h,
+            '当前',
+            String(conn.backendLabel || '') +
               ' · 来源 ' +
               String(conn.backendSourceLabel || '') +
               '（只写本机 localStorage）',
+            'ops-set-note',
           ),
           h(
             'div',
             { key: 'ops-set-poll', style: PANEL_STYLE.inputRow },
-            h(
-              'span',
-              { style: PANEL_STYLE.meta },
-              '轮询间隔 ' + String(om.settings && om.settings.pollMs) + 'ms',
-            ),
-            h(
-              'button',
-              {
-                key: 'ops-set-poll-slow',
-                type: 'button',
-                'data-action': 'poll-slow',
-                style: PANEL_STYLE.small,
-                onClick: function () {
-                  if (view.onPollSlow) view.onPollSlow()
-                },
-              },
-              '慢一点',
-            ),
-            h(
-              'button',
-              {
-                key: 'ops-set-poll-fast',
-                type: 'button',
-                'data-action': 'poll-fast',
-                style: PANEL_STYLE.small,
-                onClick: function () {
-                  if (view.onPollFast) view.onPollFast()
-                },
-              },
-              '快一点',
-            ),
+            h('span', { style: PANEL_STYLE.meta }, '轮询间隔 ' + pollMs + 'ms'),
+            btn('poll-slow', view.onPollSlow, '慢一点'),
+            btn('poll-fast', view.onPollFast, '快一点'),
           ),
           h(
             'div',
             { key: 'ops-set-raw', style: PANEL_STYLE.inputRow },
             h('span', { style: PANEL_STYLE.meta }, '原始快照（排错用）'),
-            h(
-              'button',
-              {
-                key: 'ops-set-raw-toggle',
-                type: 'button',
-                'data-action': 'raw-toggle',
-                style: PANEL_STYLE.small,
-                onClick: function () {
-                  if (view.onRawToggle) view.onRawToggle()
-                },
-              },
-              view.rawOpen ? '隐藏' : '显示',
-            ),
+            btn('raw-toggle', view.onRawToggle, view.rawOpen ? '隐藏' : '显示'),
           ),
         )
         if (view.rawOpen)
@@ -2149,11 +2275,32 @@ window.__ModuleLoader__.load({
       return out
     }
 
+    /** 卡片（待批准 / 作业日志 / 运维区每一块共用）与「注意」底色（auto 横幅 / 二次确认说明共用）。 */
+    var PANEL_BOX = {
+      marginTop: '8px',
+      padding: '8px 10px',
+      border: '1px solid ' + T.border,
+      borderRadius: T.radius,
+      background: T.card,
+    }
+    var PANEL_WARN_BOX = {
+      marginTop: '4px',
+      padding: '4px 8px',
+      borderRadius: '6px',
+      color: '#b26a00',
+      background: 'rgba(245,158,11,.14)',
+    }
+
+    /**
+     * 面板样式：全部内联、接宿主令牌（见 `T`）。写在这里而不是散在渲染函数里，
+     * 是为了让「同一类东西长得一样」有一条能一眼看完的清单。
+     */
     var PANEL_STYLE = {
       root: {
-        padding: '8px',
+        padding: '10px 12px',
         fontSize: '12px',
         lineHeight: '1.5',
+        color: T.text,
         overflowY: 'auto',
         height: '100%',
       },
@@ -2163,12 +2310,21 @@ window.__ModuleLoader__.load({
         gap: '8px',
         cursor: 'pointer',
         flexWrap: 'wrap',
+        marginBottom: '8px',
       },
-      title: { fontWeight: 600 },
-      meta: { opacity: 0.75 },
-      toggle: { marginLeft: 'auto', opacity: 0.6 },
-      auto: { marginTop: '4px', color: '#b26a00', fontWeight: 600 },
-      err: { marginTop: '4px', color: '#c0392b' },
+      title: { fontWeight: 600, fontSize: '13px' },
+      meta: { color: T.muted },
+      toggle: { marginLeft: 'auto', color: T.muted, cursor: 'pointer' },
+      auto: PANEL_WARN_BOX,
+      err: { marginTop: '4px', color: T.err },
+      alert: {
+        marginTop: '6px',
+        padding: '5px 8px',
+        borderRadius: '6px',
+        borderLeft: '3px solid transparent',
+        wordBreak: 'break-word',
+      },
+      plain: { color: T.text },
       policy: {
         marginTop: '8px',
         display: 'flex',
@@ -2177,35 +2333,87 @@ window.__ModuleLoader__.load({
         flexWrap: 'wrap',
       },
       policyLabel: { fontWeight: 600 },
-      radios: { display: 'inline-flex', gap: '4px' },
-      mode: { padding: '2px 8px', cursor: 'pointer', opacity: 0.85 },
+      // 策略 / 调用统计的三态按钮：一条轨道 + 当前项高亮（分段控件）。
+      radios: {
+        display: 'inline-flex',
+        gap: '2px',
+        padding: '2px',
+        borderRadius: T.radius,
+        background: T.hover,
+        border: '1px solid ' + T.border,
+      },
+      mode: {
+        padding: '2px 8px',
+        cursor: 'pointer',
+        borderRadius: '6px',
+        color: T.muted,
+        background: 'transparent',
+        border: '1px solid transparent',
+      },
       modeActive: {
         padding: '2px 8px',
         cursor: 'pointer',
         fontWeight: 600,
-        borderColor: '#4C8DFF',
+        borderRadius: '6px',
+        color: T.accent,
+        background: 'rgba(65,118,230,.14)',
+        border: '1px solid rgba(65,118,230,.4)',
       },
       locked: { color: '#b26a00' },
-      confirm: { marginTop: '4px', color: '#b26a00' },
-      card: {
-        marginTop: '8px',
-        padding: '6px 8px',
-        border: '1px solid rgba(127,127,127,.35)',
-        borderRadius: '6px',
-      },
+      confirm: PANEL_WARN_BOX,
+      card: PANEL_BOX,
       cardTitle: { fontWeight: 600 },
-      actions: { marginTop: '4px', display: 'flex', gap: '8px' },
-      approve: { padding: '2px 10px', cursor: 'pointer' },
-      deny: { padding: '2px 10px', cursor: 'pointer' },
+      actions: { marginTop: '6px', display: 'flex', gap: '8px' },
+      approve: {
+        padding: '3px 12px',
+        cursor: 'pointer',
+        fontWeight: 600,
+        borderRadius: '6px',
+        color: T.onAccent,
+        background: T.accent,
+        border: '1px solid ' + T.accent,
+      },
+      deny: {
+        padding: '3px 12px',
+        cursor: 'pointer',
+        borderRadius: '6px',
+        color: 'inherit',
+        background: 'transparent',
+        border: '1px solid ' + T.border,
+      },
+      // 认领表 / 作业行：可折行的一行标签值，行间一条细线。
       row: {
         display: 'flex',
-        gap: '8px',
+        alignItems: 'center',
+        gap: '4px 8px',
         flexWrap: 'wrap',
-        paddingTop: '6px',
+        padding: '6px 0',
         marginTop: '6px',
-        borderTop: '1px dashed rgba(127,127,127,.3)',
+        borderTop: '1px solid ' + T.border,
       },
-      cell: { whiteSpace: 'nowrap' },
+      // 认领表的一行事实：一枚枚小标签（kind · status / owner / is_mine / 心跳 …）。
+      cell: {
+        whiteSpace: 'nowrap',
+        color: T.muted,
+        padding: '0 6px',
+        borderRadius: '4px',
+        background: T.hover,
+        fontSize: '11px',
+        lineHeight: '18px',
+      },
+      cellStrong: { whiteSpace: 'nowrap', fontWeight: 600 },
+      states: { display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' },
+      pill: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '5px',
+        padding: '0 8px',
+        borderRadius: '999px',
+        fontSize: '11px',
+        lineHeight: '18px',
+        whiteSpace: 'nowrap',
+      },
+      dot: { width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor' },
       drawer: {
         position: 'fixed',
         right: '16px',
@@ -2213,9 +2421,9 @@ window.__ModuleLoader__.load({
         width: 'min(560px, 92vw)',
         maxHeight: '70vh',
         overflow: 'auto',
-        background: 'Canvas',
-        color: 'CanvasText',
-        border: '1px solid rgba(127,127,127,.45)',
+        background: tk('--dsw-alias-bg-layer-2', 'Canvas'),
+        color: T.text,
+        border: '1px solid ' + T.border,
         borderRadius: '10px',
         boxShadow: '0 8px 30px rgba(0,0,0,.25)',
         pointerEvents: 'auto',
@@ -2224,14 +2432,16 @@ window.__ModuleLoader__.load({
       },
       drawerHead: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' },
       close: { marginLeft: 'auto', padding: '2px 8px', cursor: 'pointer' },
+      // 输入框上方的一行状态：有待批准时用强调色，平时灰字（入口仍可达，不占视觉重量）。
       chip: {
         alignSelf: 'flex-start',
         margin: '2px 0 0',
         padding: '1px 8px',
         fontSize: '11px',
         borderRadius: '999px',
-        border: '1px solid rgba(127,127,127,.5)',
-        background: 'transparent',
+        border: '1px solid rgba(65,118,230,.4)',
+        background: 'rgba(65,118,230,.12)',
+        color: T.accent,
         cursor: 'pointer',
       },
       chipDim: {
@@ -2240,56 +2450,61 @@ window.__ModuleLoader__.load({
         padding: '1px 8px',
         fontSize: '11px',
         borderRadius: '999px',
-        border: '1px solid rgba(127,127,127,.25)',
+        border: '1px solid ' + T.border,
         background: 'transparent',
-        opacity: 0.55,
+        color: T.muted,
         cursor: 'pointer',
       },
       headerButton: { padding: '2px 8px', fontSize: '12px', cursor: 'pointer' },
-      section: {
-        marginTop: '10px',
-        paddingTop: '6px',
-        borderTop: '1px solid rgba(127,127,127,.25)',
-      },
-      sectionHead: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        flexWrap: 'wrap',
-        marginBottom: '4px',
-      },
+      section: PANEL_BOX,
+      sectionHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       sectionTitle: { fontWeight: 600 },
-      small: { padding: '1px 6px', fontSize: '11px', cursor: 'pointer' },
-      cellStrong: { whiteSpace: 'nowrap', fontWeight: 600 },
-      okText: { color: '#2f7d32' },
+      small: {
+        padding: '2px 8px',
+        fontSize: '11px',
+        lineHeight: '16px',
+        cursor: 'pointer',
+        borderRadius: '6px',
+        border: '1px solid ' + T.border,
+        background: 'transparent',
+        color: 'inherit',
+      },
       warn: { color: '#b26a00' },
-      kv: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
-      kvKey: { opacity: 0.6, minWidth: '64px' },
-      kvValue: { wordBreak: 'break-all' },
+      kv: { display: 'flex', gap: '8px', marginTop: '3px' },
+      kvKey: { flex: '0 0 64px', color: T.muted },
+      // 普通文字行只在词边界断（长 URL / 路径用 mono，才允许任意位置断）。
+      kvValue: { flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' },
+      mono: { flex: '1 1 auto', minWidth: 0, wordBreak: 'break-all', fontFamily: T.code },
       pre: {
         marginTop: '4px',
         maxHeight: '220px',
         overflow: 'auto',
-        padding: '6px',
+        padding: '6px 8px',
+        fontFamily: T.code,
         fontSize: '11px',
         lineHeight: '1.35',
         whiteSpace: 'pre-wrap',
         wordBreak: 'break-all',
-        background: 'rgba(127,127,127,.12)',
-        borderRadius: '4px',
+        background: tk('--dsw-alias-bg-skeleton', 'rgba(127,127,127,.12)'),
+        border: '1px solid ' + T.border,
+        borderRadius: '6px',
       },
       inputRow: {
         display: 'flex',
         alignItems: 'center',
         gap: '6px',
         flexWrap: 'wrap',
-        marginTop: '4px',
+        marginTop: '6px',
       },
       input: {
-        flex: '1 1 200px',
-        minWidth: '160px',
-        padding: '2px 6px',
+        flex: '1 1 140px',
+        minWidth: '120px',
+        padding: '3px 8px',
         fontSize: '12px',
+        borderRadius: '6px',
+        border: '1px solid ' + tk('--dsw-alias-border-l3', 'rgba(127,127,127,.45)'),
+        background: tk('--dsw-alias-bg-layer-1', 'transparent'),
+        color: 'inherit',
       },
     }
     //#endregion
@@ -2410,6 +2625,22 @@ window.__ModuleLoader__.load({
             await refreshFeed(sessionId)
           } catch (e) {
             setError('决定未生效：' + errText(e))
+          }
+          setBusy('')
+        }
+
+        async function onTraceMode(mode) {
+          if (!model.trace.writable || busy) return
+          setBusy('trace:' + mode)
+          try {
+            var r = await postTrace(mode)
+            var body = r && r.body ? r.body : {}
+            if (!r.ok || body.ok !== true)
+              setError(String(body.root_cause || body.code || '调用统计没有改成功'))
+            else setError('')
+            await refreshFeed(sessionId)
+          } catch (e) {
+            setError('调用统计没有改成功：' + errText(e))
           }
           setBusy('')
         }
@@ -2561,6 +2792,7 @@ window.__ModuleLoader__.load({
           backendDraft: draft,
           onDecide: decide,
           onPolicy: onPolicy,
+          onTrace: onTraceMode,
           onToggle: toggle,
           onToggleOps: toggleOps,
           onToggleSettings: toggleSettings,
@@ -3004,6 +3236,8 @@ window.__ModuleLoader__.load({
       PANEL_POLL_BUSY_MS: PANEL_POLL_BUSY_MS,
       PANEL_POLL_IDLE_MS: PANEL_POLL_IDLE_MS,
       panelModel: panelModel,
+      traceView: traceView,
+      postTrace: postTrace,
       panelCard: panelCard,
       panelRow: panelRow,
       panelUrl: panelUrl,
@@ -3025,7 +3259,9 @@ window.__ModuleLoader__.load({
       // v3.5（面板运维面：连接 / 通道 · 作业 · 诊断 · 设置）
       panelOpsModel: panelOpsModel,
       opsTree: opsTree,
-      connectionLine: connectionLine,
+      fetchFailureText: fetchFailureText,
+      jobTone: jobTone,
+      connectionTone: connectionTone,
       jobRowTree: jobRowTree,
       jobLogTree: jobLogTree,
       diagnosticsTree: diagnosticsTree,
