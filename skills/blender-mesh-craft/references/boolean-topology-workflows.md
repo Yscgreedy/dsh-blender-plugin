@@ -112,7 +112,7 @@ def buried_faces(obj, eps=1e-5):
    ```
    批量孔直接 `geo_hole_cut(holes=[{center,axis:"Z",r:3.0,length:40}, ...])`，一个回执。
 4. **先快照**：破坏性 op 回执带 `rollback="snapshot_required"`（◐ `geo_impl/units.py` `_DESTRUCTIVE_OPS` 含 `boolean/hole_cut/slots_cut/join/apply_mods`）。
-   动刀前落一档：`blender_session(action="txn", op="snapshot", label="pre-bool")`。
+   动刀前落一档：`blender_tx(op="checkpoint", label="pre-bool")`。
 5. **当场对账**：`mesh_stats.faces > 0`、`mesh_stats_before` 与改后不同（没变 = 刀没相交）、`warnings` 里有没有 `sub_mm_feature`（<1 mm 的孔径/圆角在粗 scale_length 下不可信）。
 6. **验收**：`audit_mesh(objects=["HEAD"], self_intersect=True)` → `verdict`（§9）。
 7. **要圆角**：`geo_bevel(width_mm=..., segments=..., angle_deg=40)`，倒完再复检一次（面数会变，按回执对账）。

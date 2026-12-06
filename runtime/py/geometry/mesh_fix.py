@@ -576,7 +576,7 @@ def fix_help():
             "fix_selftest": "自检：合成带缺陷网格 → 修 → 断言缺陷下降",
             "fix_help": "本表",
         },
-        "workflow": ["audit_mesh 拿缺陷清单", "blender_session(action='txn', op='snapshot') 留回退点",
+        "workflow": ["audit_mesh 拿缺陷清单", "blender_tx(op='checkpoint') 留回退点",
                      "布尔后直接 fix_quads：清理与 audit_mesh 复检在同一个回执里（audit_state=pass 才算过）",
                      "布尔后先 fix_quads（有限溶解 + 三角面并四边面）再做细分/倒角",
                      "fix_repair（先 merge+dissolve+delete_loose，recalc_normals 保底）",

@@ -188,7 +188,7 @@ print(f"tapered:{obj.name}")
 | `object.mode_set` / `mesh.bevel` / `mesh.remove_doubles` / `uv.smart_project` / `object.convert` | ✅ FINISHED 且**真生效**（实测 faces 6→54、UV 层建立、204 面转 mesh） | 直接用；对象设为 active + 需要时进 EDIT |
 | `mesh.knife_tool` | ❌ `poll() failed` | 改 bmesh（`bmesh.ops.bisect_plane` / 自写刀路） |
 | `mesh.loopcut_slide` / `mesh.bisect` | ❌ 回 `{'CANCELLED'}`，几何不变、**不抛异常** | 改 bmesh（`bmesh.ops.subdivide_edges` / `bisect_plane`） |
-| `view3d.*` / `render.opengl` / 后台 `ed.undo` | ❌ 不可用 | GUI 通道或 `blender_run(kind=render)` |
+| `view3d.*` / `render.opengl` / 后台 `ed.undo` | ❌ 不可用 | GUI 通道或 `blender_job(action="submit", kind="render")` |
 
 **纪律（比"禁用 ops"更硬）**：
 

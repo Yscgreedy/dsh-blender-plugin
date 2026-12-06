@@ -89,7 +89,7 @@ export function parseJsonlText(text) {
 
 function classifyLang(rec) {
   if (rec.lang === 'js' || rec.lang === 'recipe' || rec.lang === 'py') return rec.lang
-  if (rec.tool === 'blender_py') return 'py'
+  if (rec.tool === 'blender_py') return rec.op === 'digest' ? null : 'py'
   if (rec.tool === 'blender_job' && (rec.op === 'exec' || rec.target === 'headless')) {
     return typeof rec.code_chars === 'number' ? 'py' : null
   }

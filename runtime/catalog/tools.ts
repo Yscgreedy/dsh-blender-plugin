@@ -59,7 +59,7 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     'code 或 file 二选一；固定 exclusive（不能申请更窄 scope）；没有会话直接拒绝，不会启动 headless。' +
     LF +
-    '脚本可以重跑；超过 ~1s 的重活改用 blender_run(kind=headless)。占用中返回 py_busy；' +
+    '脚本可以重跑；超过 ~1s 的重活改用 blender_job(action="submit", kind="headless")。占用中返回 py_busy；' +
     LF +
     'wait_ms 等待其它 py 释放（0–5000ms，默认 0）。' +
     LF +
@@ -83,7 +83,7 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     'camera 只 frame：用当前帧 evaluated 相机（object matrix/约束/驱动器/lens/sensor/shift/ortho），不改 scene.camera、' +
     LF +
-    '  帧、选择、用户视口；输出渲染比例；PANO 不支持（用 blender_run render）、DOF/运动模糊只 preview_only。' +
+    '  帧、选择、用户视口；输出渲染比例；PANO 不支持（用 blender_job action="submit" kind="render"）、DOF/运动模糊只 preview_only。' +
     LF +
     'full=true 仅 frame+viewport：整窗口/区域截图，固定 1024 长边。同画面默认不重复附图；回执带 hash 与覆盖估计。',
   job:
@@ -109,7 +109,7 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     '内部传输命令（execute_code / get_viewport_screenshot / send_*）不列出也不可执行；' +
     LF +
-    '  执行 Python 用 blender_py，截图/看视口用 blender_see，作业用 blender_run。' +
+    '  执行 Python 用 blender_py，截图/看视口用 blender_see，作业用 blender_job。' +
     LF +
     '已知写命令（export_scene / set_texture / download_* / create_*_job …）返回 wrong_tool 并指向正确工具；' +
     LF +

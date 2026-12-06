@@ -370,7 +370,27 @@ export function extractResponseMeta(obj: unknown): ResponseTraceMeta {
   }
 }
 
-export function mapRouteToTool(route: string): string {
+const WORKER_OP_TOOL_MAP: Record<string, string> = {
+  see: 'blender_see',
+  watch: 'blender_see',
+  checkpoint: 'blender_tx',
+  revert: 'blender_tx',
+  checkpoints: 'blender_tx',
+  start: 'blender_session',
+  stop: 'blender_session',
+  restart: 'blender_session',
+  status: 'blender_session',
+  list: 'blender_session',
+  reset: 'blender_session',
+  relocate: 'blender_session',
+  exec: 'blender_py',
+  digest: 'blender_py',
+}
+
+export function mapRouteToTool(route: string, op?: string | null): string {
+  if (route === '/worker' && op && WORKER_OP_TOOL_MAP[op]) {
+    return WORKER_OP_TOOL_MAP[op]
+  }
   return ROUTE_TOOL_MAP[route] || route
 }
 
@@ -418,7 +438,7 @@ export function buildTraceRecord(
     ts: now.toISOString(),
     session,
     caller: callerLabel,
-    tool: mapRouteToTool(cap.route),
+    tool: mapRouteToTool(cap.route, req?.op),
     route: cap.route,
     target: req?.target ?? (cap.instanceTarget ? 'gui:' + cap.instanceTarget : null),
     op: req?.op ?? null,

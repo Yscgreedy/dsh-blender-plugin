@@ -29,7 +29,7 @@ function missingCallerFailure(op: string): Record<string, unknown> {
       op +
       ')',
     fix:
-      'send the DSH caller headers X-DSH-Host-Id / X-DSH-Session-Id / X-DSH-Agent-Id — blender_run ' +
+      'send the DSH caller headers X-DSH-Host-Id / X-DSH-Session-Id / X-DSH-Agent-Id — blender_job ' +
       'and the local headless lane add them automatically; a raw /job call must add them itself ' +
       '(see src/host/exec-context.ts callerHeaders)',
     fallback: {
@@ -96,7 +96,7 @@ export function createJobRoutes(E: JobRouteDeps) {
         error: 'use_surface_queue',
         code: 'legacy_job_surface_retired',
         fix:
-          'POST /job 请带 {"surface":"queue"}（blender_run 与本地无头车道已自动携带）；' +
+          'POST /job 请带 {"surface":"queue"}（blender_job 与本地无头车道已自动携带）；' +
           'legacy 的 start/kill/status/collect/list/wait 已全部退役，' +
           '读面请用 {surface:"queue", op:"status"|"list"}（会自动回退到磁盘台账）',
       })

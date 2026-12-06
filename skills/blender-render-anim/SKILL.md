@@ -104,7 +104,7 @@ assert worst <= 1.0, "切边：worst NDC=%.3f" % worst
 
 ### A.6.5.3 长活（>2 min）：默认必须能被打断 ★
 
-**实测**：10 分钟渲染期间后端重启 ⇒ `blender_run(action="wait")` 回 `Error: terminated`，
+**实测**：10 分钟渲染期间后端重启 ⇒ `blender_job(action="wait")` 回 `Error: terminated`，
 作业变 `stale：pid 已不存在`。**这是常态，不是异常。**
 
 **规范（每条都省过时间）**：
@@ -114,7 +114,7 @@ assert worst <= 1.0, "切边：worst NDC=%.3f" % worst
    实测 301 帧的视频补渲 1 帧用 **6 秒**，而不是重跑 10 分钟；
 4. 每 N 帧 print 进度 + **实测 s/帧 + ETA**；ETA 用**已渲帧数**算，不要用循环序号算（续跑时后者会骗你）；
 5. **草稿与终稿必须分目录**：否则"存在即跳过"会把 480p 草稿当成 1080p 成品帧；
-6. **作业句柄归属要认清**：`blender_run(action="submit")` 回 **job id**，用 `blender_run(action="wait"|"collect")` 收；
+6. **作业句柄归属要认清**：`blender_job(action="submit")` 回 **job id**，用 `blender_job(action="wait"|"collect")` 收；
    拿它去 DSH 的 `job_output` 会回 `unknown job`（两套注册表）。
 
 ### A.6.5.4 渲染耗时：先测 3 帧，再排期
@@ -183,7 +183,7 @@ ffmpeg -start_number 1 -framerate 10 -i seq_%04d.png \
 | `CyclesRenderSettings has no attribute 'use_persistent_data'` | 属性移到 `scene.render` | 见附录 A.6.5.4 |
 | `Scene.frame_set()` expected int, not float | 帧号必须整数 | `int(1 + round(t * fps))` |
 | GUI 里 `open_mainfile` 后见空网格 | 用的是"用户当前视口" | 传 `from=` / `look_at=` 走自定义视角 |
-| `module 'dsh_rt_kernel' has no attribute 'dsh_audit_api'` | 该模块**没被 preload 进内核** | `blender_run(kind="headless", preload="audit", ...)`；或查已加载：`K.dsh_kit.kapi("audit")`（找不到会列出可用模块名） |
+| `module 'dsh_rt_kernel' has no attribute 'dsh_audit_api'` | 该模块**没被 preload 进内核** | `blender_job(action="submit", kind="headless", headless={preload:"audit", ...})`；或查已加载：`K.dsh_kit.kapi("audit")`（找不到会列出可用模块名） |
 | `'Scene' object has no attribute 'node_tree'` | **5.0 起合成器改成节点组**（`scene.node_tree` 被移除） | `ng = bpy.data.node_groups.new("Comp","CompositorNodeTree"); scene.compositing_node_group = ng`；先 `ng.interface.new_socket(name="Image", in_out='OUTPUT', socket_type='NodeSocketColor')`，输出用 **`NodeGroupOutput`**（`CompositorNodeComposite` 已不存在） |
 | `AttributeError: type ... is read-only` / `glare_type` 无效 | 5.x 把 Glare 的 **Type/Quality 变成 MENU 输入插座**，参数也进了 inputs | `gl.inputs['Type'].default_value = 'Fog Glow'`、`gl.inputs['Quality'].default_value = 'High'`、`gl.inputs['Threshold'] / ['Size'] / ['Strength']`；不要写 `gl.glare_type` / `gl.threshold` |
 | `Error: Node type CompositorNodeMixRGB undefined`（同理 `CompositorNodeMath` / `CompositorNodeComposite`） | 5.x 合成器删掉了旧 Mix/Math/Composite | 合成器树里**改用着色器节点**：`ShaderNodeMix` / `ShaderNodeMath` / `ShaderNodeValToRGB` 仍可 `nodes.new`；叠加用 `CompositorNodeAlphaOver`，调色用 `CompositorNodeColorBalance` / `CompositorNodeCurveRGB` |

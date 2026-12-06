@@ -57,7 +57,7 @@ function catalogIndexLines(): string[] {
       'needs_gui=false 表示不需要 GUI 租约（只读 op 仍需 addon 在线），headless=true 表示可走本地无头车道（args.file）。',
   )
   L.push(
-    '工具参数细节（重工具的长尾说明）：args={tool:"blender_run"}；可查 ' +
+    '工具参数细节（重工具的长尾说明）：args={tool:"job"}；可查 ' +
       Object.keys(TOOL_DETAIL).join(' / ') +
       '。',
   )

@@ -167,7 +167,7 @@ function sequenceRejections(args: Record<string, unknown>): Failure | null {
       '要边跑脚本边看，用 blender_py 的 see:true，或分两步：blender_py → blender_see mode=sequence',
     )
   if (has(args.camera))
-    return invalidParams('sequence 不支持 camera', '见 blender_run(kind=render)')
+    return invalidParams('sequence 不支持 camera', '见 blender_job(action="submit", kind="render")')
   return null
 }
 
@@ -371,7 +371,7 @@ export function validate(rawArgs: Record<string, unknown>): Plan | Failure {
     if (viewpoint !== 'viewport' && viewpoint !== 'custom')
       return invalidParams(
         'sequence 只支持 viewpoint=viewport 或 custom',
-        '相机动画请用 blender_run(kind=render, camera=..., frames=[start,end])；sequence 必须显式给 viewpoint',
+        '相机动画请用 blender_job(action="submit", kind="render", render={camera:..., frames:[start,end]})；sequence 必须显式给 viewpoint',
       )
     return buildSequence(args, viewpoint as 'viewport' | 'custom')
   }

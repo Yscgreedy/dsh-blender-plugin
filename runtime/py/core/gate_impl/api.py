@@ -65,7 +65,7 @@ def gate_checkpoint(label=None, note=""):
         if not isinstance(r, dict):
             return _j({"ok": False, "op": "checkpoint", "error": "txn.snapshot 返回类型异常"})
         r["op"] = "checkpoint"
-        r["hint"] = "拓扑类改动前拿到这个 snapshot；失败时可 blender_session(action='txn', op='restore', label=…)"
+        r["hint"] = "拓扑类改动前拿到这个 snapshot；失败时可 blender_tx(op='rollback', label=…)"
         return _j(r)
     except Exception as e:
         return _j({"ok": False, "op": "checkpoint", "error": "%s: %s" % (type(e).__name__, str(e)[:240])})

@@ -152,7 +152,7 @@ export function channelRepro(params: Record<string, unknown>): string {
     parts.push(key + '=' + jsonLiteral(value))
   }
   if (!parts.some((p) => p.startsWith('channels='))) parts.push('channels=["render"]')
-  return 'blender_run(' + parts.join(', ') + ')'
+  return 'blender_job(' + parts.join(', ') + ')'
 }
 
 function asMetrics(raw: unknown): ChannelMetrics | null {

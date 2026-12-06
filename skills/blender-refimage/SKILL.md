@@ -71,7 +71,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
       ref:"ref.png", render:"render.png", px_per_mm:0.16
     })
 
-注意：IoU 只是单视轮廓的必要条件；还要用尺寸/接口/装配门交叉验证。以上 op 需要 ready 的 GUI 会话；纯后台跑用 blender_run(kind="headless") 提交等价脚本，产物按 job id 收。
+注意：IoU 只是单视轮廓的必要条件；还要用尺寸/接口/装配门交叉验证。以上 op 需要 ready 的 GUI 会话；纯后台跑用 blender_job(action="submit", kind="headless") 提交等价脚本，产物按 job id 收。
 
 ### Recipe 5.4 Seedance 参考包（4 视图 + 转台 MP4）
 

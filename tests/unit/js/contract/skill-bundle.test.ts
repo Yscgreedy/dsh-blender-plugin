@@ -235,4 +235,12 @@ describe('bundled skill provider', () => {
     expect(direct.name).toBe(bs.provider)
     expect(() => bs.register({ logger: { warn() {} } })).not.toThrow()
   })
+
+  it('does not reference deprecated blender_run or action="txn" in any SKILL.md', () => {
+    for (const dir of skillDirs()) {
+      const raw = fs.readFileSync(path.join(SKILLS_DIR, dir, 'SKILL.md'), 'utf8')
+      expect(raw, dir).not.toContain('blender_run')
+      expect(raw, dir).not.toMatch(/action=["']?txn\b/)
+    }
+  })
 })
