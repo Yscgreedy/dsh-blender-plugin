@@ -7,7 +7,7 @@ import type { SelectionStoreView } from '../host/index.js'
 import type { SessionRegistry } from '../../core/sessions/registry.js'
 import type { JobQueue } from '../../core/queue/manager.js'
 
-export type JsonFn = (res: ServerResponse, code: number, obj: unknown) => void
+export type JsonFn = (res: ServerResponse, code: number, obj: unknown, origin?: unknown) => void
 export type HostJsonFn = (res: ServerResponse, code: number, obj: unknown, origin?: unknown) => void
 export type StreamJsonFn = (
   res: ServerResponse,
@@ -71,6 +71,14 @@ export interface HttpRouteDeps {
   gatewayOwner: () => { hostId: string; pid: number; startedAt: number } | null
   /** Exit/close hooks for action=reload|shutdown; the process entry opens selfExit. */
   gatewayControl: GatewayControlPort
+  /**
+   * 面板的 trace 开关（可选）：读状态 + 就地换 recorder。
+   * 缺省时 /lease?action=trace_panel 仍给配置文件的结论（wired=false），写入回 503。
+   */
+  traceControl?: {
+    view: () => Record<string, unknown>
+    set: (mode: unknown) => Record<string, unknown>
+  } | null
 }
 
 export { objArg } from './ports.js'

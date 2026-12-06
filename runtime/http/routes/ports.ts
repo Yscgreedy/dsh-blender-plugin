@@ -10,7 +10,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { HttpStats } from '../config.js'
 
-export type JsonFn = (res: ServerResponse, code: number, obj: unknown) => void
+export type JsonFn = (res: ServerResponse, code: number, obj: unknown, origin?: unknown) => void
 export type StreamJsonFn = (
   res: ServerResponse,
   producer: () => Promise<unknown>,

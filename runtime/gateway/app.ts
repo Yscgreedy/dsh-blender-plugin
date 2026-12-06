@@ -16,7 +16,8 @@ import { installPresencePublisher } from './presence-push.js'
 import { gatewayInstances } from '../transport/addon-handshake.js'
 import { createRouter } from '../http/router.js'
 import { createTraceRecorder } from '../http/trace.js'
-import type { TraceRecorder } from '../http/trace.js'
+import { setTraceMode, tracePanelPayload, traceSettingView } from '../core/sessions/trace-policy.js'
+import type { TraceRecorder, TraceSink } from '../http/trace.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
 import type { EngineSurface } from '../core/engine/types.js'
@@ -37,6 +38,26 @@ export interface GatewayAppOptions extends AddonGatewayOptions {
   trace?: TraceRecorder | null
 }
 
+/**
+ * 装上 trace：装配 recorder、把「可换的引用」交给路由器、把控制器交给 /lease。
+ *
+ * 为什么是「槽位 + sink」而不是一个常量 recorder：面板可以在 off ↔ 1/verbose 之间切，
+ * 而 createTraceRecorder 对 off 返回 null —— 对象本身存在与否都会变。路由器只认
+ * TraceSink（mode 现读、record/flush 转发），所以换 recorder 不需要重建 server。
+ */
+function installTrace(opts: GatewayAppOptions, E: HttpRouteDeps): TraceSink {
+  const slot = { current: resolveTrace(opts) }
+  E.traceControl = makeTraceControl(slot, CFG.workDirWsl)
+  return {
+    // 每次调用现读槽位：面板一改，下一次请求就按新模式记录，不必重启。
+    get mode() {
+      return slot.current ? slot.current.mode : 'off'
+    },
+    record: (entry) => (slot.current ? slot.current.record(entry) : Promise.resolve()),
+    flush: () => (slot.current ? slot.current.flush() : Promise.resolve()),
+  }
+}
+
 export interface GatewayApp {
   server: Server
   engine: EngineSurface
@@ -48,7 +69,8 @@ export interface GatewayApp {
   host: string
   routes: string[]
   owner: GatewayOwner | null
-  trace: TraceRecorder | null
+  /** 面板可换的 trace 出口（off 时 mode='off'、不落盘）。 */
+  trace: TraceSink
   close: () => void
 }
 
@@ -126,6 +148,43 @@ function resolveTrace(opts: GatewayAppOptions): TraceRecorder | null {
   return opts.trace !== undefined
     ? opts.trace
     : createTraceRecorder({ mode: CFG.trace.mode, workDir: CFG.workDirWsl })
+}
+
+/**
+ * 面板的 trace 开关：把「面板点了」直接落到**活着的** recorder 上。
+ *
+ * 两种切换形态：
+ *   · off ↔ 1/verbose：recorder 的**存在与否**变了（createTraceRecorder 对 off 返回 null），
+ *     只能换整个对象 —— 所以这里持有一个可变槽，路由器每次调用时读它；
+ *   · 1 ↔ verbose：同一个 recorder 改 mode 即可（请求/响应体的采集口径跟着变）。
+ * 写盘与注释都在 setTraceMode 里（只碰配置文件 trace 一个键，写前留 .bak）。
+ */
+function makeTraceControl(slot: { current: TraceRecorder | null }, workDir: string) {
+  return {
+    view: () => tracePanelPayload(traceSettingView(slot.current ? slot.current.mode : 'off'), true),
+    set: (mode: unknown): Record<string, unknown> => {
+      const written = setTraceMode(mode)
+      if (!written.ok) return { ...written, trace: null }
+      const next = written.mode || 'off'
+      if (next === 'off') {
+        slot.current = null
+      } else if (slot.current) {
+        slot.current.setMode(next)
+      } else {
+        slot.current = createTraceRecorder({ mode: next, workDir })
+      }
+      return {
+        ok: true,
+        mode: next,
+        effective: 'immediate',
+        file: written.file,
+        backup: written.backup,
+        previous: written.previous,
+        created: written.created,
+        trace: tracePanelPayload(traceSettingView(next), true),
+      }
+    },
+  }
 }
 
 /** Build the Gateway app without listening; tests and the process entry share it. */
@@ -215,7 +274,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
       pid: process.pid,
     },
   }
-  const trace = resolveTrace(opts)
+  const trace = installTrace(opts, E)
   const routes = createRoutes(E)
   const server = http.createServer(
     createRouter({ HOST: host, PORT: port, bump, routes, sessionRegistry, trace }),

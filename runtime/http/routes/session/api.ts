@@ -23,6 +23,10 @@ import {
   resolveConsentPolicy,
   setConsentPolicy,
 } from '../../../core/sessions/consent-policy.js'
+import { tracePanelPayload, traceSettingView } from '../../../core/sessions/trace-policy.js'
+import { forbiddenOrigin, panelOriginAllowed } from './panel-origin.js'
+import type { SessionApiResult } from './panel-origin.js'
+import { traceAction } from './trace-switch.js'
 
 function statusFor(result: AvailabilityFailure): number {
   if (result.code === 'invalid_params') return 400
@@ -40,30 +44,6 @@ function targetCaller(payload: Record<string, unknown>, base: CallerIdentity): C
   return { hostId, dshSessionId, agentId, parentAgentId, role: 'subagent' }
 }
 
-export interface SessionApiResult {
-  status: number
-  body: Record<string, unknown>
-  /**
-   * True when the response answers a browser (the session panel): the lease
-   * route then adds the host CORS headers so the page can read it.
-   */
-  cors?: boolean
-}
-
-/**
- * Loopback origins the session panel may be served from. A browser page on any
- * other origin gets no data and no decision: the panel's handle is not a public
- * capability. Requests without an Origin (the human's curl, an agent call) are
- * not browsers and keep the pre-panel behaviour.
- */
-const PANEL_ORIGIN_RE = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|dsh-app:\/\/app)$/
-
-export function panelOriginAllowed(origin: unknown): boolean {
-  const raw = String(origin || '').trim()
-  if (!raw) return true
-  return PANEL_ORIGIN_RE.test(raw)
-}
-
 /** Gateway 控制面（reload / shutdown）：由 /lease 路由注入，不属于会话注册表。 */
 export interface SessionControl {
   /** 回执自带 ok/code 字段（与 SessionResult 同构），直接当 body 透给调用方。 */
@@ -71,6 +51,17 @@ export interface SessionControl {
   shutdown: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Base URL of this Gateway (for the human consent command in a receipt). */
   httpBase?: string
+  /**
+   * 面板的 trace 开关（2026-12-05）：读当前状态 / 换模式。
+   *
+   * 换模式必须落到**活着的** Gateway 上 —— 面板点了之后下一次调用就被记录，
+   * 不靠重启（重启会掉 Blender 会话，正是原来「只能用环境变量」的那道槛）。
+   * 未接线时面板只显示配置文件的结论、不提供写入。
+   */
+  trace?: {
+    view: () => Record<string, unknown>
+    set: (mode: unknown) => Record<string, unknown>
+  } | null
   /**
    * 作业队列（观测数据，台账 B）：`action=list` 的 crew[] 靠它数 running/queued。
    * 缺失 / 取不到时 crew 照出、计数按 0 —— list 永远不因队列失败。
@@ -206,16 +197,24 @@ function humanConsentAction(
   payload: Record<string, unknown>,
   origin: unknown,
   jobQueue?: CrewJobSource | null,
+  control?: SessionControl,
 ): SessionApiResult | null {
   if (action === 'consent_panel') {
     if (!panelOriginAllowed(origin)) return forbiddenOrigin('a session panel read', origin)
+    const panel = withPanelCrew(
+      registry.consentPanel(String(payload.dshSessionId || payload.sessionId || '')),
+      jobQueue,
+    )
+    // trace 开关与待批准同一份轮询：面板不必为它多开一条请求。
+    // 有控制器时以**活的** recorder 为准（面板刚切过、文件还没写的窗口里也不骗人）。
+    const controller = control && control.trace ? control.trace : null
     return {
       status: 200,
       cors: true,
-      body: withPanelCrew(
-        registry.consentPanel(String(payload.dshSessionId || payload.sessionId || '')),
-        jobQueue,
-      ),
+      body: {
+        ...panel,
+        trace: controller ? controller.view() : tracePanelPayload(traceSettingView(), false),
+      },
     }
   }
   if (action === 'consent_policy_set') return policySetAction(payload, origin)
@@ -285,6 +284,8 @@ const HUMAN_ONLY_ACTIONS = new Set([
   // The panel may switch the policy; an agent that could switch it to auto has
   // no gate at all. Same 403 as a self-approval.
   'consent_policy_set',
+  // The panel switches trace; an agent cannot turn off/on how it is observed.
+  'trace_set',
 ])
 
 function humanOnlyRefusal(action: string, payload: Record<string, unknown>): SessionApiResult {
@@ -307,21 +308,6 @@ function humanOnlyRefusal(action: string, payload: Record<string, unknown>): Ses
         request_id: payload.requestId || payload.handle || null,
         caller: callerView(currentCaller() as CallerIdentity),
       },
-    },
-  }
-}
-
-/** One refusal shape for every panel action reached from a foreign origin. */
-function forbiddenOrigin(what: string, origin?: unknown): SessionApiResult {
-  return {
-    status: 403,
-    cors: true,
-    body: {
-      ok: false,
-      code: 'origin_not_allowed',
-      root_cause: what + ' from this origin is not accepted',
-      fix: 'use the session panel of the DSH conversation (loopback origin), or the terminal command from the receipt',
-      evidence: { origin: origin === undefined ? null : String(origin || '') },
     },
   }
 }
@@ -350,7 +336,8 @@ export async function dispatchSessionAction(
   const caller = currentCaller()
   if (!caller) {
     const human =
-      humanConsentAction(registry, action, payload, origin, control?.jobQueue) ||
+      humanConsentAction(registry, action, payload, origin, control?.jobQueue, control) ||
+      traceAction(action, payload, origin, control) ||
       humanLockAction(registry, action, payload, origin)
     if (human) return human
     return {

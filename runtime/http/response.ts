@@ -4,13 +4,19 @@ import { normalizeAvailability } from '../core/availability.js'
 import { currentTrace, recordTraceRequestBody, recordTraceResponse } from './trace.js'
 // HTTP 响应原语：JSON / ndjson 流式 / 请求体读取 / 宿主 CORS。
 // 状态码、content-type、cache-control、心跳间隔（15 s）、body 上限（4 MiB）全部不变。
-function json(res: ServerResponse, code: number, obj: unknown): void {
+/**
+ * `origin`：浏览器也要读的路由（面板的 /health、/status、/doctor）把请求的 Origin 传进来，
+ * 响应就带 §1.1 的宿主 CORS 允许名单；不传（终端 / 宿主调用）时响应头与以前逐字相同。
+ * 归一化与 trace 响应记录不因 CORS 而变 —— 这是它与 `hostJson` 的唯一区别。
+ */
+function json(res: ServerResponse, code: number, obj: unknown, origin?: unknown): void {
   const normalized = normalizeAvailability(obj)
   const body = JSON.stringify(normalized)
   recordTraceResponse(normalized, body)
   res.writeHead(code, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...(origin === undefined ? {} : hostCorsHeaders(origin)),
   })
   res.end(body)
 }

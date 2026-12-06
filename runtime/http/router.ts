@@ -8,7 +8,7 @@ import { callerInstanceId } from './target.js'
 import { runWithInstance } from '../transport/instance-target.js'
 import type { SessionRegistry } from '../core/sessions/registry.js'
 import { buildTraceRecord, runWithTrace, shouldTraceCall } from './trace.js'
-import type { TraceCapture, TraceRecorder } from './trace.js'
+import type { TraceCapture, TraceSink } from './trace.js'
 
 export interface RouteDef {
   method?: string | null
@@ -24,8 +24,13 @@ export interface RouterDeps {
   routes: RouteDef[]
   /** Gateway 装配好的会话注册表：调用方会话 → 目标 Blender 实例。 */
   sessionRegistry?: SessionRegistry | null
-  /** Opt-in 会话调用分布统计写入器（#58）；未启用时为 null，零开销。 */
-  trace?: TraceRecorder | null
+  /**
+   * Opt-in 会话调用分布统计写入器（#58）；未启用时为 null，零开销。
+   *
+   * 收 TraceSink 而不是 TraceRecorder：Gateway 会在面板切模式时把底层 recorder 换掉，
+   * 交给路由器的始终是一个稳定对象（mode 现读、record 转发）。
+   */
+  trace?: TraceSink | null
 }
 export function createRouter(E: RouterDeps) {
   const routes = E.routes
@@ -47,7 +52,7 @@ export function createRouter(E: RouterDeps) {
         const exec = () =>
           runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
         // 只记录模型调用：UI 轮询没有 x-dsh-* 头，宿主控制路径是 host-control，两者都不建 capture。
-        if (!E.trace || !shouldTraceCall(p, caller)) {
+        if (!E.trace || E.trace.mode === 'off' || !shouldTraceCall(p, caller)) {
           await exec()
         } else {
           const cap: TraceCapture = {

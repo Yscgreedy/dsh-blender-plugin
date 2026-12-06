@@ -56,6 +56,23 @@ describe('declarative env schema', () => {
 })
 
 describe('schema gates', () => {
+  // 2026-12-05 现场：trace 原本只有环境变量一个入口，而用户最自然的打开方式是写
+  // `~/.dsh/.env` —— 恰是 DSH 宿主唯一的硬错误路径（整个 `DSH_` 前缀 bootstrap-only，
+  // 启动期直接抛 DesktopHostFatalError）。所以「运行期消费的配置键」必须有 fileKey：
+  // 只有 .env 一个入口等于把用户往炸机的路上推。这条门锁住那个缺口。
+  it('gives every runtime config key a file key, not an env-only entry point', () => {
+    const ENV_ONLY = new Set<string>([
+      // 配置文件自身的路径：它只能来自启动环境
+      'DSH_BLENDER_CONFIG',
+    ])
+    const missing: string[] = []
+    for (const [name, setting] of Object.entries(ENV_SCHEMA)) {
+      if (setting.owner !== 'config') continue
+      if (setting.fileKey === null && !ENV_ONLY.has(name)) missing.push(name)
+    }
+    expect(missing).toEqual([])
+  })
+
   it('leaves no undeclared direct process.env read in runtime/config.ts', () => {
     const direct = [...CONFIG_SOURCE.matchAll(/process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g)].map(
       (m) => m[1],
@@ -221,6 +238,7 @@ describe('runtime/config.ts resolved through the env schema', () => {
       DSH_BLENDER_HTTP_PORT: null,
       DSH_BLENDER_ADDON_PROTOCOL: null,
       DSH_BLENDER_CONFIG: path.join(FAKE_HOME, 'does-not-exist.json'),
+      DSH_BLENDER_TRACE: null,
     })
   })
 
@@ -229,5 +247,26 @@ describe('runtime/config.ts resolved through the env schema', () => {
     expect(out1.trace).toEqual({ mode: '1', source: 'env:DSH_BLENDER_TRACE' })
     const outV = resolvedConfig({ DSH_BLENDER_TRACE: 'verbose' })
     expect(outV.trace).toEqual({ mode: 'verbose', source: 'env:DSH_BLENDER_TRACE' })
+  })
+
+  // 2026-12-05 现场：DSH 宿主的 loadLayeredEnv 把整个 `DSH_` 前缀当 bootstrap-only，
+  // 在 ~/.dsh/.env 写 DSH_BLENDER_TRACE=1 会让宿主启动期抛错。所以 trace 必须有
+  // 「配置文件」这条路 —— 否则打开它的唯一入口正好是唯一会炸的那条。
+  it('reads trace from the plugin config file when no env override is present', () => {
+    const file = path.join(FAKE_HOME, 'trace-config.json')
+    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+    const out = resolvedConfig({ DSH_BLENDER_CONFIG: file })
+    expect(out.trace).toEqual({ mode: '1', source: 'file:' + file + ':trace' })
+    // 诊断口径：env 快照仍是 null，说明生效的是配置文件而不是 .env
+    expect(out.env.DSH_BLENDER_TRACE).toBeNull()
+  })
+
+  it('accepts the object form {"trace":{"mode":"verbose"}} and lets env win', () => {
+    const file = path.join(FAKE_HOME, 'trace-config-obj.json')
+    fs.writeFileSync(file, JSON.stringify({ trace: { mode: 'verbose' } }), 'utf8')
+    const out = resolvedConfig({ DSH_BLENDER_CONFIG: file })
+    expect(out.trace).toEqual({ mode: 'verbose', source: 'file:' + file + ':trace' })
+    const overridden = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'off' })
+    expect(overridden.trace).toEqual({ mode: 'off', source: 'env:DSH_BLENDER_TRACE' })
   })
 })

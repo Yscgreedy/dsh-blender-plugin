@@ -14,6 +14,15 @@
  * runtime/config-queue.ts 在自己的解析器里声明它们（含 invalid:env 的降级口径），
  * 本模块不复写第二份。WSL_DISTRO_NAME / LOCALAPPDATA 也不是配置键：平台事实在
  * runtime/config/platform.ts。
+ *
+ * `.env` 边界（2026-12-05 现场）：DSH 宿主的 env 分层加载器把**整个 `DSH_` 前缀**当
+ * bootstrap-only —— `~/.dsh/.env` 或工程目录 `.env` 里出现任何 `DSH_*` 名字，宿主在启动期
+ * 直接抛错（loadLayeredEnv → DesktopHostFatalError），进程起不来。因此本表里的键一律不能
+ * 靠 `.env` 生效，只有两条合法路径：
+ *   ① **启动环境导出**（cmd `set X=… && dsh.exe` / PowerShell `$env:X=…` / bash `export X=…`）；
+ *   ② 声明了 `fileKey` 的键走**插件配置文件**（`~/.dsh/dsh-blender.config.json`）。
+ * 判据：凡是「运行期可改、不决定进程怎么启动」的开关都必须给 fileKey —— 否则它唯一的入口
+ * 就是启动环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路（trace 就是这么炸的）。
  */
 
 /** 一条环境变量的声明。表里每个字段都要能被单测对拍，不许写「仅供参考」的字段。 */
@@ -110,7 +119,7 @@ export const ENV_SCHEMA = {
     docGap: null,
   },
   DSH_BLENDER_TRACE: {
-    fileKey: null,
+    fileKey: 'trace',
     fallback: null,
     owner: 'config',
     docGap: null,
