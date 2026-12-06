@@ -7,6 +7,7 @@ import {
   setTraceMode,
   traceWriteTarget,
 } from '../../../runtime/core/sessions/trace-policy.js'
+import { CONFIG_FILES } from '../../../runtime/config.js'
 import { createTraceRecorder } from '../../../runtime/http/trace.js'
 
 // 面板的 trace 开关（2026-12-05）。
@@ -102,6 +103,7 @@ describe('trace switch in the session panel', () => {
   it('falls back to the shipped config list when DSH_BLENDER_CONFIG is unset', () => {
     const target = traceWriteTarget({})
     expect(target.file).toMatch(/dsh-blender\.config\.json$/)
+    expect(CONFIG_FILES).toContain(target.file)
   })
 })
 

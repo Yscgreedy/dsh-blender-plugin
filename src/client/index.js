@@ -673,30 +673,30 @@ window.__ModuleLoader__.load({
       var mode = String(t.mode || 'off')
       var locked = t.locked === true
       var wired = t.wired !== false
+      var dir = t.trace_dir || t.traceDir
+      var target = t.write_target || t.writeTarget
+      var lockEnv = String(t.lock_env || t.lockEnv || 'DSH_BLENDER_TRACE')
+      var src = String(t.source || 'default')
       return {
         mode: mode,
         modes: ['off', '1', 'verbose'],
         modeLabel: mode === '1' ? '1（元数据）' : mode === 'verbose' ? 'verbose（含摘要）' : 'off',
-        source: String(t.source || 'default'),
-        sourceLabel:
-          mode +
-          ' · ' +
-          String(t.source || 'default') +
-          (t.trace_dir ? ' · ' + shortPath(String(t.trace_dir)) : ''),
+        source: src,
+        sourceLabel: mode + ' · ' + src + (dir ? ' · ' + shortPath(String(dir)) : ''),
         locked: locked,
-        lockEnv: locked ? String(t.lock_env || 'DSH_BLENDER_TRACE') : null,
+        lockEnv: locked ? lockEnv : null,
         writable: !locked && t.writable !== false && wired,
         wired: wired,
-        target: t.write_target ? String(t.write_target) : null,
-        dir: t.trace_dir ? String(t.trace_dir) : null,
+        target: target ? String(target) : null,
+        dir: dir ? String(dir) : null,
         note: locked
           ? '被启动环境 ' +
-            String(t.lock_env || 'DSH_BLENDER_TRACE') +
+            lockEnv +
             ' 锁定：面板只读（那个变量只能 export 后启动，写进 .env 会让宿主起不来）'
           : !wired
             ? '这个 Gateway 装配时没有接上 trace 控制器：重启后端后再切'
             : '写入 ' +
-              String(t.write_target || '配置文件') +
+              String(target || '配置文件') +
               '，改完立即生效、不重启；只有模型调用会记录（UI 轮询不算）',
       }
     }
@@ -2083,10 +2083,8 @@ window.__ModuleLoader__.load({
             '点「运行诊断」取 /status + /doctor：版本自证、addon 就绪、缺失前提、配置与修法（只读，不 spawn 任何进程）',
           ),
         ]
-      var kids = [
-        kvRow(h, '插件', dg.headLine, 'diag-line'),
-        kvRow(h, 'Blender', dg.blenderLine, 'diag-blender'),
-      ]
+      var kids = [kvRow(h, '插件', dg.headLine, 'diag-line')]
+      if (dg.blenderLine) kids.push(kvRow(h, 'Blender', dg.blenderLine, 'diag-blender'))
       if (dg.error) kids.push(alertBox(h, 'err', dg.error, 'diag-err'))
       if (dg.summary) kids.push(alertBox(h, 'warn', dg.summary, 'diag-summary'))
       if (dg.fix) kids.push(kvRow(h, '修法', dg.fix, 'diag-fix'))
@@ -2636,7 +2634,7 @@ window.__ModuleLoader__.load({
             var r = await postTrace(mode)
             var body = r && r.body ? r.body : {}
             if (!r.ok || body.ok !== true)
-              setError(String(body.root_cause || body.code || '调用统计没有改成功'))
+              setError(String(body.root_cause || body.error || body.code || '调用统计没有改成功'))
             else setError('')
             await refreshFeed(sessionId)
           } catch (e) {

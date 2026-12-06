@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { dispatchSessionAction } from '../../../runtime/http/routes/session/api.js'
 import { createLeaseHandler } from '../../../runtime/http/routes/session/close.js'
+import { runWithCaller } from '../../../runtime/http/caller.js'
 import { setTraceMode, traceSettingView } from '../../../runtime/core/sessions/trace-policy.js'
 
 // 面板 trace 开关的**传输面**：GET /lease?action=trace_panel 读状态，
@@ -161,5 +162,33 @@ describe('/lease trace actions', () => {
     )
     expect(res.status).toBe(200)
     expect((res.body.trace as Record<string, unknown>).mode).toBe('off')
+  })
+
+  it('returns 409 with code and root_cause on invalid trace_set mode', async () => {
+    const file = path.join(tmpDir(), 'cfg.json')
+    const res = await dispatchSessionAction(
+      registry,
+      'trace_set',
+      { mode: 'loud' },
+      control(file),
+      'http://127.0.0.1:51822',
+    )
+    expect(res.status).toBe(409)
+    expect(res.body.ok).toBe(false)
+    expect(res.body.code).toBe('trace_write_failed')
+    expect(String(res.body.root_cause)).toContain('off | 1 | verbose')
+  })
+
+  it('refuses an agent caller (DSH identity headers) trying to flip trace_set', async () => {
+    const file = path.join(tmpDir(), 'cfg.json')
+    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+    const res = await runWithCaller(
+      { hostId: 'h1', dshSessionId: 's1', agentId: 'a1', role: 'main' },
+      () => dispatchSessionAction(registry, 'trace_set', { mode: 'off' }, control(file), undefined),
+    )
+    expect(res.status).toBe(403)
+    expect(res.body.ok).toBe(false)
+    expect(res.body.code).toBe('consent_human_only')
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).trace).toBe('1')
   })
 })

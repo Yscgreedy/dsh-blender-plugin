@@ -10,6 +10,7 @@
 // 环境变量在时面板只显示、不改（写了也会被 env 盖掉，那是撒谎）；改的是配置文件，
 // 与 consent 策略面板同一条纪律：只写一个键、先留 .bak、只答回环来源。
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { CONFIG_FILES, CFG } from '../../config.js'
 import { isRecord } from '../../foundation/json.js'
@@ -39,6 +40,23 @@ export interface TraceSettingView {
   note: string
 }
 
+/** HTTP / 面板线格式（snake_case，与 consentPanel().policy 口径一致）。 */
+export function tracePanelPayload(view: TraceSettingView, wired: boolean): Record<string, unknown> {
+  return {
+    mode: view.mode,
+    source: view.source,
+    locked: view.locked,
+    lock_env: view.lockEnv,
+    lock_value: view.lockValue,
+    writable: view.writable,
+    write_target: view.writeTarget,
+    write_target_exists: view.writeTargetExists,
+    trace_dir: view.traceDir,
+    note: view.note,
+    wired,
+  }
+}
+
 const TRACE_ENV = 'DSH_BLENDER_TRACE'
 
 /** 配置文件写入目标，按人最容易找到的顺序（与 consent 策略同一个口径）。 */
@@ -51,7 +69,7 @@ export function traceWriteTarget(env: NodeJS.ProcessEnv = process.env): {
   for (const file of CONFIG_FILES) {
     if (fs.existsSync(file)) return { file, exists: true }
   }
-  return { file: path.join(CFG.workDirWsl, 'dsh-blender.config.json'), exists: false }
+  return { file: path.join(os.homedir(), '.dsh', 'dsh-blender.config.json'), exists: false }
 }
 
 function fileTraceMode(file: string): TraceMode | null {

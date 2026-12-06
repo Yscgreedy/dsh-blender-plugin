@@ -23,7 +23,7 @@ import {
   resolveConsentPolicy,
   setConsentPolicy,
 } from '../../../core/sessions/consent-policy.js'
-import { traceSettingView } from '../../../core/sessions/trace-policy.js'
+import { tracePanelPayload, traceSettingView } from '../../../core/sessions/trace-policy.js'
 import { forbiddenOrigin, panelOriginAllowed } from './panel-origin.js'
 import type { SessionApiResult } from './panel-origin.js'
 import { traceAction } from './trace-switch.js'
@@ -213,7 +213,7 @@ function humanConsentAction(
       cors: true,
       body: {
         ...panel,
-        trace: controller ? controller.view() : { ...traceSettingView(), wired: false },
+        trace: controller ? controller.view() : tracePanelPayload(traceSettingView(), false),
       },
     }
   }
@@ -284,6 +284,8 @@ const HUMAN_ONLY_ACTIONS = new Set([
   // The panel may switch the policy; an agent that could switch it to auto has
   // no gate at all. Same 403 as a self-approval.
   'consent_policy_set',
+  // The panel switches trace; an agent cannot turn off/on how it is observed.
+  'trace_set',
 ])
 
 function humanOnlyRefusal(action: string, payload: Record<string, unknown>): SessionApiResult {

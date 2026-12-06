@@ -33,12 +33,12 @@ const CLIENT = path.join(ROOT, 'src', 'client', 'index.js')
  * 写路径 postTrace、策略区下方的一行三态按钮。理由：这个开关原先只有 .env 一个入口，
  * 而 .env 里的 DSH_* 会让宿主启动失败；放进面板是让「能开」与「不会炸」同时成立的
  * 最小改动，不值得为这 110 行先去拆客户端包（拆分仍未做，ratchet 继续只许降）。
- * 2026-12-06 抬到 3294：会话面板视觉重做 + 「health：Failed to fetch」的错误文案。
+ * 2026-12-06 抬到 3294（随后收紧到 3292）：会话面板视觉重做 + 「health：Failed to fetch」的错误文案。
  * 新增的是接 DSH 宿主设计令牌（--dsw-alias-*，明暗主题通吃）的样式表、状态胶囊 / 字段行 /
  * 提示块三个小件、按钮工厂（把重复的小按钮收拢成一行调用）与 fetchFailureText（浏览器原话
- * 翻成带修法的一句话）。重复标记已用工厂收过一遍，净增 126 行；拆分客户端包仍未做。
+ * 翻成带修法的一句话）。重复标记已用工厂收过一遍，净增 124 行；拆分客户端包仍未做。
  */
-const CLIENT_LINE_CEILING = 3294
+const CLIENT_LINE_CEILING = 3292
 
 function die(message, code) {
   console.error(message)

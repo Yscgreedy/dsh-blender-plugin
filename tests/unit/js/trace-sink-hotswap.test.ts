@@ -74,11 +74,15 @@ describe('a switchable trace sink on the live router', () => {
   it('stops and resumes writing as the slot changes, without rebuilding the router', async () => {
     const workDir = tmpDir()
     const slot: { current: ReturnType<typeof createTraceRecorder> } = { current: null }
+    let recordCalls = 0
     const sink = {
       get mode() {
         return slot.current ? slot.current.mode : ('off' as const)
       },
-      record: (entry: any) => (slot.current ? slot.current.record(entry) : Promise.resolve()),
+      record: (entry: any) => {
+        recordCalls += 1
+        return slot.current ? slot.current.record(entry) : Promise.resolve()
+      },
       flush: () => (slot.current ? slot.current.flush() : Promise.resolve()),
     }
     const router = createRouter({
@@ -100,28 +104,32 @@ describe('a switchable trace sink on the live router', () => {
     const server = http.createServer(router)
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     try {
-      // ① 装配时 off：一次调用都不落盘
+      // ① 装配时 off：一次调用都不落盘，且 router 快路径不调用 sink.record
       expect(await sendAct(server)).toBe(200)
       expect(traceLines(workDir).length).toBe(0)
+      expect(recordCalls).toBe(0)
 
       // ② 面板打开（等价于 trace_set mode=1）：下一次调用就记下来
       slot.current = createTraceRecorder({ mode: '1', workDir })
       expect(await sendAct(server)).toBe(200)
       await slot.current!.flush()
       expect(traceLines(workDir).length).toBe(1)
+      expect(recordCalls).toBe(1)
 
-      // ③ 面板关掉：不再增长，且 mode 现读为 off
+      // ③ 面板关掉：不再增长，且 mode 现读为 off，router 快路径不再调用 sink.record
       slot.current!.setMode('off')
       expect(sink.mode).toBe('off')
       expect(await sendAct(server)).toBe(200)
       await slot.current!.flush()
       expect(traceLines(workDir).length).toBe(1)
+      expect(recordCalls).toBe(1)
 
       // ④ 换整个 recorder（off → verbose 的真实路径）：继续追加同一个文件
       slot.current = createTraceRecorder({ mode: 'verbose', workDir })
       expect(await sendAct(server)).toBe(200)
       await slot.current!.flush()
       expect(traceLines(workDir).length).toBe(2)
+      expect(recordCalls).toBe(2)
     } finally {
       await new Promise<void>((r) => server.close(() => r()))
     }

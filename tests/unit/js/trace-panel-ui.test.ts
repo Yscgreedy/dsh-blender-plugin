@@ -1,7 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import vm from 'node:vm'
 import { pkgPath } from '../../helpers/pkg'
+import { tracePanelPayload, traceSettingView } from '../../../runtime/core/sessions/trace-policy.js'
+
+const TMP_DIRS: string[] = []
+afterEach(() => {
+  while (TMP_DIRS.length) {
+    fs.rmSync(TMP_DIRS.pop()!, { recursive: true, force: true })
+  }
+})
 
 // 面板的 trace 开关（UI 面）：策略区下方一行三态按钮 + 来源 + 一句「改完立即生效」。
 //
@@ -189,5 +199,29 @@ describe('trace switch in the panel (UI)', () => {
     expect(source).toContain("action: 'trace_set'")
     expect(source).toContain("action: 'consent_policy_set'")
     void sandboxFetch
+  })
+
+  it('round-trips real traceSettingView() through tracePanelPayload() into panelModel/panelTree', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-ui-'))
+    TMP_DIRS.push(dir)
+    const file = path.join(dir, 'dsh-blender.config.json')
+    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+    const self = clientSelf()
+
+    const wire = tracePanelPayload(traceSettingView('off', { DSH_BLENDER_CONFIG: file }), true)
+    const { model, tree } = renderTree(self, panelPayload(wire))
+    expect(model.trace.mode).toBe('1')
+    expect(model.trace.target).toBe(file)
+    expect(model.trace.dir).toBeTruthy()
+    expect(texts(tree).join(' ')).toContain(file)
+
+    const lockedWire = tracePanelPayload(
+      traceSettingView('off', { DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' }),
+      true,
+    )
+    const locked = renderTree(self, panelPayload(lockedWire))
+    expect(locked.model.trace.locked).toBe(true)
+    expect(locked.model.trace.lockEnv).toBe('DSH_BLENDER_TRACE')
+    expect(locked.model.trace.writable).toBe(false)
   })
 })

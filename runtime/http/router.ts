@@ -52,7 +52,7 @@ export function createRouter(E: RouterDeps) {
         const exec = () =>
           runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
         // 只记录模型调用：UI 轮询没有 x-dsh-* 头，宿主控制路径是 host-control，两者都不建 capture。
-        if (!E.trace || !shouldTraceCall(p, caller)) {
+        if (!E.trace || E.trace.mode === 'off' || !shouldTraceCall(p, caller)) {
           await exec()
         } else {
           const cap: TraceCapture = {

@@ -16,7 +16,7 @@ import { installPresencePublisher } from './presence-push.js'
 import { gatewayInstances } from '../transport/addon-handshake.js'
 import { createRouter } from '../http/router.js'
 import { createTraceRecorder } from '../http/trace.js'
-import { setTraceMode, traceSettingView } from '../core/sessions/trace-policy.js'
+import { setTraceMode, tracePanelPayload, traceSettingView } from '../core/sessions/trace-policy.js'
 import type { TraceRecorder, TraceSink } from '../http/trace.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
@@ -161,7 +161,7 @@ function resolveTrace(opts: GatewayAppOptions): TraceRecorder | null {
  */
 function makeTraceControl(slot: { current: TraceRecorder | null }, workDir: string) {
   return {
-    view: () => ({ ...traceSettingView(slot.current ? slot.current.mode : 'off'), wired: true }),
+    view: () => tracePanelPayload(traceSettingView(slot.current ? slot.current.mode : 'off'), true),
     set: (mode: unknown): Record<string, unknown> => {
       const written = setTraceMode(mode)
       if (!written.ok) return { ...written, trace: null }
@@ -181,7 +181,7 @@ function makeTraceControl(slot: { current: TraceRecorder | null }, workDir: stri
         backup: written.backup,
         previous: written.previous,
         created: written.created,
-        trace: { ...traceSettingView(next), wired: true },
+        trace: tracePanelPayload(traceSettingView(next), true),
       }
     },
   }
