@@ -205,7 +205,7 @@ export function buildDisplayCapabilities(
   const fix = !enabled
     ? 'set features.virtualGui=on in dsh-blender.config.json (or DSH_BLENDER_VIRTUAL_GUI=on) after the platform prerequisites are installed'
     : !providerImplemented
-      ? 'virtual-gui provider is not implemented in this build; use user-gui or blender_run headless'
+      ? 'virtual-gui provider is not implemented in this build; use user-gui or blender_job headless'
       : requiredRows.length
         ? 'install the missing prerequisites: ' +
           requiredRows.map((p) => p.label + ' (' + p.install + ')').join('; ') +

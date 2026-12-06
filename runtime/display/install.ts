@@ -231,7 +231,7 @@ function planFor(
   if (status.id === 'mac-provider')
     return manualPlan(
       status,
-      'virtual-gui has no 3.1 provider on macOS; use user-gui or blender_run',
+      'virtual-gui has no 3.1 provider on macOS; use user-gui or blender_job',
     )
   return manualPlan(status, 'no automated installer for this prerequisite')
 }

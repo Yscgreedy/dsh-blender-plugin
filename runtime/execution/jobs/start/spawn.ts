@@ -25,7 +25,7 @@ export function spawnJobChild(
   // 不再让 spawn(null) 抛 Node 的原始 TypeError（路由/工具层拿不到可执行指引）。
   // P2-9：resolver 在缓存路径消失时重探测一次（版本被卸载不必重启后端）
   const exe = resolveBlenderExe() || (BLENDER_EXE as string | null)
-  assertBlenderExe(exe, blenderExeSource(), 'blender_run op=start')
+  assertBlenderExe(exe, blenderExeSource(), 'blender_job action=submit')
   const spawnOpts: SpawnOptions = {
     env: withWslEnv(
       baseChildEnv(Object.assign({}, p.envPairs)),

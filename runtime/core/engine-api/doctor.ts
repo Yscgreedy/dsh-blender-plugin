@@ -164,7 +164,7 @@ export function addonErrorDiagnosis(error: string): Record<string, unknown> {
         error +
         ' —— 通道本身仍在，按 addonError 处理（如操作已暂停 / 参数或脚本报错），不是 main-thread-busy。',
     fix: busy
-      ? '等渲染结束，或用 blender_op(op="render_wait") 等它；长渲染一开始就走 blender_run。不要按「主线程忙」反复重试，也不用 op=start（那只修 Gateway 进程）。'
+      ? '等渲染结束，或用 blender_op(op="render_wait") 等它；长渲染一开始就走 blender_job。不要按「主线程忙」反复重试，也不用 op=start（那只修 Gateway 进程）。'
       : '按 addonError 的具体报错修（例如在 DSH 里恢复被暂停的「AI 操作」；脚本/参数错误按报错改参数），不要按「主线程忙」重试。',
     hint: busy
       ? 'BUSY_RENDER：主线程命令会排队到超时，等渲染结束再发。'
@@ -201,7 +201,7 @@ function noAddonDiagnosis(instances: AddonInstanceView[]): Record<string, unknow
     instances: instances.map((x) => x.instanceId),
     summary:
       'Gateway 在，但没有 Blender addon 连接到 Gateway —— Blender 未启动、DSH Blender Bridge 扩展未启用/未连接，或仍在握手。',
-    fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12），确认扩展显示已连接 Gateway；纯渲染/批处理改用 blender_run。',
+    fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12），确认扩展显示已连接 Gateway；纯渲染/批处理改用 blender_job。',
     hint: 'Gateway /health 只证明 Gateway 进程存活，不代表 extension/bpy 可用。',
     error: 'no addon connected to Gateway',
   }

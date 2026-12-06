@@ -104,6 +104,6 @@ export function inspectHelp(): string {
     '  help（默认）：列出可执行的只读命令（name(args) / enabled / pause_safe / description）',
     '  command=<name> args={...}：执行一条只读命令（等同旧 blender_inspect 的只读面）',
     '内部传输命令（execute_code / get_viewport_screenshot / send_*）不列出、不可执行：',
-    '  执行 Python 用 blender_py；截图/看视口用 blender_see；作业用 blender_run。',
+    '  执行 Python 用 blender_py；截图/看视口用 blender_see；作业用 blender_job。',
   ].join(LF)
 }

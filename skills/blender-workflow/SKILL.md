@@ -22,7 +22,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 1. **看现状**：blender_inspect(command="get_scene_info") / blender_op(op="audit_scene")；确认单位、对象、已有资产。
 2. **查目录**：blender_op(op="catalog")；不确定就单族展开 args={family:"..."}；算子细节 <family>_help。
 3. **定流程**：按 §2 状态机选阶段；把阶段、输入、验收门写进任务卡。
-4. **选通道**：GUI 在就用 blender_py / blender_see 跑交互；GUI 不在就 blender_run 提交 headless 作业；plan op 在 GUI 会话里用 blender_op 执行。
+4. **选通道**：GUI 在就用 blender_py / blender_see 跑交互；GUI 不在就 blender_job(action="submit", kind="headless") 提交 headless 作业；plan op 在 GUI 会话里用 blender_op 执行。
 5. **执行一个可验证的小步**：优先 plan op；没有对应 op 才写 bpy/bmesh；每步尽量带回图片或数字。
 6. **读回执**：先读 verdict，再读 top_defects / failures / warnings / next；不要只读 ok。
 7. **过门**：audit_mesh → asm_scan → asm_gate/gate_run → visualreport；不过门不进入下一步。
@@ -60,11 +60,11 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 
 ### 1.4 GUI 优先；无头用后台作业
 
-- **默认先开 GUI**；只有没有人看画面/GUI 不可用时，才用 blender_run 提交后台作业。
+- **默认先开 GUI**；只有没有人看画面/GUI 不可用时，才用 blender_job 提交后台作业。
 - GUI 交互用固定会话：一次 attach，后面 blender_py / blender_see 都在同一会话里做；不要反复重连。
 - 后台作业小步提交：submit → wait/collect 拿日志与产物；长渲染/批量用 kind="render" 的声明式参数。
 - 每步 see 50–100 ms 是正常；几秒说明走错通道或会话未 ready。
-- 长活（>1 min/长渲染/批量）只走 blender_run；GUI 回路只做小步验证。
+- 长活（>1 min/长渲染/批量）只走 blender_job；GUI 回路只做小步验证。
 
 ### 1.5 spec / manifest 是架构的合同
 
@@ -189,9 +189,9 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 | 只看 ok 不看 verdict | ok 只表示跑完；degraded 被当通过 | 先读 verdict/state |
 | 把 skipped 当通过 | 门没跑过，等于没检查 | 补 args/overrides 或记未检查 |
 | 为让 scan=0 乱扩 allow | 真穿模被隐藏，交付后炸 | allow 必须有设计理由 |
-| GUI 不在就停工 | 后台作业能照常出图/产物 | blender_run(kind="headless") 提交后按 id 收 |
+| GUI 不在就停工 | 后台作业能照常出图/产物 | blender_job(action="submit", kind="headless") 提交后按 id 收 |
 | 每步换 session / 每步冷启动 | 慢且状态丢 | 固定 session + preload |
-| 长活同步硬等 | 客户端超时误判失败 | blender_run 提交后按 id 收 |
+| 长活同步硬等 | 客户端超时误判失败 | blender_job 提交后按 id 收 |
 | 改拓扑前不 snapshot | 无法回滚 | txn.snapshot / gate_checkpoint |
 | 用“看起来接上了”代替 manifest | 装配无法复检 | asm_manifest + 接口表 |
 | 交付不带 manifest/md5 | 不可复现 | asm_export/deliver_export |
@@ -209,7 +209,7 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
     4) 参考图先 img_digest/probe/measure/calib；无标定不许写 mm；
     5) 多件先 asm_manifest，再 asm_scan/asm_repair/asm_gate；门不过不交付；
     6) 交付用 asm_export/deliver_export，带 manifest/md5/ledger；
-    7) 长活走 blender_run（kind=render|headless）；交互小步用 blender_py + blender_see。
+    7) 长活走 blender_job（action="submit", kind="render"|"headless"）；交互小步用 blender_py + blender_see。
     任务：<目标/单位/交付/参考图/预算/禁用项>
 
 ### 5.11 从零到交付的四条最短路径
@@ -231,9 +231,9 @@ blockout_batch 出 N 件 → blockout_refsheet（4 视图 + 拼图 + refsheet.js
 
 | 症状 | 原因 | 处理 |
 |---|---|---|
-| GUI 不在，blender_py/blender_see 报连接失败 | 没有可用的 GUI 会话 | 改用 blender_run(kind="headless") 提交后台作业；交互需先开 GUI 并 attach |
+| GUI 不在，blender_py/blender_see 报连接失败 | 没有可用的 GUI 会话 | 改用 blender_job(action="submit", kind="headless") 提交后台作业；交互需先开 GUI 并 attach |
 | blender_see 很慢/会话频繁漂移 | 会话未 ready 或每步重新 attach | 固定 GUI 会话；blender_session(action="status") 看状态 |
-| plan op 在无 GUI 时无法执行 | 该 op 只在 GUI 会话里执行 | 在 GUI 会话里用 blender_op；批处理改用 blender_run(kind="headless") + 脚本 |
+| plan op 在无 GUI 时无法执行 | 该 op 只在 GUI 会话里执行 | 在 GUI 会话里用 blender_op；批处理改用 blender_job(action="submit", kind="headless") + 脚本 |
 | 无标定却想要 mm | img_digest verdict=needs_scale | 给 known_len/标尺/两点，或 img_calib；不猜 |
 | asm_scan 把设计内交叠报 clash | manifest 没声明 allow/hidden_ok | 先 asm_manifest 声明；不要直接改几何 |
 | asm_repair 不动/blocked | 有父级/动画/超 max_move，或 policy=safe | 清父级/关键帧、调 max_move；布尔交人工/aggressive |
@@ -249,7 +249,7 @@ blockout_batch 出 N 件 → blockout_refsheet（4 视图 + 拼图 + refsheet.js
 
 本页任务结束时按这个形状回：
 
-1. **通道**：走的是 GUI 交互（`blender_py` / `blender_see`）、持久无头内核（`blender_run(action=worker)`）还是后台作业（`kind=headless|render`）；作业给 `jobId`，py 给 `request_id`。
+1. **通道**：走的是 GUI 交互（`blender_py` / `blender_see`）、持久无头内核（`target="worker"`）还是后台作业（`blender_job`，`kind=headless|render`）；作业给 `jobId`，py 给 `request_id`。
 2. **阶段**：当前在状态机哪一阶段，本阶段证据属于三类里的哪几类（画面 / 数字 / 文件），各给一个具体产物名。
 3. **回执字段**：`verdict`（pass / fail / degraded）、`changed`、`faces_delta`、`warnings` 的实测值；`ok:true` 只表示跑完了，不是通过。
 4. **卡住时**：贴 `doctor` / `blender_session(action="status")` 的**实测输出**，不要贴推断；`degraded` 必须写明缺哪一项。

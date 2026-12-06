@@ -156,7 +156,7 @@ function opsTree(h, view, opsData) {
         h(
           'div',
           { key: 'ops-jobs-empty', style: PANEL_STYLE.meta },
-          '还没有作业（blender_run 提交后出现在这里）',
+          '还没有作业（blender_job 提交后出现在这里）',
         ),
       )
     for (var i = 0; i < rows.length; i++) jobKids.push(jobRowTree(h, view, rows[i]))

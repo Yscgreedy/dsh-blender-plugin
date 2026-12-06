@@ -60,7 +60,7 @@ export const T = {
   loop: 360000, // /loop 内部 300s（内环预算在 spec.budget_ms 里另算）
   perf: 660000, // /perf 内部 600s
   opt: 660000, // /opt 内部 600s
-  // headless 一律走作业层：submit 立刻回 jobId，结果用 blender_run(action="wait"|"collect", id=…)。
+  // headless 一律走作业层：submit 立刻回 jobId，结果用 blender_job(action="wait"|"collect", id=…)。
   // 静态截止只给足余量，不由"客户端等待窗口"决定（那个窗口是调用方传 timeout_ms）。
   headless: 1200000,
   plan: 360000, // /plan 内部 300s
@@ -91,7 +91,7 @@ export const VIEWPORT_DOCTOR_HEALTH_TIMEOUT_MS = 800
 /** 宿主取消（exec.signal abort）时的统一措辞：只说"等待被取消"，不谎称任务失败 */
 export const ABORT_HINT =
   '宿主取消了本次等待（exec.signal 已 abort：用户打断或 per-tool 截止）。' +
-  '服务端任务可能仍在跑 —— 长任务请用 blender_run（submit → wait/collect 按 jobId 回收）；' +
+  '服务端任务可能仍在跑 —— 长任务请用 blender_job（submit → wait/collect 按 jobId 回收）；' +
   '本插件的内部超时通常先于宿主截止触发，正常情况看到的是上面这类可读错误。'
 
 /** 本会话在写通道上的身份（租约 holder）；跨会话共用同一个后端时用它区分 */

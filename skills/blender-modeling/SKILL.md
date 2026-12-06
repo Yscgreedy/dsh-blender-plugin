@@ -40,16 +40,16 @@ license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，�
 ### 0.2 GUI 优先（默认）：交互回路 + 后台作业
 
 - **GUI 回路**（人在 Blender 前）：blender_py / blender_see 走 addon，~50–100 ms/步；blender_see(mode="sequence") 看动画有没有动。
-- **后台作业**（没有人看画面）：blender_run(action="submit", kind="headless", script=...) 立即拿 job id，再 wait/collect 收产物；渲染用 kind="render" 的声明式参数。**这是异步作业，不是同步交互。**
+- **后台作业**（没有人看画面）：`blender_job(action="submit", kind="headless", headless={script:...})` 立即拿 job id，再 wait/collect 收产物；渲染用 kind="render" 的声明式参数。**这是异步作业，不是同步交互。**
 - **plan 执行**：blender_op 的 op 需要 ready 的 GUI 会话；catalog、dry-run、help 可离线查，不依赖会话。
 - **默认先开 GUI**；只有没有人看画面/GUI 不可用时才用后台作业。作业也要“小步提交、拿产物核对”，不要退化成长时间无反馈的批处理。
-- **没有 GUI 时的“改一步看一眼”走持久无头内核**：`blender_run(action="worker", op="exec"|"see"|"checkpoint"|"revert")`。
+- **没有 GUI 时的“改一步看一眼”走持久无头内核**：`target="worker"`（`blender_py` / `blender_see` / `blender_tx` 共用同一常驻无头内核，生命周期用 `blender_session(..., target="worker")`）。
   同一个常驻 `blender -b` 里连续执行 + 连续取帧（稳态 ~30 ms），比 `kind="headless"` 每次冷启动 ~2 s 便宜一个数量级；
   `checkpoint label="s1_raw"` 落一档、`revert label="s1_raw"` 一行回到那一档，不用再手工另存 .blend。
   长任务（>1 min）仍然走 `kind="headless"` 作业 —— worker 是串行的，长代码会把它占住。
 - **consent / 掉线检查**：`start kind="virtual-gui"` 在 manual 策略下会**等人在会话的「Blender 会话」面板点批准**（默认 20 s，`wait_ms` 可调）——不要自己重试到超时；回 `state=pending` 时说明"面板里点批准后我再 start 一次即可"，别让用户去复制 request_id 跑终端（终端命令只是等价通道）。`attach` 回 `addon_disconnected` / `addon_unresponsive` 时让用户在 Blender N 面板重新 Enable + Connect，不要靠重试。
 - `blender_py` 里**不要**写 `wm.read_factory_settings` / `wm.read_homefile`：会把 addon 一起卸掉，工具默认拦下（`factory_reset_blocked`）；要清场景用逐对象删除，或在 worker / headless 里重置。
-- **`blender_py` 有回退点，也有「结果未知」口径**：默认 `checkpoint="auto"` 在执行前打一次文件级快照（lease 写通道或大场景可能降级为 `checkpoint=none` + 警告）；成功回执带 `outcome=complete · request_id · checkpoint=py-xxxxxxxx`。**180 s 超时/断线回 `outcome_unknown`——这不等于是失败**，脚本可能还在 Blender 里跑：先 `blender_inspect command=get_scene_info` 看有没有重复材质/节点，或 `blender_session(action="txn", op="restore", label=<checkpoint>)` 退回执行前；确认场景没变再重跑。要跳过快照传 `checkpoint="off"`。
+- **`blender_py` 有回退点，也有「结果未知」口径**：默认 `checkpoint="auto"` 在执行前打一次文件级快照（lease 写通道或大场景可能降级为 `checkpoint=none` + 警告）；成功回执带 `outcome=complete · request_id · checkpoint=py-xxxxxxxx`。**180 s 超时/断线回 `outcome_unknown`——这不等于是失败**，脚本可能还在 Blender 里跑：先 `blender_inspect command=get_scene_info` 看有没有重复材质/节点，或 `blender_tx(op="rollback", label=<checkpoint>)` 退回执行前；确认场景没变再重跑。要跳过快照传 `checkpoint="off"`。
 - `script_file` / `file` 给**绝对路径**最稳：相对路径按 `workdir → 工作区 env → Gateway cwd` 解析，缺文件会在起进程前回 `input_missing`。
 
 ### 0.3 单位与尺度（先定，后建模）

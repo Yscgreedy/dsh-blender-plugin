@@ -256,7 +256,7 @@ describe('CHANNELS 标记 → 三态 verdict / evidence / repro', () => {
     expect(receipt?.channels.map((c) => c.name)).toEqual(['render', 'alpha'])
     expect(receipt?.channels[0].metrics).toEqual(METRICS)
     expect(receipt?.evidence.skipped).toEqual([])
-    expect(receipt?.repro).toContain('blender_run(action="submit", kind="render"')
+    expect(receipt?.repro).toContain('blender_job(action="submit", kind="render"')
     expect(receipt?.repro).toContain('channels=["render","alpha"]')
     expect(receipt?.repro).toContain('D:/work/aurora/Aurora.blend')
   })
@@ -315,7 +315,7 @@ describe('CHANNELS 标记 → 三态 verdict / evidence / repro', () => {
       channels: ['render', 'mask'],
     })
     expect(repro).toBe(
-      'blender_run(action="submit", kind="render", file="D:/work/a.blend", frames=[3,7], ' +
+      'blender_job(action="submit", kind="render", file="D:/work/a.blend", frames=[3,7], ' +
         'resolution=[64,64], samples=4, camera="Camera", output="D:/out/frame_", ' +
         'channels=["render","mask"])',
     )
@@ -455,7 +455,7 @@ describe('回执呈现', () => {
         ],
         evidence: { requested: ['render', 'ink'], skipped: ['ink'], ink_objects: [] },
         repro:
-          'blender_run(action="submit", kind="render", file="D:/a.blend", channels=["render","ink"])',
+          'blender_job(action="submit", kind="render", file="D:/a.blend", channels=["render","ink"])',
       },
     },
     artifacts: ['D:/out/frame_0001.png'],
@@ -473,7 +473,7 @@ describe('回执呈现', () => {
     expect(lines).toContain('n_components=2')
     expect(lines).toContain('bbox=4,5,20,24')
     expect(lines).toContain('ink · skipped · no_ink_object')
-    expect(lines).toContain('repro  blender_run(action="submit"')
+    expect(lines).toContain('repro  blender_job(action="submit"')
   })
 
   it('collect 同样带 channels 块（日志之外），没有通道时不多打一行', () => {

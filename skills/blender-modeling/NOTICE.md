@@ -17,7 +17,7 @@
 > `blender-render-anim/`、`blender-parallel/`），本目录保留总入口（router）与 `references/`。
 > 上游材料归属不变：决策树 / 配方 / 坑表 / 深水参考在 router 与 `blender-mesh-craft`，六步总纲与清理清单在 router 与 `blender-delivery`。
 
-- `mcp__blender__execute_blender_code` / `get_scene_info` / `get_object_info` → `blender_py` / `blender_run` / `blender_inspect` / `blender_see` / `blender_session`。
+- `mcp__blender__execute_blender_code` / `get_scene_info` / `get_object_info` → `blender_py` / `blender_job` / `blender_tx` / `blender_inspect` / `blender_see` / `blender_session`。
 - 新增「通道语义」一节（MCP 的「每次重新 import」假设在本机只对 headless 成立）。
 - 正文改写为中文，结构精简合并。
 

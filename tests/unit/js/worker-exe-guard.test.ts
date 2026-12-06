@@ -118,7 +118,7 @@ describe('assertBlenderExe precheck', () => {
     expect(hint).toContain('dsh-blender.config.json')
     expect(hint).toContain('blender.exe')
     expect(hint).toMatch(/steamapps/)
-    expect(hint).toContain('op=start')
+    expect(hint).toContain('action=submit')
   })
 
   it('treats blank/undefined exe as missing and accepts a configured path', async () => {

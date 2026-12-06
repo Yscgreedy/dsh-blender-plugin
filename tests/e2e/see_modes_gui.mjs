@@ -388,10 +388,10 @@ check(
 )
 const pano = await capture({ mode: 'camera', max_size: 1024 })
 check(
-  'mode=camera reports PANO as unsupported and points at blender_run',
+  'mode=camera reports PANO as unsupported and points at blender_job',
   pano.status === 502 &&
     String(pano.error || '').includes('PANO') &&
-    String(pano.error || '').includes('blender_run'),
+    String(pano.error || '').includes('blender_job'),
   'HTTP ' + pano.status + ' ' + String(pano.error || '').slice(0, 160),
 )
 const panoRestore = await act(

@@ -441,7 +441,7 @@ def calib_help():
         "units": "基线与每一类缺陷都在 scale_length=%s（1 单位 = 1 mm）下跑，跑完复位场景单位；"
                  "回执 units.unit_ok=false 说明单位没管住，本次结论不可信" % CALIB_SCALE,
         "how": ["优先走 blender_op(op='calib_run')（插件自己起无头干净场景）",
-                "或 blender_run(kind='headless', preload='calib,gate,printcheck', "
+                "或 blender_job(action='submit', kind='headless', headless={preload:'calib,gate,printcheck', "
                 "script='print(\"HEADLESS \" + K.dsh_calib_api(\"run\", {}))')"],
         "reading": ["baseline_pass=false ⇒ 本次标定无效（门在误报/门配置错/场景不干净）",
                     "missed 列表 = 你的门的盲区 = 下一步要补的门",

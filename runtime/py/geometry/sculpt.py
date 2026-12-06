@@ -429,7 +429,7 @@ def sculpt_scan(objects=None, scope="ACTIVE"):
                "capability": {"scriptable_free": ["draw", "inflate", "pinch", "flatten", "smooth", "crease"],
                               "scriptable_gui_only": ["mesh_filter", "mask_from_cavity", "face_sets_init"],
                               "not_scriptable": ["sculpt.brush_stroke（5.2 RNA 拒绝 dict / 无法实例化 stroke 元素）"]},
-               "note": "雕刻改拓扑后对象级 mark/revert 回不去；改前用 blender_session(action='txn', op='snapshot')"})
+               "note": "雕刻改拓扑后对象级 mark/revert 回不去；改前用 blender_tx(op='checkpoint')"})
 
 
 def sculpt_setup(object=None, objects=None, mode="KEEP", voxel_size=None, levels=2, detail_size=12.0,
@@ -787,7 +787,7 @@ def sculpt_help():
                      "audit_mesh/audit_drift 前后对比 + qc_render_views 出图验收"],
         "hard_rules": ["0 个 mesh ⇒ ok=false", "NaN/Inf 参数一律拒绝",
                        "体素重构先算预算，超限报错并给可用尺寸",
-                       "雕刻改拓扑 ⇒ 对象级 mark/revert 回不去，要回退用 blender_session(action='txn', op='snapshot')"],
+                       "雕刻改拓扑 ⇒ 对象级 mark/revert 回不去，要回退用 blender_tx(op='checkpoint')"],
         "limits": {"brush_stroke": "Blender 5.2 上 Python 无法构造 stroke 集合（RNA 拒绝 dict；元素无法实例化）；"
                                    "上下文本身没问题（temp_override 后 poll()=True）",
                    "multires_sculpt": "位移写在基础网格上；multires 层上的雕刻需 GUI 手势，脚本暂不支持",

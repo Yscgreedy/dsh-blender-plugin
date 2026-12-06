@@ -62,7 +62,7 @@ function renderBusyError(
     ' s，scene=' +
     String((g.info && g.info.scene) || '?') +
     '）—— 主线程命令会排队到超时；' +
-    '用 blender_op(op="render_wait") 等它，或等渲染完再发（长渲染建议一开始就走 blender_run）'
+    '用 blender_op(op="render_wait") 等它，或等渲染完再发（长渲染建议一开始就走 blender_job）'
   metrics.lastError = msg
   const e = new Error(msg) as Error & {
     renderBusy?: boolean
@@ -100,7 +100,7 @@ function gatewayTransportDiagnosis(
       error: err,
       summary:
         'Gateway 在，但没有 Blender addon 连接到 Gateway —— Blender 未启动、扩展未启用/未连接，或仍在握手。',
-      fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12）；确认扩展显示已连接 Gateway。纯渲染/批处理可改用 blender_run。',
+      fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12）；确认扩展显示已连接 Gateway。纯渲染/批处理可改用 blender_job。',
       hint: 'Gateway /health 只证明 Gateway 进程存活，不代表 extension/bpy 可用。',
     }
   }

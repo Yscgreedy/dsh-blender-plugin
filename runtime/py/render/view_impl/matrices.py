@@ -88,7 +88,7 @@ def _camera_matrices(s, scene, cam):
     from mathutils import Vector
     ctype = str(getattr(cam.data, "type", "") or "").upper()
     if ctype == "PANO":
-        raise RuntimeError("unsupported: 全景相机（PANO）不支持 camera 捕获，请用 blender_run(kind=render)")
+        raise RuntimeError("unsupported: 全景相机（PANO）不支持 camera 捕获，请用 blender_job(action='submit', kind='render')")
     dg = bpy.context.evaluated_depsgraph_get()
     ce = cam.evaluated_get(dg)
     r = scene.render

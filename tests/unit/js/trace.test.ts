@@ -9,6 +9,7 @@ import {
   buildTraceRecord,
   countCodeStats,
   createTraceRecorder,
+  mapRouteToTool,
   parseTraceMode,
   redactText,
   sanitizeSessionId,
@@ -625,5 +626,66 @@ describe('scripts/trace-summary.mjs aggregation', () => {
     expect(report).toContain('DSH Blender Trace Summary')
     expect(report).toContain('Long bpy hotspots')
     expect(report).toContain('85 lines / 3200 chars')
+  })
+
+  it('attributes /worker route by op and excludes non-py ops from escapeHatch.py', () => {
+    expect(mapRouteToTool('/worker', 'see')).toBe('blender_see')
+    expect(mapRouteToTool('/worker', 'watch')).toBe('blender_see')
+    expect(mapRouteToTool('/worker', 'checkpoint')).toBe('blender_tx')
+    expect(mapRouteToTool('/worker', 'revert')).toBe('blender_tx')
+    expect(mapRouteToTool('/worker', 'checkpoints')).toBe('blender_tx')
+    expect(mapRouteToTool('/worker', 'start')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'stop')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'restart')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'status')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'list')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'reset')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'relocate')).toBe('blender_session')
+    expect(mapRouteToTool('/worker', 'exec')).toBe('blender_py')
+    expect(mapRouteToTool('/worker', 'digest')).toBe('blender_py')
+    expect(mapRouteToTool('/worker', null)).toBe('blender_py')
+    expect(mapRouteToTool('/worker')).toBe('blender_py')
+
+    const mkWorkerRec = (op: string) =>
+      buildTraceRecord(
+        {
+          t0: Date.now() - 5,
+          route: '/worker',
+          method: 'POST',
+          caller: null,
+          instanceTarget: null,
+          verbose: false,
+          reqBytes: 20,
+          respBytes: 20,
+          reqMeta: {
+            target: 'worker:default',
+            op,
+            irOps: null,
+            lang: op === 'exec' ? 'py' : null,
+            codeChars: op === 'exec' ? 12 : null,
+            codeLines: op === 'exec' ? 1 : null,
+            codePreview: null,
+          },
+          respMeta: { ok: true, verdict: null, errorCode: null, aliasOrTypoHits: [], warns: [] },
+        },
+        '1',
+      )
+
+    expect(mkWorkerRec('see').tool).toBe('blender_see')
+    expect(mkWorkerRec('checkpoint').tool).toBe('blender_tx')
+    expect(mkWorkerRec('start').tool).toBe('blender_session')
+    expect(mkWorkerRec('exec').tool).toBe('blender_py')
+
+    const summary = summarizeTraceRecords(
+      [
+        mkWorkerRec('see'),
+        mkWorkerRec('checkpoint'),
+        mkWorkerRec('start'),
+        mkWorkerRec('digest'),
+        mkWorkerRec('exec'),
+      ],
+      { top: 10, longLines: 60, longChars: 2500 },
+    )
+    expect(summary.escapeHatch.py).toBe(1)
   })
 })

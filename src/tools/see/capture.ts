@@ -63,7 +63,7 @@ export async function captureCamera(
       return toolError(
         'unsupported',
         '相机视角不支持：' + text(msg),
-        'PANO 相机请用 blender_run(kind=render) 走最终渲染',
+        'PANO 相机请用 blender_job(action="submit", kind="render") 走最终渲染',
       )
     return toolError('backend_error', 'SEE camera 失败 · ' + text(msg), BACKEND_HINT)
   }
