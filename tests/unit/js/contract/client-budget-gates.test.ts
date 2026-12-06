@@ -1,15 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
 
 const SCRIPT = pkgPath('scripts', 'check-client-budget.mjs')
-const CLIENT = pkgPath('src', 'client', 'index.js')
+const CLIENT_DIR = pkgPath('src', 'client')
 const PKG = pkgPath('package.json')
+const BUDGET = 600
 
-/** 与脚本同一口径：按 \n 切，含末尾换行形成的空段（与 check-structure 的行预算一致）。 */
-function clientLines(): number {
-  return fs.readFileSync(CLIENT, 'utf8').split(/\r?\n/).length
+function walkClientJs(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) walkClientJs(full, out)
+    else if (entry.name.endsWith('.js')) out.push(full)
+  }
+  return out
+}
+
+function clientStats() {
+  return walkClientJs(CLIENT_DIR)
+    .sort()
+    .map((file) => ({
+      rel: path.relative(pkgPath(), file).split(path.sep).join('/'),
+      lines: fs.readFileSync(file, 'utf8').split(/\r?\n/).length,
+    }))
 }
 
 function run(env: Record<string, string> = {}) {
@@ -28,22 +43,24 @@ function run(env: Record<string, string> = {}) {
 }
 
 describe('check-client-budget gate', () => {
-  it('passes at the ratchet ceiling and reports the current line count', () => {
-    const lines = clientLines()
+  it('passes when every client module is within the 600-line per-file budget', () => {
+    const stats = clientStats()
+    expect(stats.length).toBeGreaterThanOrEqual(2)
+    const max = stats.reduce((a, b) => (b.lines > a.lines ? b : a), stats[0])
+    expect(max.lines).toBeLessThanOrEqual(BUDGET)
     const { status, stdout } = run()
     expect(status).toBe(0)
     expect(stdout).toContain('PASS')
-    // 天花板即当前值：默认没有余量，加一行就得先抬天花板。
-    expect(stdout).toContain('src/client/index.js ' + lines + '/' + lines + ' 行')
+    expect(stdout).toContain('src/client/ ' + stats.length + ' 文件')
+    expect(stdout).toContain(max.rel + ' ' + max.lines + '/' + BUDGET + ' 行')
   })
 
-  it('fails when the ceiling is set below the file', () => {
-    const lines = clientLines()
+  it('fails when the ceiling is set below the modules', () => {
+    const stats = clientStats()
     const { status, stderr } = run({ DSH_CLIENT_LINE_CEILING: '10' })
     expect(status).not.toBe(0)
     expect(stderr).toContain('FAIL')
-    expect(stderr).toContain(lines + '/10')
-    expect(stderr).toContain('降回来或改天花板')
+    expect(stderr).toContain(stats[0].rel + ' ' + stats[0].lines + '/10')
   })
 
   it('fails closed when the ceiling override is not a positive integer', () => {

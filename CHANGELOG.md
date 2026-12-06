@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### 2026-12-06 客户端面板包拆分为模块化 CommonJS（零外部打包器，每文件 ≤ 600 行）
+
+- **拆分**：将原本 3,291 行的单文件 `src/client/index.js` 按职责拆分为 12 个无环 CommonJS 模块（`env.js` /
+  `ui-kit.js` / `selection-bridge.js` / `mentions.js` / `panel-model.js` / `panel-feed.js` /
+  `ops-feed.js` / `ops-model.js` / `ops-tree.js` / `panel-tree.js` / `components.js` / `index.js`），
+  每个文件 99–514 行，全部低于 600 行预算。
+- **零依赖组装**：`scripts/build-client.mjs` 新增零外部依赖的相对 `require('./...')` 静态收集与内联组装器，
+  产物仍为单文件 `lib/client.js`（保持 `window.__ModuleLoader__.load({ id, factory })` 契约与
+  `exports.__selftest` 全部导出不变），并继续支持单文件预包装源向后兼容。
+- **质量门禁**：`eslint.config.mjs` 纳管 `src/client/**/*.js`；`scripts/check-client-budget.mjs`
+  演进为对 `src/client/**/*.js` 逐文件执行 ≤ 600 行预算检查；`route-consumers.test.ts` 与
+  `client-bundle.test.ts` 同步覆盖多文件扫描与 `--check` 校验。
+
 ### 2026-12-06 会话面板「连接」一直 Failed to fetch 的根因修复 + 面板视觉重做
 
 - **现场**：右侧栏「Blender 会话」→「连接 / 通道」一直显示 `health：Failed to fetch`，同面板的作业与

@@ -55,6 +55,19 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/client/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'commonjs',
+      globals: { ...globals.browser, ...globals.commonjs },
+    },
+    rules: {
+      'no-unused-vars': noUnused,
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
+  },
+  {
     files: TS_FILES,
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {
