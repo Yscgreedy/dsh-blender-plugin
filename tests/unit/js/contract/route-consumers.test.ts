@@ -56,12 +56,12 @@ function toPosix(value: string): string {
   return value.split(path.sep).join('/')
 }
 
-function walkTs(dir: string): string[] {
+function walkExt(dir: string, ext: string): string[] {
   const out: string[] = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...walkTs(full))
-    else if (entry.name.endsWith('.ts')) out.push(full)
+    if (entry.isDirectory()) out.push(...walkExt(full, ext))
+    else if (entry.name.endsWith(ext)) out.push(full)
   }
   return out
 }
@@ -88,7 +88,7 @@ interface BackendScan {
 function scanBackendCalls(): BackendScan {
   const literals: PathLiteral[] = []
   const nonLiteral: string[] = []
-  const files = BACKEND_SCAN_ROOTS.flatMap((root) => walkTs(pkgPath(root)))
+  const files = BACKEND_SCAN_ROOTS.flatMap((root) => walkExt(pkgPath(root), '.ts'))
   for (const abs of files) {
     const text = fs.readFileSync(abs, 'utf8')
     const file = toPosix(path.relative(pkgPath(), abs))
@@ -111,14 +111,17 @@ function scanBackendCalls(): BackendScan {
  * 只取真实 JS 字符串字面量：这个文件里的反引号串都在注释/模板里，不是端点。
  */
 function scanClientLiterals(): PathLiteral[] {
-  const file = 'src/client/index.js'
-  const text = fs.readFileSync(pkgPath(file), 'utf8')
+  const files = walkExt(pkgPath('src', 'client'), '.js').sort()
   const out: PathLiteral[] = []
-  CLIENT_LITERAL.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = CLIENT_LITERAL.exec(text)) !== null) {
-    if (NON_ENDPOINT_LITERALS.has(match[2])) continue
-    out.push({ file, line: lineOf(text, match.index), literal: match[2] })
+  for (const abs of files) {
+    const file = toPosix(path.relative(pkgPath(), abs))
+    const text = fs.readFileSync(abs, 'utf8')
+    CLIENT_LITERAL.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = CLIENT_LITERAL.exec(text)) !== null) {
+      if (NON_ENDPOINT_LITERALS.has(match[2])) continue
+      out.push({ file, line: lineOf(text, match.index), literal: match[2] })
+    }
   }
   return out
 }

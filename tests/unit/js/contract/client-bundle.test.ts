@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { pkgPath } from '../../../helpers/pkg'
@@ -53,5 +54,13 @@ describe('client bundle contract', () => {
     expect(source).not.toMatch(
       /require\(['"](?:node:)?(?:fs|path|net|http|https|child_process)['"]\)/,
     )
+  })
+
+  it('matches the modular sources under src/client/ via build-client --check', () => {
+    const res = spawnSync(process.execPath, [pkgPath('scripts', 'build-client.mjs'), '--check'], {
+      cwd: pkgPath(),
+      encoding: 'utf8',
+    })
+    expect(res.status, res.stderr).toBe(0)
   })
 })
