@@ -136,7 +136,7 @@ const FIXTURES: any[] = [
 ]
 
 function loadClientSelftest(): any {
-  const code = fs.readFileSync(pkgPath('src', 'client', 'index.js'), 'utf8')
+  const code = fs.readFileSync(pkgPath('lib', 'client.js'), 'utf8')
   let entry: any = null
   const sandbox: any = {
     window: {
