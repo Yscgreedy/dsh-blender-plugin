@@ -158,9 +158,9 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 
 ### A.8. 来源与许可
 
-本技能由以下两个 MIT 许可项目的**建模流程部分**融合改写而成，工具调用一律换成本插件 6 个模型工具的直连链：
+本技能由以下两个 MIT 许可项目的**建模流程部分**融合改写而成，工具调用一律换成本插件 7 个模型工具的直连链：
 
 - **RobLe3/cc-blender-skill**（`blender-modeling` 及其 `references/overview.md`）——决策树、配方、坑表、深水参考
 - **arjun988/blender-skills**（`blender-modeler`）——六步总纲、集合结构、修改器规则、清理清单、MUST / MUST NOT
 
-完整归属与许可见同目录 `NOTICE.md`。上游原版面向 MCP，本版已改写为本插件 6 个模型工具的直连链。
+完整归属与许可见同目录 `NOTICE.md`。上游原版面向 MCP，本版已改写为本插件 7 个模型工具的直连链。
