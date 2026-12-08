@@ -185,8 +185,7 @@ def apply_mods(ob):
     old = ob.data
     ob.modifiers.clear()
     ob.data = me
-    if old.users == 0:
-        bpy.data.meshes.remove(old)
+    _purge_object(mesh=old)
     if _before is not None:
         _stamp(ob, "apply_mods", {"before": _before, "after": mesh_stats(ob)})
     return ob
@@ -493,6 +492,19 @@ def _inside(a, b, tol):
     return all(a[0][i] >= b[0][i] - tol and a[1][i] <= b[1][i] + tol for i in range(3))
 
 
+def _purge_object(obj=None, mesh=None):
+    """Delete obj, then its mesh once nothing uses it (#74). Never a global orphans_purge():
+    only the datablock we just dropped is a candidate, and only while users==0."""
+    mesh = getattr(obj, "data", None) if obj is not None else mesh
+    try:
+        if obj is not None:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    except Exception:
+        pass
+
+
 def boolean(target, cutter, op="DIFFERENCE", solver="EXACT", delete_cutter=True, verify=True):
     """布尔 + **退化守卫**。
 
@@ -517,10 +529,7 @@ def boolean(target, cutter, op="DIFFERENCE", solver="EXACT", delete_cutter=True,
         pass
     apply_mods(target)
     if delete_cutter:
-        try:
-            bpy.data.objects.remove(cutter, do_unlink=True)
-        except Exception:
-            pass
+        _purge_object(cutter)
     info = {"op": top, "pre_nonmanifold_edges": pre["nonmanifold_edges"],
             "pre_degenerate_faces": pre["degenerate_faces"], "guard": "skipped"}
     if verify:
@@ -564,12 +573,8 @@ def _merge(objs, name, coll="COL_tmp"):
     """把多个切具合成**一个**网格 —— 批量开孔走一次布尔（比逐个切快且稳）。"""
     bm = bmesh.new()
     for o in objs:
-        bm.from_mesh(o.data)
-    for o in objs:
-        try:
-            bpy.data.objects.remove(o, do_unlink=True)
-        except Exception:
-            pass
+        bm.from_mesh(o.data)   # 先拷进 bmesh，再删对象（网不可用时才释放，见 _purge_object）
+        _purge_object(o)
     return solid(name, bm, coll=coll, owner=None, smooth_angle=None)
 
 
@@ -688,17 +693,13 @@ def join(objs, name=None, coll=None, owner=None):
     base = objs[0]
     for o in objs:
         if o is not base:
-            try:
-                bpy.data.objects.remove(o, do_unlink=True)
-            except Exception:
-                pass
+            _purge_object(o)
     old = base.data
     me = bpy.data.meshes.new(base.name)
     bm.to_mesh(me)
     bm.free()
     base.data = me
-    if old.users == 0:
-        bpy.data.meshes.remove(old)
+    _purge_object(mesh=old)
     if name:
         base.name = str(name)
     # 顶点已在世界空间 ⇒ 基对象的变换必须归零，否则会二次位移
@@ -714,12 +715,10 @@ def join(objs, name=None, coll=None, owner=None):
 
 def clear_scene(prefixes=("GEO_", "GEO-", "__")):
     """清场：默认只删自己那套前缀的件，**不碰相机/灯/别人的件**。返回删除数量。"""
-    n = 0
-    for o in list(bpy.data.objects):
-        if any(o.name.startswith(p) for p in prefixes):
-            bpy.data.objects.remove(o, do_unlink=True)
-            n += 1
-    return n
+    hits = [o for o in bpy.data.objects if any(o.name.startswith(p) for p in prefixes)]
+    for o in hits:
+        _purge_object(o)
+    return len(hits)
 
 
 # ══════════════════════════════════════════════════════════════════════
