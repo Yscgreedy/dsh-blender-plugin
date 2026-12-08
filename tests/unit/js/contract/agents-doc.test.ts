@@ -31,75 +31,25 @@ const AI_DOCS = [
 ]
 
 describe('AGENTS.md contract', () => {
-  it('stays within the 120-line budget', () => {
-    expect(lineCount(AGENTS)).toBeLessThanOrEqual(120)
+  it('stays within the 60-line pruned budget', () => {
+    expect(lineCount(AGENTS)).toBeLessThanOrEqual(60)
   })
 
-  it('keeps the required sections', () => {
-    for (const heading of [
-      '## 1. Commands',
-      '## 2. Architecture map',
-      '## 3. Hard rules',
-      '## 4. Task routing',
-      '## 5. Definition of done',
-      '## 6. Disclosure',
-      '## 7. Facts',
-    ]) {
+  it('keeps the pruned invariant, disclosure, and reference sections', () => {
+    for (const heading of ['## Hard invariants', '## Disclosure', '## References']) {
       expect(AGENTS).toContain(heading)
     }
-    expect(AGENTS).toContain('single source')
+    expect(AGENTS).toContain('package.json')
+    expect(AGENTS).toContain('capability.lock.json')
   })
 
-  it('documents build, typecheck, test, lint, and pack', () => {
-    for (const command of [
-      'npm run build',
-      'npm run typecheck',
-      'npm run test',
-      'npm run lint',
-      'npm pack',
-    ]) {
-      expect(AGENTS).toContain(command)
-    }
-  })
-
-  it('only names scripts that exist, except rows marked planned', () => {
+  it('only names scripts that exist in package.json', () => {
     const referenced = new Set(
       [...AGENTS.matchAll(/npm run ([a-z0-9:_-]+)/gi)].map((match) => match[1]),
     )
-    expect(referenced.size).toBeGreaterThan(4)
+    expect(referenced.size).toBeGreaterThanOrEqual(3)
     for (const name of referenced) {
-      const line =
-        AGENTS.split('\n').find((candidate) => candidate.includes('npm run ' + name)) ?? ''
-      if (/planned/i.test(line)) continue
       expect(scripts, 'npm run ' + name + ' must exist in package.json').toHaveProperty([name])
-    }
-  })
-
-  it('claims lint only when package.json defines the script', () => {
-    const lintLine = AGENTS.split('\n').find((line) => line.includes('npm run lint')) ?? ''
-    expect(lintLine).not.toMatch(/planned/i)
-    expect(scripts).toHaveProperty('lint')
-  })
-
-  it('names only files and scripts that exist on disk', () => {
-    const nodeRefs = [...AGENTS.matchAll(/node ([^\s`]+\.(?:mjs|js|ts))/g)].map((match) => match[1])
-    expect(nodeRefs.length).toBeGreaterThan(0)
-    for (const relative of nodeRefs) {
-      expect(fs.existsSync(repoPath(relative)), relative + ' must exist').toBe(true)
-    }
-  })
-
-  it('describes the current architecture by layer', () => {
-    expect(AGENTS).toContain('| Layer | Path')
-    for (const marker of [
-      'src/index.ts',
-      'src/tools/*',
-      'runtime/http/*',
-      'runtime/py/',
-      'extension/dsh_blender_bridge/',
-      'lib/',
-    ]) {
-      expect(AGENTS).toContain(marker)
     }
   })
 
@@ -115,6 +65,7 @@ describe('AGENTS.md contract', () => {
     expect(AGENTS).not.toContain('docs/refactor')
     expect(fs.existsSync(repoPath('docs/refactor'))).toBe(false)
     expect(AGENTS).not.toContain('blender_rt_pick')
+    expect(AGENTS).not.toContain('blender_run')
   })
 
   it('discloses agent work in two places', () => {
