@@ -53,7 +53,9 @@ if (/\bblender_run\b/.test(pkg.description || '')) {
 for (const rel of ['AGENTS.md', 'llms.txt', 'skills/blender-modeling/SKILL.md']) {
   if (!existsSync(path.join(ROOT, rel))) continue
   const text = read(rel)
-  for (const m of text.matchAll(/(\d+)\s*(?:个\s*)?(?:模型)?工具|\b(\d+)\s+(?:model\s+)?tools\b/gi)) {
+  for (const m of text.matchAll(
+    /(\d+)\s*(?:个\s*)?(?:模型)?工具|\b(\d+)\s+(?:model\s+)?tools\b/gi,
+  )) {
     const n = Number(m[1] || m[2])
     if (n !== lock.tools_count && n >= 5 && n <= 15) {
       failures.push(`${rel}: stale tool count '${m[0]}' (expected ${lock.tools_count})`)
