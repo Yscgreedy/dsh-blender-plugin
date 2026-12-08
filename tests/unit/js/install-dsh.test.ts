@@ -70,6 +70,147 @@ describe('install-dsh helpers', () => {
     expect(installer.looksLikeProfile(path.join(home, 'profiles', 'empty'))).toBe(false)
   })
 
+  it('resolves --profile acp by profile name under DSH_HOME/profiles as well as by path', () => {
+    const home = tmpDir('dsh-home-named-')
+    const profiles = path.join(home, 'profiles')
+    for (const name of ['acp', 'headless', 'dsh-tui']) {
+      const dir = path.join(profiles, name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), 'plugins: []\n', 'utf8')
+    }
+    const env = { DSH_HOME: home }
+    // 名字（新行为）：--profile acp 不再只认目录路径
+    expect(installer.resolveProfileDir({ profile: 'acp', env, home })).toBe(
+      path.join(profiles, 'acp'),
+    )
+    expect(installer.resolveProfileDir({ profile: 'headless', env, home })).toBe(
+      path.join(profiles, 'headless'),
+    )
+    // 显式目录路径（旧行为）保持不变
+    expect(
+      installer.resolveProfileDir({ profile: path.join(profiles, 'dsh-tui'), env, home }),
+    ).toBe(path.join(profiles, 'dsh-tui'))
+    // 明确点名但不存在：不再静默落回「最新 profile」
+    expect(installer.resolveProfileDir({ profile: 'nope', env, home })).toBe(null)
+  })
+
+  it('annotates where the profile came from', () => {
+    const home = tmpDir('dsh-home-source-')
+    const profiles = path.join(home, 'profiles')
+    const desktop = path.join(profiles, 'desktop')
+    const acp = path.join(profiles, 'acp')
+    for (const dir of [desktop, acp]) {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), 'plugins: []\n', 'utf8')
+    }
+    expect(
+      installer.resolveProfileInfo({ profile: 'acp', env: { DSH_HOME: home }, home }),
+    ).toMatchObject({ dir: acp, source: 'flag' })
+    expect(
+      installer.resolveProfileInfo({ env: { DSH_HOME: home, DSH_PROFILE_DIR: desktop }, home }),
+    ).toMatchObject({ dir: desktop, source: 'DSH_PROFILE_DIR' })
+    expect(
+      installer.resolveProfileInfo({ env: { DSH_HOME: home, DSH_PROFILE: 'acp' }, home }),
+    ).toMatchObject({ dir: acp, source: 'DSH_PROFILE' })
+    expect(installer.resolveProfileInfo({ env: { DSH_HOME: home }, home }).source).toMatch(
+      /^(latest|DSH_PROFILE_DIR|DSH_PROFILE|flag)$/,
+    )
+  })
+
+  it('ensureProfileBundle appends the plugin without dropping existing bundles', () => {
+    const empty: any = { name: 'profile' }
+    expect(installer.ensureProfileBundle(empty)).toEqual({
+      changed: true,
+      bundles: ['dsh-blender-plugin'],
+    })
+    expect(empty.dsh.profile.bundles).toEqual(['dsh-blender-plugin'])
+    // 幂等：已经在里面就不改，也不重复追加
+    expect(installer.ensureProfileBundle(empty)).toEqual({
+      changed: false,
+      bundles: ['dsh-blender-plugin'],
+    })
+
+    const existing = { dsh: { profile: { bundles: ['other-plugin', 'dsh-blender-plugin'] } } }
+    expect(installer.ensureProfileBundle(existing)).toEqual({
+      changed: false,
+      bundles: ['other-plugin', 'dsh-blender-plugin'],
+    })
+
+    const partial = { dsh: { profile: { bundles: ['other-plugin'] } } }
+    expect(installer.ensureProfileBundle(partial)).toEqual({
+      changed: true,
+      bundles: ['other-plugin', 'dsh-blender-plugin'],
+    })
+
+    // bundles 不是数组（坏配置）也当成空数组处理，不吞掉 dsh 其它键
+    const broken = { dsh: { client: { platform: 'web' }, profile: { bundles: 'nope' } } }
+    expect(installer.ensureProfileBundle(broken).bundles).toEqual(['dsh-blender-plugin'])
+    expect(broken.dsh.client).toEqual({ platform: 'web' })
+    // 自定义名字
+    expect(installer.ensureProfileBundle({}, 'other').bundles).toEqual(['other'])
+  })
+
+  it('link dry-run reports whether the bundle entry is missing', () => {
+    const home = tmpDir('dsh-home-link-')
+    const withBundle = path.join(home, 'profiles', 'acp')
+    const withoutBundle = path.join(home, 'profiles', 'headless')
+    for (const [dir, bundles] of [
+      [withBundle, ['dsh-blender-plugin']],
+      [withoutBundle, ['something-else']],
+    ] as Array<[string, string[]]>) {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), 'plugins: []\n', 'utf8')
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify(
+          {
+            name: 'profile',
+            dependencies: { 'dsh-blender-plugin': 'link:D:/somewhere' },
+            dsh: { profile: { bundles } },
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      )
+    }
+    const run = (name: string) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          pkgPath('scripts/install-dsh.mjs'),
+          '--mode',
+          'link',
+          '--profile',
+          name,
+          '--dry-run',
+          '--json',
+        ],
+        {
+          cwd: pkgPath(),
+          encoding: 'utf8',
+          timeout: 120_000,
+          env: { ...process.env, DSH_HOME: home },
+        },
+      )
+      expect(result.status, result.stderr).toBe(0)
+      return JSON.parse(String(result.stdout).trim())
+    }
+    const missing = run('headless')
+    expect(missing.mode).toBe('link')
+    expect(missing.profile).toBe(withoutBundle)
+    expect(missing.profileSource).toBe('flag')
+    expect(missing.link.bundleMissing).toBe(true)
+    expect(missing.link.write).toBe(true)
+    const present = run('acp')
+    expect(present.link.bundleMissing).toBe(false)
+    // dry-run 不落盘
+    expect(
+      JSON.parse(fs.readFileSync(path.join(withBundle, 'package.json'), 'utf8')).dsh.profile
+        .bundles,
+    ).toEqual(['dsh-blender-plugin'])
+  })
+
   it('picks the newest Blender version dir that actually has extensions/', () => {
     const root = tmpDir('blender-root-')
     for (const version of ['5.2', '5.3']) {

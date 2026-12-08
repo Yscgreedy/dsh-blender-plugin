@@ -56,9 +56,9 @@ worker 预热、`perf` 助手与 GPU 前导按 `(4, 2, 0) <= bpy.app.version < (
 | 场景 | 用什么 |
 |---|---|
 | 迭代看材质变化 | blender_py（GUI 会话持久内核；改参数后 see:true 立刻回帧） |
-| 批量出图/多机位对比 | blender_run(action="submit", kind="render", ...) 或 blender_run(kind="headless")（默认已注入 EEVEE+光追前导；engine="cycles" 可切回） |
+| 批量出图/多机位对比 | blender_job(action="submit", kind="render", ...) 或 blender_job(kind="headless")（默认已注入 EEVEE+光追前导；engine="cycles" 可切回） |
 | 判「改得像不像」 | blender_op(op="qc_compare")：IoU/Dice/缺多面积/边界距离 + 对照图；回执带 engine_at_qc（同引擎内才可比） |
-| 试参数怕改坏 | blender_session(action="txn", op="mark") → 改 → revert；大改前 snapshot |
+| 试参数怕改坏 | blender_tx(op="mark") → 改 → revert；大改前 snapshot |
 | 跑长脚本 | blender_py(file="//scripts/xxx.py")（支持 //rel、/mnt/...、D:/...) |
 
 > **致谢**：本文第 2–4 节的 EEVEE 硬限制、NPR 材质管线分工与渐变组踩坑，来自 **@lurenjia-l** 的实测记录

@@ -55,7 +55,7 @@ Gateway 端口由 `resolveHttpPort()` 解析（默认 `127.0.0.1:39877`，见
 
 ## 工具面
 
-- **6 个模型工具**：由 `lib/host/mcp-bridge.js` 的 `listModelMcpTools()` 从 `src/tools/registry.ts` 自动投影，与 DSH 插件同名同参同描述；调用由 `callModelMcpTool()` 统一走 `invokeToolSpec()` + `sanitizeToolResult()`，旧工具名自动返回 `legacyToolHint` 迁移指引。
+- **7 个模型工具**：由 `lib/host/mcp-bridge.js` 的 `listModelMcpTools()` 从 `src/tools/registry.ts` 自动投影，与 DSH 插件同名同参同描述；调用由 `callModelMcpTool()` 统一走 `invokeToolSpec()` + `sanitizeToolResult()`，旧工具名自动返回 `legacyToolHint` 迁移指引。
 - **`blender_panel`**：打开面板（返回 `structuredContent` 与 `ui://dsh-blender/panel.html` 资源）。
 - **app-only 工具**（`_meta.ui.visibility: ["app"]`，仅面板内可调）：`blender_panel_state`、
   `blender_panel_decide`（approve / deny 一条待批准请求）、`blender_panel_policy`

@@ -102,7 +102,7 @@ describe('architecture guide', () => {
       expect(text, ARCH + ' must contain ' + heading).toContain(heading)
     }
     for (const fact of [
-      '6 tools',
+      '7 tools',
       '39 planning families',
       '283 operations',
       '25 addon commands',

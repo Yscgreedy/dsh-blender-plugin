@@ -216,8 +216,57 @@ describe('child handle lifecycle', () => {
     } else {
       expect(h.child.kill).toHaveBeenCalledTimes(1)
     }
+    // 句柄一旦 dispose 就不能再吊住宿主事件循环：Windows 上 taskkill 成功也不必再等 child 退出。
+    expect(h.child.unref).toHaveBeenCalledTimes(1)
     expect(getChild()).toBeNull()
     expect(killChildHandle()).toBe(false)
+  })
+
+  describe.runIf(process.platform === 'win32')('win32 taskkill fallback', () => {
+    it('falls back to handle.kill() when taskkill reports no killed pid', () => {
+      // 沙箱里 taskkill.exe 会被拒（Access Denied）：winKillPids 返回 []，进程仍然活着。
+      // 不退到 handle.kill() 的后果：句柄没人杀，宿主跑完一次性命令后一直挂着。
+      vi.mocked(winKillPids).mockReturnValueOnce([])
+      spawnChild(9877)
+      expect(killChildHandle()).toBe(true)
+      expect(vi.mocked(winKillPids)).toHaveBeenCalledWith([4321])
+      expect(h.child.kill).toHaveBeenCalledTimes(1)
+      expect(h.child.unref).toHaveBeenCalledTimes(1)
+      expect(getChild()).toBeNull()
+    })
+
+    it('falls back to handle.kill() when taskkill throws', () => {
+      vi.mocked(winKillPids).mockImplementationOnce(() => {
+        throw new Error('taskkill.exe EPERM')
+      })
+      spawnChild(9877)
+      expect(() => killChildHandle()).not.toThrow()
+      expect(h.child.kill).toHaveBeenCalledTimes(1)
+      expect(h.child.unref).toHaveBeenCalledTimes(1)
+      expect(getChild()).toBeNull()
+    })
+  })
+
+  it('does not double-kill when the platform kill already succeeded', () => {
+    // 跨平台版：平台清理路径成功时不再补 handle.kill()（win32 原合同，POSIX 亦然）；
+    // 两种情况都必须 unref，否则一次性 CLI 跑完还会被句柄吊住。
+    spawnChild(9877)
+    expect(killChildHandle()).toBe(true)
+    if (process.platform === 'win32') expect(h.child.kill).not.toHaveBeenCalled()
+    else expect(h.child.kill).toHaveBeenCalledTimes(1)
+    expect(h.child.unref).toHaveBeenCalledTimes(1)
+  })
+
+  it('survives a handle without unref() (older / partial ChildProcess doubles)', () => {
+    spawnChild(9877)
+    const saved = h.child.unref
+    h.child.unref = undefined
+    try {
+      expect(() => killChildHandle()).not.toThrow()
+      expect(getChild()).toBeNull()
+    } finally {
+      h.child.unref = saved
+    }
   })
 
   it('killStaleChild uses the platform cleanup path and returns the pid', () => {

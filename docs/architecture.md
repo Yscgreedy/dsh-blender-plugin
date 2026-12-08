@@ -24,8 +24,8 @@ There are three logical processes and one inbound endpoint:
 - the Gateway owns jobs, leases, sessions, receipts, and routing;
 - the host owns the model-facing tools and the headless/fallback policy.
 
-The public model surface is 6 tools (blender_session, blender_op, blender_py, blender_see,
-blender_run, blender_inspect), 39 planning families, 283 operations, 25 addon commands
+The public model surface is 7 tools (blender_session, blender_tx, blender_op, blender_py,
+blender_see, blender_job, blender_inspect), 39 planning families, 283 operations, 25 addon commands
 (25 registered commands; the transport-only ping makes 26 wire commands), 29 HTTP routes, and
 protocol 12. These counts are facts, not goals; changing one requires updating the catalog, lock,
 tests, and migration notes in the same change.
@@ -91,7 +91,7 @@ crash still points at a TypeScript line.
 
 ### Headless jobs and the kernel
 
-`blender_run(kind="headless")` never runs a bare Python file. `runtime/core/queue/job-args.ts`
+`blender_job(action="submit", kind="headless")` never runs a bare Python file. `runtime/core/queue/job-args.ts`
 composes the same `KERNEL_BOOTSTRAP` the GUI path injects, then every `preload` module in its own
 namespace, then the caller's script; `spawn-executor.ts` owns the child process, log capture,
 timeout and cancellation. An inline script is appended to `job.py`; a `script_file` is
@@ -164,7 +164,8 @@ the tool rejects it in argument validation instead of letting `mkdir '//'` fail 
 `runtime/py/core/worker.py`). `exec` reuses it for Python, `see`/`watch` render offscreen frames in the
 same process, and `checkpoint` / `revert` / `checkpoints` keep a file-level stack (`<dir>/NN_label.blend`
 plus `manifest.json` (shared with `txn`)) so "change one thing, look once" costs a file write instead of a ~2 s cold start.
-`blender_run(action="worker")` is the model-facing surface; `blender_op(action="loop",
+`blender_py` / `blender_see` / `blender_tx` with `target="worker[:<name>]"` are the model-facing
+surface; `blender_op(action="loop",
  target="session")` still uses the same pool for its inner loop.
 
 Start and stop report terminal state, not a guess. A start registers its promise on the worker record,
@@ -407,7 +408,7 @@ gate.
 
 These are the rules that protect the architecture:
 
-- 6 tools / 7 capabilities / 39 families / 283 ops / 25 addon commands / 29 routes / protocol 12 stay stable unless a
+- 7 tools / 7 capabilities / 39 families / 283 ops / 25 addon commands / 29 routes / protocol 12 stay stable unless a
   declared migration changes them. The 25 addon commands are the registered dispatch surface; the
   transport-only ping is the 26th wire command.
 - src/index.ts stays entry-only; production files stay under the line budgets enforced by
@@ -454,7 +455,7 @@ The op surface has two derived data sources; neither is hand-maintained inside t
   python api, preload, timeout, ensure hook). `scripts/gen-routes.mjs` renders
   `runtime/contracts/routes.generated.ts`, which starts with an AUTO-GENERATED header plus the
   source sha256. The host-side worker table was removed with the 3.1 worker plan channel: headless
-  work belongs to `blender_run(kind="headless")`. `npm run build` regenerates the table and
+  work belongs to `blender_job(action="submit", kind="headless")`. `npm run build` regenerates the table and
   `npm run check:routes` fails when a generated file is missing, stale, or hand-edited. Generated
   tables are excluded from the size scanners and validated by `check:routes`.
 - `config/contracts.json` is the catalog <-> Python link layer: family -> python api -> declared

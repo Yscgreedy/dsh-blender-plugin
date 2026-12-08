@@ -157,7 +157,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | FR1 | 会话取得与授权：attach/claim/heartbeat/release；virtual-gui 需人类同意 | 会话型工具（op/py/see/run） | `src/tools/shared/session.ts`、`core/sessions/registry.ts` |
 | FR2 | 规划面解析与 op 调用：39/275 可发现、可路由 GUI/本地无头 | `blender_op` | `catalog/data.ts`、`core/dispatcher/plan-call.ts`、`src/tools/op/local.ts` |
 | FR3 | GUI 内执行与观察：Python、取帧、事务、worker 热内核 | `blender_py`/`blender_see` | `src/tools/py/*`、`see/*`、`runtime/py/core/worker.py` |
-| FR4 | 作业执行：render/headless 提交、排队、执行、恢复、回收 | `blender_run` | `core/queue/*`、`execution/jobs/*` |
+| FR4 | 作业执行：render/headless 提交、排队、执行、恢复、回收 | `blender_job` | `core/queue/*`、`execution/jobs/*` |
 | FR5 | 证据与验收：provenance/verdict/receipt，三态判定 | 所有返回值 | `foundation/evidence.ts`、`src/tools/receipt.ts` |
 | FR6 | 装配与生命周期：装载、Gateway 启停/热重载、显示、doctor | `blender_session action=doctor` | `src/plugin-lifecycle.ts`、`gateway/app.ts`、`foundation/layers.ts` |
 | FR7 | 契约稳定：6/39/275/25/29/12、单源、迁移门 | `test:contract` | `tests/unit/js/contract/*`、`scripts/check-*.mjs` |
