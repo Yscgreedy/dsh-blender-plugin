@@ -520,9 +520,10 @@ def _apply_repair_action(act, objs, allow_boolean):
                     bpy.data.objects.remove(dup, do_unlink=True)
                 except Exception:
                     pass
-            if dup_mesh is not None and dup_mesh.users == 0:
+            if dup_mesh is not None:
                 try:
-                    bpy.data.meshes.remove(dup_mesh)
+                    if dup_mesh.users == 0:
+                        bpy.data.meshes.remove(dup_mesh)
                 except Exception:
                     pass
             return {"ok": False, "method": "subtract", "pair": act.get("pair"),
@@ -535,9 +536,10 @@ def _apply_repair_action(act, objs, allow_boolean):
                     bpy.data.objects.remove(dup, do_unlink=True)
             except Exception:
                 pass
-            if dup_mesh is not None and dup_mesh.users == 0:
+            if dup_mesh is not None:
                 try:
-                    bpy.data.meshes.remove(dup_mesh)
+                    if dup_mesh.users == 0:
+                        bpy.data.meshes.remove(dup_mesh)
                 except Exception:
                     pass
             return {"ok": False, "method": "subtract", "target": str(t.name), "cutter": str(c.name),
@@ -548,9 +550,10 @@ def _apply_repair_action(act, objs, allow_boolean):
                 bpy.data.objects.remove(dup, do_unlink=True)
         except Exception:
             pass
-        if dup_mesh is not None and dup_mesh.users == 0:
+        if dup_mesh is not None:
             try:
-                bpy.data.meshes.remove(dup_mesh)
+                if dup_mesh.users == 0:
+                    bpy.data.meshes.remove(dup_mesh)
             except Exception:
                 pass
         return {"ok": True, "method": "subtract", "target": str(t.name),
