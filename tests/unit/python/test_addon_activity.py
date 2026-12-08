@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import bpy_stub
@@ -203,3 +204,239 @@ def test_undo_and_redo_handlers_note_the_human():
         assert tracker._last_human_kind == "redo"
     finally:
         tracker._last_human_kind = previous_kind
+
+# ---------------------------------------------------------------------------
+# Issue #74: the depsgraph hot path. A transform drag fires hundreds of
+# depsgraph_update_post calls; each one used to (a) sweep every known object for
+# deletions, (b) run the up-to-256-node excluded-layer BFS, and (c) re-read
+# users_collection for objects it already knew. All three are throttled below —
+# without re-opening the #56 zero-blind-window guarantee.
+# ---------------------------------------------------------------------------
+
+signals = importlib.import_module("extension.dsh_blender_bridge.recorders.signals")
+
+
+class _Update:
+    def __init__(self, idblock, **flags):
+        self.id = idblock
+        for flag, value in flags.items():
+            setattr(self, flag, value)
+
+
+class _Depsgraph:
+    def __init__(self, *items):
+        self.updates = [item if isinstance(item, _Update) else _Update(item) for item in items]
+
+
+class _CountingObject(bpy.types.Object):
+    """Object double that counts the expensive membership read (users_collection)."""
+
+    def __init__(self, name):
+        self.name = name
+        self.collections = []
+        self.collection_reads = 0
+
+    @property
+    def users_collection(self):
+        self.collection_reads += 1
+        return self.collections
+
+
+class _CountingTable(dict):
+    """bpy.data.objects double that counts the O(1) name lookups."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gets = 0
+
+    def get(self, key, default=None):
+        self.gets += 1
+        return super().get(key, default)
+
+
+def _named(cls, name, **props):
+    block = cls()
+    block.name = name
+    for key, value in props.items():
+        setattr(block, key, value)
+    return block
+
+
+@contextmanager
+def _layer_collection_ctx(view_layer_name="ViewLayer"):
+    """Install a view layer that actually owns a layer-collection tree."""
+    context = bpy.context
+    previous = context.view_layer
+    root = SimpleNamespace(name="Root", exclude=False, children=[])
+    context.view_layer = SimpleNamespace(
+        name=view_layer_name, objects=previous.objects, layer_collection=root
+    )
+    try:
+        yield root
+    finally:
+        context.view_layer = previous
+
+
+def _layer_scans(monkeypatch):
+    """Count the up-to-256-node excluded-layer BFS."""
+    scans = []
+    original = signals._layer_excluded_names
+
+    def counted(layer_collection):
+        scans.append(layer_collection)
+        return original(layer_collection)
+
+    monkeypatch.setattr(signals, "_layer_excluded_names", counted)
+    return scans
+
+
+def _count_deleted_scans(tracker):
+    calls = []
+    original = tracker.detect_deleted_objects
+
+    def counted(now=None):
+        calls.append(now)
+        return original(now)
+
+    tracker.detect_deleted_objects = counted
+    return calls
+
+
+def test_repeated_transform_updates_stay_off_the_expensive_paths(monkeypatch):
+    _reset_scene()
+    cube = _CountingObject("Cube")
+    objects = _CountingTable({"Cube": cube})
+    monkeypatch.setattr(bpy.data, "objects", objects)
+    scans = _layer_scans(monkeypatch)
+    membership_calls = []
+    original_membership = activity.membership_names
+
+    def counted_membership(kind, idblock):
+        membership_calls.append(idblock)
+        return original_membership(kind, idblock)
+
+    monkeypatch.setattr(activity, "membership_names", counted_membership)
+
+    with _layer_collection_ctx():
+        tracker = _tracker()
+        tracker.note_depsgraph(_Depsgraph(cube), now=100.0)  # baseline
+        tracker.drain_human_edits()
+        assert len(scans) == 1  # one full fingerprint for the first baseline
+
+        deleted_scans = _count_deleted_scans(tracker)
+        objects.gets = 0
+        cube.collection_reads = 0
+        membership_calls.clear()
+        for _index in range(200):
+            tracker.note_depsgraph(_Depsgraph(_Update(cube, is_updated_transform=True)), now=100.0)
+
+        edits = tracker.drain_human_edits()
+
+    # Pending edits are keyed per id-block, so 200 updates leave one record.
+    assert len(edits) == 1
+    # No known-object sweep: the object count did not shrink.
+    assert deleted_scans == []
+    # No per-frame layer BFS: camera/view-layer names did not move and the
+    # throttle window did not elapse.
+    assert len(scans) == 1
+    # Exactly one membership read per update (the one the edit record needs) — not
+    # two, which is what re-reading users_collection for a known object would add.
+    assert len(membership_calls) == 200
+    # No O(1) name lookup either: the known-object shortcut answers without bpy.
+    assert objects.gets == 0
+    assert cube.collection_reads == len(membership_calls)
+
+
+def test_object_deletion_is_still_detected_on_the_same_update(monkeypatch):
+    _reset_scene()
+    cube = _CountingObject("Cube")
+    cube.collections = [_named(bpy.types.Collection, "COL_A")]
+    objects = _CountingTable({"Cube": cube})
+    monkeypatch.setattr(bpy.data, "objects", objects)
+    tracker = _tracker()
+    tracker.note_depsgraph(_Depsgraph(cube), now=10.0)
+    tracker.drain_human_edits()
+
+    del objects["Cube"]
+    # A batch that only mentions the scene still reports the deletion, on this call.
+    tracker.note_depsgraph(_Depsgraph(_named(bpy.types.Scene, "Scene")), now=10.01)
+    deleted = tracker.drain_human_edits()
+    assert [edit["name"] for edit in deleted] == ["Cube"]
+    assert deleted[0]["deleted"] is True
+    assert deleted[0]["origin"] == "human"
+    assert deleted[0]["evidence"]["reason"] == "object_deleted"
+    assert deleted[0]["collections"] == ["COL_A"]
+
+
+def test_delete_then_add_in_one_batch_is_caught_by_the_periodic_tick(monkeypatch):
+    _reset_scene()
+    cube = _CountingObject("Cube")
+    objects = _CountingTable({"Cube": cube})
+    monkeypatch.setattr(bpy.data, "objects", objects)
+    tracker = _tracker()
+    tracker.note_depsgraph(_Depsgraph(cube), now=20.0)
+    tracker.drain_human_edits()
+
+    # The object count is unchanged, so the O(1) shortcut cannot see this batch;
+    # the throttled tick (<= ACTIVITY_TICK_MIN_INTERVAL_S) is the safety net.
+    del objects["Cube"]
+    objects["Sphere"] = _CountingObject("Sphere")
+    tracker.note_depsgraph(_Depsgraph(_named(bpy.types.Scene, "Scene")), now=20.05)
+    assert tracker.drain_human_edits() == []
+
+    tracker.tick(now=20.0 + activity.ACTIVITY_TICK_MIN_INTERVAL_S + 0.01, force=True)
+    deleted = [edit for edit in tracker.drain_human_edits() if edit.get("deleted")]
+    assert [edit["name"] for edit in deleted] == ["Cube"]
+
+
+def test_collection_and_camera_updates_still_rescan_the_scene_fingerprint(monkeypatch):
+    _reset_scene()
+    cube = _CountingObject("Cube")
+    monkeypatch.setattr(bpy.data, "objects", _CountingTable({"Cube": cube}))
+    scans = _layer_scans(monkeypatch)
+    context = bpy.context
+    had_camera = hasattr(context.scene, "camera")
+    previous_camera = getattr(context.scene, "camera", None)
+    try:
+        with _layer_collection_ctx():
+            tracker = _tracker()
+            tracker.note_depsgraph(_Depsgraph(cube), now=30.0)  # baseline
+            tracker.drain_human_edits()
+            assert len(scans) == 1
+
+            # A collection update in the batch forces a full fingerprint scan.
+            tracker.note_depsgraph(_Depsgraph(_named(bpy.types.Collection, "COL_A")), now=30.0)
+            assert len(scans) == 2
+            tracker.drain_human_edits()
+
+            # Same timestamp: the throttle window has not elapsed, so no rescan.
+            tracker.note_depsgraph(_Depsgraph(cube), now=30.0)
+            assert len(scans) == 2
+            tracker.drain_human_edits()
+
+            # The throttle window alone forces a rescan, so a layer change we cannot
+            # see in O(1) is still re-baselined within one tick interval.
+            tracker.note_depsgraph(
+                _Depsgraph(cube), now=30.0 + activity.ACTIVITY_TICK_MIN_INTERVAL_S + 0.01
+            )
+            assert len(scans) == 3
+            tracker.drain_human_edits()
+
+            # A camera switch is visible in O(1) and is reported immediately.
+            context.scene.camera = _named(bpy.types.Object, "Camera")
+            tracker.note_depsgraph(_Depsgraph(cube), now=30.0)
+            observations = tracker.drain_view_observations()
+            assert observations[0]["evidence"]["scene_signals"] == ["camera"]
+
+            # A view-layer switch is visible in O(1) too.
+            context.view_layer = SimpleNamespace(
+                name="Layer2", objects=context.view_layer.objects, layer_collection=None
+            )
+            tracker.note_depsgraph(_Depsgraph(cube), now=30.0)
+            observations = tracker.drain_view_observations()
+            assert observations[0]["evidence"]["scene_signals"] == ["view_layer"]
+    finally:
+        if had_camera:
+            context.scene.camera = previous_camera
+        elif hasattr(context.scene, "camera"):
+            del context.scene.camera
