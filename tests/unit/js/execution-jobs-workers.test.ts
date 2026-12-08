@@ -859,6 +859,52 @@ describe('workers', () => {
     expect(r.cleared).toBe(null)
   })
 
+  it('stop of an unknown name does not leave a ghost worker or steal a port (#74)', async () => {
+    const api = makeWorkers()
+    await api.workerStop('never-existed')
+    // The old code allocated a WORKERS entry for the requested name.
+    expect(api.workerList()).toEqual([])
+    const fresh = makeWorkers()
+    const started: any = await bootWorker(api, { warmup: false }, 'real')
+    const control: any = await bootWorker(fresh, { warmup: false }, 'real')
+    // No ghost reservation: the first real worker still gets the base port.
+    expect(started.port).toBe(control.port)
+  })
+
+  it('reclaims a stopped non-default worker and frees its port (#74)', async () => {
+    const api = makeWorkers()
+    const first: any = await bootWorker(api, { warmup: false }, 'w1')
+    const child = lastSpawn()
+    const stopping: Promise<any> = api.workerStop('w1')
+    await flush()
+    await answerSocket({ bye: true })
+    child.exitCode = 0
+    child.emit('close', 0, null)
+    const r: any = await stopping
+
+    expect(r.stopped).toBe(true)
+    expect(r.cleared).toEqual({ pid: 777, ready: true })
+    // The dead record is gone: no snapshot, no buffer, no port reservation.
+    expect(api.workerList().map((w: any) => w.name)).not.toContain('w1')
+    const second: any = await bootWorker(api, { warmup: false }, 'w2')
+    expect(second.port).toBe(first.port)
+  })
+
+  it('keeps the default worker row after stop so status still answers (#74)', async () => {
+    const api = makeWorkers()
+    await bootWorker(api, { warmup: false }, 'default')
+    const child = lastSpawn()
+    const stopping: Promise<any> = api.workerStop('default')
+    await flush()
+    await answerSocket({ bye: true })
+    child.exitCode = 0
+    child.emit('close', 0, null)
+    expect((await stopping).stopped).toBe(true)
+    const rows = api.workerList()
+    expect(rows.map((w: any) => w.name)).toEqual(['default'])
+    expect(rows[0].alive).toBe(false)
+  })
+
   it('a second start while the first is booting joins it instead of respawning', async () => {
     const api = makeWorkers()
     const first: Promise<any> = api.workerStart({ warmup: false }, 'default')

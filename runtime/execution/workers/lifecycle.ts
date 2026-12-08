@@ -1,6 +1,6 @@
 // worker 生命周期：stop/restart/空闲回收
 import type { WorkerRecord, WorkersCtx } from './api.js'
-import { workerAlive, workerCall, workerState } from './api.js'
+import { workerAlive, workerCall, workerKey } from './api.js'
 import { workerStart } from './worker-start.js'
 
 /** Grace after a shutdown frame; a healthy worker.py exits well inside this window. */
@@ -71,7 +71,15 @@ export async function workerStop(
   ctx: WorkersCtx,
   nameArg?: unknown,
 ): Promise<Record<string, unknown>> {
-  const w = workerState(ctx, nameArg)
+  const key = workerKey(nameArg)
+  const existing = ctx.WORKERS.get(key)
+  if (!existing) {
+    // #74: stopping a name that was never started used to allocate a WORKERS entry
+    // (and therefore reserve a port) for a process that does not exist. The reply
+    // is the same "nothing to stop" shape as a dead worker.
+    return { name: key, stopped: false, wasAlive: false, alive: false, pid: null, cleared: null }
+  }
+  const w = existing
   // 正在 boot 的进程先等它的 start 落地：否则 start 的等待会看到被我们杀掉的 child，
   // 把一次"用户主动停掉"报成 "worker 未就绪"。
   if (w.starting) {
@@ -82,13 +90,15 @@ export async function workerStop(
     }
   }
   if (!workerAlive(w)) {
+    const deadCleared = clearDeadWorker(w)
+    releaseStoppedWorker(ctx, w)
     return {
       name: w.name,
       stopped: false,
       wasAlive: false,
       alive: false,
       pid: null,
-      cleared: clearDeadWorker(w),
+      cleared: deadCleared,
     }
   }
   let bye = null
@@ -109,6 +119,7 @@ export async function workerStop(
   // 只有真退出才清 pid/child：还活着就如实说 alive=true，让 agent 去 status 看。
   const cleared = alive ? null : clearDeadWorker(w)
   if (alive) w.ready = false
+  if (!alive) releaseStoppedWorker(ctx, w)
   return {
     name: w.name,
     stopped: !alive,
@@ -121,6 +132,18 @@ export async function workerStop(
     port: w.port,
     cleared,
   }
+}
+
+/**
+ * Drop the record of a confirmed-dead non-default worker (#74).
+ *
+ * A named session that is gone is pure retention: the record keeps its buffers and
+ * its port reservation alive forever, so the next worker is pushed to another port.
+ * The default session keeps its row (status/exec keep answering against it).
+ */
+function releaseStoppedWorker(ctx: WorkersCtx, w: WorkerRecord): void {
+  if (w.name === 'default') return
+  ctx.WORKERS.delete(w.name)
 }
 
 /** 重启：换一个干净会话（复用 = 放弃进程隔离，脚本脏了就用它） */
