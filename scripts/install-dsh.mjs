@@ -18,7 +18,8 @@
  *
  * 模式：
  *   --mode pack   默认。按发布清单覆盖安装目录（适合"装成 npm 包的样子"）。
- *   --mode link   把 profile 依赖改成 link:<repo>，之后更新只需 build + reload（最快）。
+ *   --mode link   把 profile 依赖改成 link:<repo> 并**写进 dsh.profile.bundles**
+ *                 （只写 dependencies 不会被 DSH 装载），之后更新只需 build + reload（最快）。
  *
  * 其它：
  *   --dry-run          只算计划，不复制/不 reload（pack 清单来自 npm pack --dry-run）
@@ -27,7 +28,8 @@
  *   --no-reload        只写文件，不触发 HMR
  *   --with-addon       把 extension/dsh_blender_bridge 复制进 Blender 的 user_default 扩展目录
  *   --blender-version  指定 Blender 版本目录（默认取最高版本）
- *   --profile <dir>    指定 profile（默认按 DSH_PROFILE_DIR / DSH_PROFILE / 最新 patch 解析）
+ *   --profile <dir|name>  指定 profile（目录路径，或 acp / headless / dsh-tui 这类 profile 名；
+ *                      默认按 DSH_PROFILE_DIR / DSH_PROFILE / 最新 patch 解析）
  *   --port <n>         Gateway HTTP 端口（默认 DSH_BLENDER_HTTP_PORT 或 39877）
  *   --json             末尾打印一份机器可读报告
  */
@@ -96,19 +98,58 @@ export function looksLikeProfile(dir) {
   }
 }
 
-/** profile 解析：显式 → DSH_PROFILE_DIR → $DSH_HOME/profiles/$DSH_PROFILE → ~/.dsh/profiles 最新。 */
-export function resolveProfileDir({ profile = '', env = process.env, home = os.homedir() } = {}) {
-  const explicit = String(profile || env.DSH_PROFILE_DIR || '').trim()
-  if (explicit && looksLikeProfile(explicit)) return explicit
-  const name = String(env.DSH_PROFILE || '').trim()
-  const dshHome = String(env.DSH_HOME || '').trim() || path.join(home, '.dsh')
-  const roots = [...new Set([path.join(dshHome, 'profiles'), path.join(home, '.dsh', 'profiles')])]
-  if (name) {
-    for (const root of roots) {
-      const candidate = path.join(root, name)
-      if (looksLikeProfile(candidate)) return candidate
-    }
+/**
+ * profile 解析（按可靠度排序，绝不猜单个文件）：
+ *   1. --profile：显式目录路径，或 **profile 名字**（acp / headless / dsh-tui / desktop…）
+ *   2. DSH_PROFILE_DIR（宿主直接给的那一个目录）
+ *   3. $DSH_HOME/profiles/$DSH_PROFILE 与 ~/.dsh/profiles/$DSH_PROFILE
+ *   4. 扫 $DSH_HOME/profiles/*，取 cordis.patch.yml 最新改动的那一个（多 profile 时的兜底）
+ *
+ * 返回 { dir, source }；source ∈ 'flag' | 'DSH_PROFILE_DIR' | 'DSH_PROFILE' | 'latest'。
+ * 显式点名（--profile <name>）找不到就是 null —— 不静默落回「最新」，否则会装到别人的 profile 里。
+ */
+export function resolveProfileInfo({ profile = '', env = process.env, home = os.homedir() } = {}) {
+  const roots = profileRoots({ env, home })
+  const explicit = String(profile || '').trim()
+  if (explicit) {
+    if (looksLikeProfile(explicit)) return { dir: explicit, source: 'flag' }
+    return { dir: findProfileByName(roots, explicit), source: 'flag' }
   }
+  const fromEnvDir = String(env.DSH_PROFILE_DIR || '').trim()
+  if (fromEnvDir && looksLikeProfile(fromEnvDir))
+    return { dir: fromEnvDir, source: 'DSH_PROFILE_DIR' }
+  const fromEnvName = String(env.DSH_PROFILE || '').trim()
+  if (fromEnvName) {
+    const dir = findProfileByName(roots, fromEnvName)
+    if (dir) return { dir, source: 'DSH_PROFILE' }
+  }
+  return { dir: newestProfileDir(roots), source: 'latest' }
+}
+
+/** 兼容旧调用：只要目录。 */
+export function resolveProfileDir(args = {}) {
+  return resolveProfileInfo(args).dir
+}
+
+/** 候选 profile 根：$DSH_HOME/profiles 与 ~/.dsh/profiles（去重）。 */
+export function profileRoots({ env = process.env, home = os.homedir() } = {}) {
+  const dshHome = String(env.DSH_HOME || '').trim() || path.join(home, '.dsh')
+  return [...new Set([path.join(dshHome, 'profiles'), path.join(home, '.dsh', 'profiles')])]
+}
+
+/** 按 profile 名字（目录名）在各根下找；这就是 `--profile acp` 的新行为。 */
+export function findProfileByName(roots, name) {
+  const wanted = String(name || '').trim()
+  if (!wanted) return null
+  for (const root of roots) {
+    const candidate = path.join(root, wanted)
+    if (looksLikeProfile(candidate)) return candidate
+  }
+  return null
+}
+
+/** 各根下 cordis.patch.yml 最新改动的 profile。 */
+export function newestProfileDir(roots) {
   let best = null
   for (const root of roots) {
     let entries
@@ -128,6 +169,32 @@ export function resolveProfileDir({ profile = '', env = process.env, home = os.h
     }
   }
   return best ? best.dir : null
+}
+
+/** profile 的 dsh.profile.bundles 列表（缺失/坏配置一律当空数组）。 */
+export function profileBundleNames(pkg) {
+  const bundles = pkg && pkg.dsh && pkg.dsh.profile ? pkg.dsh.profile.bundles : undefined
+  return Array.isArray(bundles) ? [...bundles] : []
+}
+
+/** profile 是否已经启用了这个 bundle（bundles 里有没有名字）。 */
+export function hasProfileBundle(pkg, name = PLUGIN_NAME) {
+  return profileBundleNames(pkg).includes(name)
+}
+
+/**
+ * 确保 pkg.dsh.profile.bundles 里有 name（追加，保留已有条目，幂等）。
+ * 只写 bundle 在 profile 里是**没被启用**的：DSH 按 bundles 装配，缺这一条 link 也不生效。
+ */
+export function ensureProfileBundle(pkg, name = PLUGIN_NAME) {
+  const target = pkg && typeof pkg === 'object' ? pkg : {}
+  const dsh = target.dsh && typeof target.dsh === 'object' ? target.dsh : (target.dsh = {})
+  const profile = dsh.profile && typeof dsh.profile === 'object' ? dsh.profile : (dsh.profile = {})
+  const bundles = profileBundleNames(target)
+  const changed = !bundles.includes(name)
+  if (changed) bundles.push(name)
+  profile.bundles = bundles
+  return { changed, bundles }
 }
 
 export function parseDependency(pkg, name = PLUGIN_NAME) {
@@ -406,26 +473,61 @@ function build() {
   run(npm.cmd, [...npm.prefix, 'run', 'build'], { cwd: REPO_ROOT })
 }
 
+/**
+ * link 计划的唯一真源：依赖规格与 bundle 条目**各自**要不要改。
+ * 两者都要看：只改 dependencies、bundles 里缺名字时 DSH 不会装载这个插件（实测 acp / headless / dsh-tui 新 profile）。
+ */
+export function linkPlan(pkg, { repoRoot = REPO_ROOT } = {}) {
+  const want = 'link:' + repoRoot.replace(/\\/g, '/')
+  const raw = want.slice('link:'.length)
+  const dep = parseDependency(pkg)
+  const depMissing =
+    !dep || dep.kind !== 'link' || String(dep.target || '').replace(/\\/g, '/') !== raw
+  return {
+    spec: want,
+    depMissing,
+    bundleMissing: !hasProfileBundle(pkg),
+    bundles: profileBundleNames(pkg),
+  }
+}
+
 function ensureLinked(profileDir) {
   const pkgPath = path.join(profileDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  const dep = parseDependency(pkg)
-  const want = 'link:' + REPO_ROOT.replace(/\\/g, '/')
-  const changed =
-    !dep ||
-    dep.kind !== 'link' ||
-    String(dep.target || '').replace(/\\/g, '/') !== REPO_ROOT.replace(/\\/g, '/')
-  if (!changed) return { changed: false, spec: want }
+  const plan = linkPlan(pkg)
+  // bundle 条目才是「启用」：只写 dependencies 的 profile 在 DSH 里**不会被装载**。
+  const bundle = ensureProfileBundle(pkg)
+  if (!plan.depMissing && !bundle.changed)
+    return {
+      changed: false,
+      depChanged: false,
+      bundleChanged: false,
+      spec: plan.spec,
+      bundles: bundle.bundles,
+    }
   const backup = pkgPath + '.bak-dsh-link-' + String(Date.now())
   fs.copyFileSync(pkgPath, backup)
   pkg.dependencies = pkg.dependencies || {}
-  pkg.dependencies[PLUGIN_NAME] = want
+  if (plan.depMissing) pkg.dependencies[PLUGIN_NAME] = plan.spec
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8')
-  const pnpm = process.env.DSH_PNPM || ''
-  const install = 'install --prefer-offline'
-  if (process.platform === 'win32' && !pnpm) runShell('pnpm ' + install, { cwd: profileDir })
-  else run(pnpm || 'pnpm', install.split(' '), { cwd: profileDir })
-  return { changed: true, spec: want, backup }
+  // 依赖规格没变时 pnpm install 是纯浪费（实测 8–20 s）；只在链接没真正落地时补一次。
+  const linked = resolveInstalledDir(profileDir)
+  const installedNow = plan.depMissing || !linked
+  if (installedNow) {
+    const pnpm = process.env.DSH_PNPM || ''
+    const install = 'install --prefer-offline'
+    if (process.platform === 'win32' && !pnpm) runShell('pnpm ' + install, { cwd: profileDir })
+    else run(pnpm || 'pnpm', install.split(' '), { cwd: profileDir })
+  }
+  return {
+    changed: true,
+    depChanged: plan.depMissing,
+    bundleChanged: bundle.changed,
+    spec: plan.spec,
+    bundles: bundle.bundles,
+    backup,
+    installed: installedNow,
+  }
 }
 
 async function packMode(opts, profileDir, installedDir) {
@@ -521,7 +623,20 @@ function printReport(report, opts) {
   lines.push(
     'DSH 插件安装 · ' + String(report.mode || 'verify') + (report.dryRun ? ' · dry-run' : ''),
   )
-  if (report.profile) lines.push('profile  ' + report.profile)
+  if (report.profile)
+    lines.push(
+      'profile  ' +
+        report.profile +
+        (report.profileSource ? '（来源 ' + report.profileSource + '）' : ''),
+    )
+  if (report.link && !report.link.dryRun && report.link.bundles)
+    lines.push(
+      'bundles  ' +
+        (report.link.bundles.length ? report.link.bundles.join(', ') : '（空）') +
+        (report.link.bundleChanged ? ' · 已加上 ' + PLUGIN_NAME : ''),
+    )
+  if (report.link && report.link.dryRun && report.link.bundleMissing)
+    lines.push('bundles  缺 ' + PLUGIN_NAME + '（dry-run 未写入）')
   if (report.target) lines.push('target   ' + report.target)
   if (report.version) lines.push('version  ' + report.version)
   if (report.files)
@@ -569,6 +684,18 @@ function printReport(report, opts) {
   console.log(lines.join('\n'))
 }
 
+function readProfilePackage(profileDir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export function inspectLink(profileDir, opts = {}) {
+  return { dryRun: true, write: true, ...linkPlan(readProfilePackage(profileDir), opts) }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   if (opts.help) {
@@ -576,10 +703,21 @@ async function main() {
     return
   }
   const port = opts.port || Number(process.env.DSH_BLENDER_HTTP_PORT) || DEFAULT_PORT
-  const profileDir = resolveProfileDir({ profile: opts.profile })
-  if (!profileDir) throw new Error('找不到 DSH profile（用 --profile 指定，或设 DSH_PROFILE_DIR）')
+  const resolved = resolveProfileInfo({ profile: opts.profile })
+  const profileDir = resolved.dir
+  if (!profileDir)
+    throw new Error(
+      opts.profile
+        ? '找不到 profile「' +
+            String(opts.profile) +
+            '」：既不是含 ' +
+            PATCH_FILE +
+            ' 的目录，也不是 $DSH_HOME/profiles 下的 profile 名'
+        : '找不到 DSH profile（用 --profile 指定，或设 DSH_PROFILE_DIR）',
+    )
   const report = {
     profile: profileDir,
+    profileSource: resolved.source,
     port,
     mode: opts.verifyOnly ? 'verify' : opts.mode,
     dryRun: opts.dryRun,
@@ -600,7 +738,7 @@ async function main() {
       report.link = linked
       if (opts.build) build()
     } else {
-      report.link = { dryRun: true, spec: 'link:' + REPO_ROOT }
+      report.link = inspectLink(profileDir)
     }
     report.target = REPO_ROOT
     report.mode = 'link'
