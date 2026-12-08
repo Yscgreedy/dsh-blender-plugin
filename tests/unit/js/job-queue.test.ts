@@ -5,7 +5,12 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JobQueue, QueueError } from '../../../runtime/core/queue/manager.js'
 import { MemoryJobStore, JsonJobStore } from '../../../runtime/core/queue/store.js'
-import type { JobExecutor, JobHandle, JobRecord } from '../../../runtime/core/queue/types.js'
+import type {
+  JobExecutor,
+  JobHandle,
+  JobRecord,
+  JobStore,
+} from '../../../runtime/core/queue/types.js'
 import type { IncomingMessage } from 'node:http'
 import { JobSurface } from '../../../runtime/core/queue/handler.js'
 import { callerFromRequest } from '../../../runtime/http/caller.js'
@@ -61,7 +66,13 @@ class FakeExecutor implements JobExecutor {
 }
 
 function setup(
-  over: { capacity?: Record<string, number>; reserved?: number; store?: MemoryJobStore } = {},
+  over: {
+    capacity?: Record<string, number>
+    reserved?: number
+    store?: MemoryJobStore
+    maxTerminalJobs?: number
+    terminalTtlMs?: number
+  } = {},
 ) {
   const executor = new FakeExecutor()
   const store = over.store || new MemoryJobStore()
@@ -73,6 +84,8 @@ function setup(
     reservedGpu: () => over.reserved || 0,
     id: () => 'job-' + ++id,
     now: () => 1000 + id,
+    ...(over.maxTerminalJobs === undefined ? {} : { maxTerminalJobs: over.maxTerminalJobs }),
+    ...(over.terminalTtlMs === undefined ? {} : { terminalTtlMs: over.terminalTtlMs }),
   })
   return { queue, executor, store }
 }
@@ -1076,5 +1089,182 @@ describe('3.1 job queue persistence', () => {
     store.save([job])
     expect(store.load()).toHaveLength(1)
     expect(store.load()[0].artifacts).toEqual(['out.png'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Issue #74 slice 1: terminal-job retention, no per-persist deep clone, and a
+// non-blocking coalescing store.
+// ---------------------------------------------------------------------------
+
+/** A store that keeps the exact references it was handed (proves "no deep clone"). */
+class RefRecordingStore implements JobStore {
+  seeded: JobRecord[] = []
+  calls: JobRecord[][] = []
+  load(): JobRecord[] {
+    return this.seeded
+  }
+  save(jobs: JobRecord[]): void {
+    this.calls.push(jobs)
+  }
+}
+
+/** An executor that never finishes: every admitted job stays active. */
+class HangingExecutor implements JobExecutor {
+  start(_job: JobRecord): JobHandle {
+    return { pid: 4321, cancel: () => {}, done: new Promise(() => {}) }
+  }
+}
+
+function row(id: string, state: JobRecord['state'], at: number | null): JobRecord {
+  return {
+    id,
+    kind: 'headless',
+    params: { kind: 'headless', script: 'print(1)' },
+    state,
+    priority: 0,
+    slot: null,
+    owner: { hostId: 'h', dshSessionId: 'd', agentId: 'a' },
+    createdAt: at ?? 0,
+    updatedAt: at ?? 0,
+    assignedAt: null,
+    startedAt: null,
+    finishedAt: state === 'queued' || state === 'running' ? null : at,
+    pid: null,
+    decision: null,
+    result: state === 'completed' ? { exitCode: 0, signal: null, ms: 1 } : null,
+    artifacts: [],
+    logs: { stdout: '', stderr: '' },
+    error: null,
+    events: [],
+  }
+}
+
+const flushTick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+describe('3.1 queue retention (issue #74)', () => {
+  it('caps restored terminal records and never evicts active work', () => {
+    const store = new RefRecordingStore()
+    store.seeded = [
+      row('old-1', 'completed', 1_000),
+      row('old-2', 'completed', 2_000),
+      row('old-3', 'completed', 3_000),
+      row('old-4', 'completed', 4_000),
+      row('queued', 'queued', 500),
+      row('restarted', 'running', 4_500),
+    ]
+    const queue = new JobQueue({
+      executor: new HangingExecutor(),
+      store,
+      maxTerminalJobs: 2,
+      now: () => 5_000,
+    })
+    // 'restarted' becomes a terminal failed(gateway_restart) row at now=5000, so it is
+    // the newest terminal record; 'queued' stays active and is never a candidate.
+    expect(
+      queue
+        .list({ limit: 50 })
+        .map((job) => job.id)
+        .sort(),
+    ).toEqual(['old-4', 'queued', 'restarted'])
+    // The trim is what gets persisted, not just what the reader sees.
+    expect(
+      store.calls
+        .at(-1)
+        ?.map((job) => job.id)
+        .sort(),
+    ).toEqual(['old-4', 'queued', 'restarted'])
+  })
+
+  it('drops terminal records past the retention TTL and keeps fresh ones', () => {
+    const store = new RefRecordingStore()
+    store.seeded = [
+      row('stale', 'completed', 1_000),
+      row('fresh', 'completed', 9_500),
+      { ...row('no-finished-at', 'failed', 1_200), finishedAt: null },
+    ]
+    const queue = new JobQueue({
+      executor: new HangingExecutor(),
+      store,
+      terminalTtlMs: 1_000,
+      now: () => 10_000,
+    })
+    expect(queue.list({ limit: 50 }).map((job) => job.id)).toEqual(['fresh'])
+  })
+
+  it('evicts the oldest terminal record as soon as a newer job finishes', async () => {
+    const { queue, executor } = setup({ maxTerminalJobs: 1 })
+    for (const n of [1, 2, 3]) {
+      const job = queue.submit(main(), { kind: 'headless', script: 'print(' + n + ')' })
+      expect(job.id).toBe('job-' + n)
+      executor.finish(n - 1)
+      await flushTick()
+      expect(queue.status(job.id)?.state).toBe('completed')
+    }
+    expect(queue.list({ limit: 50 }).map((job) => job.id)).toEqual(['job-3'])
+  })
+
+  it('hands persist() the live records instead of a per-job deep clone', () => {
+    let n = 0
+    const store = new RefRecordingStore()
+    const queue = new JobQueue({
+      executor: new HangingExecutor(),
+      store,
+      id: () => 'job-' + ++n,
+      now: () => 1,
+    })
+    queue.submit(main(), { kind: 'headless', script: 'print(1)' })
+    queue.submit(main(), { kind: 'headless', script: 'print(2)' })
+    const calls = store.calls
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    // Same array instance and same job objects on every persist: the old code ran
+    // JSON.parse(JSON.stringify(job)) for every row on every save.
+    expect(calls.at(-1)).toBe(calls[0])
+    expect(calls.at(-1)?.[0]).toBe(calls[0][0])
+    expect(calls.at(-1)).toHaveLength(2)
+  })
+
+  it('JsonJobStore persists off the hot path, coalesces bursts and flushes synchronously', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-queue-async-'))
+    const file = path.join(dir, 'queue.json')
+    const syncWrite = vi.spyOn(fs, 'writeFileSync')
+    const asyncWrite = vi.spyOn(fs.promises, 'writeFile')
+    try {
+      const store = new JsonJobStore(file, { debounceMs: 0 })
+      store.save([row('a', 'completed', 1)])
+      store.save([row('b', 'completed', 2)])
+      store.save([row('c', 'completed', 3)])
+      // No blocking disk write on the transition path.
+      expect(syncWrite).not.toHaveBeenCalled()
+      await store.flush()
+      // A burst collapses into the latest payload instead of one write per save.
+      expect(asyncWrite.mock.calls.length).toBeLessThanOrEqual(2)
+      expect(
+        JSON.parse(fs.readFileSync(file, 'utf8')).jobs.map((job: JobRecord) => job.id),
+      ).toEqual(['c'])
+      // Clean shutdown: the latest state is durable before flushSync returns.
+      store.save([row('d', 'completed', 4)])
+      store.flushSync()
+      expect(
+        JSON.parse(fs.readFileSync(file, 'utf8')).jobs.map((job: JobRecord) => job.id),
+      ).toEqual(['d'])
+    } finally {
+      syncWrite.mockRestore()
+      asyncWrite.mockRestore()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('load flushes a pending payload so save -> load always round-trips', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-queue-load-'))
+    const file = path.join(dir, 'queue.json')
+    try {
+      // A debounce long enough that only the flush-on-load path can make this pass.
+      const store = new JsonJobStore(file, { debounceMs: 60_000 })
+      store.save([row('a', 'completed', 1)])
+      expect(store.load().map((job) => job.id)).toEqual(['a'])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

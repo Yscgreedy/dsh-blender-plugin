@@ -14,8 +14,11 @@ from .signals import (
     fingerprint_changes,
     membership_names,
     rotation_slice,
+    object_count,
     scene_changes,
     scene_fingerprint,
+    scene_fingerprint_needed,
+    updates_touch_membership,
     view_fingerprint,
 )
 from .user_edit import edit_recorder
@@ -101,6 +104,8 @@ class ActivityTracker:
         self._view_state = {}
         self._known_objects = {}
         self._scene_view_fp = None
+        self._scene_fp_at = 0.0
+        self._object_count: "int | None" = None
         self._view_cursor = 0
         self._observations = 0
         self._baselined = 0
@@ -142,10 +147,12 @@ class ActivityTracker:
             self._view_state.pop(next(iter(self._view_state)))
         self._view_state[key] = {"kind": kind, "name": name, "fp": fingerprint}
 
-    def _remember_known_object(self, name, idblock):
-        if not name or self._lookup("object", name) is None:
+    def _remember_known_object(self, name, idblock, refresh=False):
+        """Record collections only for a new object or an explicit refresh (#74)."""
+        known = name in self._known_objects
+        if not name or (known and not refresh) or self._lookup("object", name) is None:
             return
-        if name not in self._known_objects and len(self._known_objects) >= HUMAN_VIEW_TRACK_MAX:
+        if not known and len(self._known_objects) >= HUMAN_VIEW_TRACK_MAX:
             self._known_objects.pop(next(iter(self._known_objects)))
         self._known_objects[name] = membership_names("object", idblock)
 
@@ -165,6 +172,8 @@ class ActivityTracker:
             if name:
                 seeded[name] = membership_names("object", obj)
         self._known_objects = seeded
+        counted = object_count()
+        self._object_count = len(seeded) if counted is None else counted
 
     @staticmethod
     def _lookup(kind, name):
@@ -229,7 +238,7 @@ class ActivityTracker:
                 continue
             record["fp"] = view_fingerprint(record["kind"], idblock)
             if record["kind"] == "object":
-                self._remember_known_object(record["name"], idblock)
+                self._remember_known_object(record["name"], idblock, refresh=True)
         if not self._suppressed():
             self.detect_deleted_objects()
 
@@ -257,7 +266,8 @@ class ActivityTracker:
         self._record_edit(kind + ":" + name, kind, name, idblock, now, origin, evidence, extra=extra)
 
     def _handle_scene_item_update(
-        self, kind, name, idblock, data_flags, baseline, scene_signals, now, origin, in_observe=False
+        self, kind, name, idblock, data_flags, baseline, scene_signals, now, origin,
+        in_observe=False, membership_dirty=False,
     ):
         key = kind + ":" + name
         fingerprint = view_fingerprint(kind, idblock)
@@ -271,7 +281,7 @@ class ActivityTracker:
             decision, reason = "view", "observe_view_layer"
         self._remember_view(key, kind, name, fingerprint)
         if kind == "object":
-            self._remember_known_object(name, idblock)
+            self._remember_known_object(name, idblock, refresh=membership_dirty)
         evidence = {
             "decision": decision,
             "reason": reason,
@@ -299,10 +309,16 @@ class ActivityTracker:
             updates = list(depsgraph.updates)
         except Exception:
             return
-        scene_fp = scene_fingerprint()
-        baseline = self._scene_view_fp is not None
-        scene_signals = scene_changes(self._scene_view_fp, scene_fp) if baseline else []
-        self._scene_view_fp = scene_fp
+        previous_fp = self._scene_view_fp
+        baseline = previous_fp is not None
+        # #74: the excluded-layer BFS ran on every update (every transform frame).
+        membership_dirty = updates_touch_membership(updates)
+        if membership_dirty or scene_fingerprint_needed(
+            previous_fp, self._scene_fp_at, now, ACTIVITY_TICK_MIN_INTERVAL_S
+        ):
+            self._scene_view_fp = scene_fingerprint()
+            self._scene_fp_at = now
+        scene_signals = scene_changes(previous_fp, self._scene_view_fp) if baseline else []
         scene = getattr(bpy.context, "scene", None)
         vl = getattr(bpy.context, "view_layer", None)
         in_observe = bool(getattr(scene, "dshbb_observe_mode", False)) and getattr(vl, "name", "") == "_DSH_Observe"
@@ -323,11 +339,21 @@ class ActivityTracker:
                 self._handle_datablock_update(kind, name, idblock, data_flags, baseline, now, origin)
                 continue
             observed_here += self._handle_scene_item_update(
-                kind, name, idblock, data_flags, baseline, scene_signals, now, origin, in_observe=in_observe
+                kind, name, idblock, data_flags, baseline, scene_signals, now, origin,
+                in_observe=in_observe, membership_dirty=membership_dirty,
             )
-        self.detect_deleted_objects(now)
+        if self._objects_may_have_vanished():
+            self.detect_deleted_objects(now)
         if observed_here:
             self.note_human("view", now)
+
+    def _objects_may_have_vanished(self):
+        """O(1) gate for the deletion sweep (#74): a single delete still shrinks the table,
+        so it is caught on this update (zero blind window, #56); a delete-then-add batch
+        keeps the count and is caught by the throttled tick()'s detect_deleted_objects()."""
+        counted = object_count()
+        previous, self._object_count = self._object_count, counted
+        return counted is None or previous is None or counted < previous
 
     def _remember_view_event(self, key, kind, name, now, evidence):
         if key not in self._view_events and len(self._view_events) >= MAX_VIEW_EVENTS:
@@ -387,6 +413,7 @@ class ActivityTracker:
         """Rebase view + object-existence baselines while agent suppression is still active."""
         self.seed_known_objects()
         self._scene_view_fp = scene_fingerprint()
+        self._scene_fp_at = time.time()
         self.refresh_view_baselines(full=True)
 
     def _resync(self):

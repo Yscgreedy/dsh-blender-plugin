@@ -1,6 +1,7 @@
 // HTTP 路由分发：注册表匹配 → 处理器；未命中 404，处理器抛错 500。
 // 匹配顺序由 routes/index.mjs 的数组顺序决定（与拆分前 if 链顺序一致）。
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { REQ_COUNTS_MISS } from './config.js'
 import { json } from './response.js'
 import { errorDetail } from '../foundation/json.js'
 import { callerFromRequest, runWithCaller } from './caller.js'
@@ -20,6 +21,11 @@ export interface RouteDef {
 export interface RouterDeps {
   HOST: string
   PORT: number
+  /**
+   * Diagnostics counter. The router passes a **canonical** key, never the raw
+   * URL (#74): 404s collapse into the miss bucket and a prefix route counts under
+   * its template, so dynamic path segments cannot grow the map forever.
+   */
   bump: (p: string) => void
   routes: RouteDef[]
   /** Gateway 装配好的会话注册表：调用方会话 → 目标 Blender 实例。 */
@@ -37,7 +43,6 @@ export function createRouter(E: RouterDeps) {
   return async function router(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url || '/', 'http://' + E.HOST + ':' + String(E.PORT))
     const p = url.pathname
-    E.bump(p)
     try {
       for (const r of routes) {
         if (r.method && req.method !== r.method) continue
@@ -45,6 +50,10 @@ export function createRouter(E: RouterDeps) {
           ? r.paths.indexOf(p) >= 0
           : p === r.exact || (r.prefix && p.startsWith(r.prefix))
         if (!matched) continue
+        // Bump only after a match, under the route's own template: `p` already comes
+        // from a finite set for exact/paths routes, and a prefix route must count as
+        // its prefix so `/preview/<token>` does not add a key per token.
+        E.bump(r.exact ?? r.prefix ?? p)
         const caller = callerFromRequest(req)
         // 3.1 多实例：把"这次请求该驱动哪个 Blender"一次定下来（调用方会话的实例），
         // 否则 addon.send 省略 instanceId 时会报 ambiguity，plan op 直接变成死路。
@@ -75,6 +84,7 @@ export function createRouter(E: RouterDeps) {
         }
         return
       }
+      E.bump(REQ_COUNTS_MISS)
       json(res, 404, { ok: false, error: 'not found', path: p })
     } catch (e) {
       json(res, 500, { ok: false, error: errorDetail(e) })

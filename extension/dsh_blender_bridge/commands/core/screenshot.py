@@ -63,12 +63,17 @@ class ScreenshotCommands:
                 buf.dimensions = width * height * 4
                 pixels = np.asarray(buf, dtype=np.float32) / 255.0  # GPU buffer is 0..255
 
+                # The datablock exists as soon as it is created: a failing
+                # foreach_set/scale/save must still remove it, or every failed
+                # capture leaves an image behind in the .blend file (#74).
                 image = bpy.data.images.new("bridge_viewport", width, height, alpha=True)
-                image.pixels.foreach_set(pixels.ravel())
-                image.filepath_raw = filepath
-                image.file_format = format.upper()
-                image.save()
-                bpy.data.images.remove(image)
+                try:
+                    image.pixels.foreach_set(pixels.ravel())
+                    image.filepath_raw = filepath
+                    image.file_format = format.upper()
+                    image.save()
+                finally:
+                    bpy.data.images.remove(image)
 
             except Exception as offscreen_err:
                 print(f"[DSH Blender Bridge] offscreen capture failed ({offscreen_err}); "
@@ -77,14 +82,16 @@ class ScreenshotCommands:
                 with bpy.context.temp_override(area=area):
                     bpy.ops.screen.screenshot_area(filepath=filepath)
                 img = bpy.data.images.load(filepath)
-                width, height = img.size
-                if max(width, height) > max_size:
-                    s = max_size / max(width, height)
-                    width, height = int(width * s), int(height * s)
-                    img.scale(width, height)
-                    img.file_format = format.upper()
-                    img.save()
-                bpy.data.images.remove(img)
+                try:
+                    width, height = img.size
+                    if max(width, height) > max_size:
+                        s = max_size / max(width, height)
+                        width, height = int(width * s), int(height * s)
+                        img.scale(width, height)
+                        img.file_format = format.upper()
+                        img.save()
+                finally:
+                    bpy.data.images.remove(img)
 
             return {
                 "success": True,

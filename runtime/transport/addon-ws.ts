@@ -10,13 +10,13 @@ import {
   encodeClose,
   encodeFrame,
   encodeText,
+  FrameBuffer,
   OP_BINARY,
   OP_CLOSE,
   OP_CONTINUATION,
   OP_PING,
   OP_PONG,
   OP_TEXT,
-  parseFrames,
 } from './ws.js'
 import type { WsFrame } from './ws.js'
 import {
@@ -71,7 +71,8 @@ interface Connection {
   socket: Socket
   epoch: number
   instance: AddonHandshake | null
-  buffer: Buffer
+  /** TCP chunks held until one whole frame is buffered (#74: no per-chunk concat). */
+  frames: FrameBuffer
   fragments: Buffer[]
   fragmentOpcode: number | null
   fragmentBytes: number
@@ -277,7 +278,7 @@ export class AddonGateway {
       socket,
       epoch: this.nextEpoch++,
       instance: null,
-      buffer: head && head.length ? Buffer.from(head) : Buffer.alloc(0),
+      frames: new FrameBuffer({ requireMask: true, maxMessageBytes: this.maxMessageBytes }),
       fragments: [],
       fragmentOpcode: null,
       fragmentBytes: 0,
@@ -290,22 +291,18 @@ export class AddonGateway {
     socket.on('end', () => this.dropConnection(conn))
     socket.on('close', () => this.dropConnection(conn))
     this.onEvent?.({ type: 'connection_open', epoch: conn.epoch })
-    if (conn.buffer.length) this.onData(conn, Buffer.alloc(0))
+    // A frame may already be inside the upgrade tail.
+    if (head && head.length) this.onData(conn, Buffer.from(head))
   }
 
   private onData(conn: Connection, chunk: Buffer): void {
     if (conn.closed) return
-    conn.buffer = Buffer.concat([conn.buffer, chunk])
-    const parsed = parseFrames(conn.buffer, {
-      requireMask: true,
-      maxMessageBytes: this.maxMessageBytes,
-    })
-    conn.buffer = parsed.rest
-    if (parsed.error) {
-      this.destroyConnection(conn, 1002, parsed.error)
+    const batch = conn.frames.push(chunk)
+    if (batch.error) {
+      this.destroyConnection(conn, 1002, batch.error)
       return
     }
-    for (const frame of parsed.frames) this.onFrame(conn, frame)
+    for (const frame of batch.frames) this.onFrame(conn, frame)
   }
 
   private onFrame(conn: Connection, frame: WsFrame): void {
@@ -485,6 +482,10 @@ export class AddonGateway {
   private dropConnection(conn: Connection): void {
     if (conn.closed) return
     conn.closed = true
+    // Release the buffered TCP chunks and fragments with the connection.
+    conn.frames.clear()
+    conn.fragments = []
+    conn.fragmentBytes = 0
     this.sockets.delete(conn)
     try {
       conn.socket.destroy()

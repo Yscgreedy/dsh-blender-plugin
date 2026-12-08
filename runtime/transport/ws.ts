@@ -24,6 +24,24 @@ export interface ParsedFrames {
   error?: string
 }
 
+/** A whole RFC 6455 frame header: 2 bytes, plus 2/8 extended length, plus 4 when masked. */
+export const MAX_WS_HEADER_BYTES = 14
+
+const EMPTY_BUFFER = Buffer.alloc(0)
+
+/**
+ * Detach a small leftover tail from the big read it came from.
+ *
+ * A `subarray()` shares its ArrayBuffer, so keeping a 3-byte tail of a multi-MB
+ * TCP read alive keeps the whole read alive (#74). Only copy when the backing
+ * store is disproportionate to the bytes actually kept.
+ */
+function tailBuffer(buf: Buffer): Buffer {
+  if (buf.length === 0) return EMPTY_BUFFER
+  if (buf.buffer.byteLength > Math.max(buf.length * 4, 65536)) return Buffer.from(buf)
+  return buf
+}
+
 /** Sec-WebSocket-Accept for a client key. */
 export function acceptKey(key: string): string {
   return crypto
@@ -104,48 +122,187 @@ export function parseFrames(
   let buf = Buffer.isBuffer(input) ? input : Buffer.from(input)
   const frames: WsFrame[] = []
   for (;;) {
-    if (buf.length < 2) return { frames, rest: buf }
+    if (buf.length < 2) return { frames, rest: tailBuffer(buf) }
     const b0 = buf[0]
     const b1 = buf[1]
-    if (b0 & 0x70) return { frames, rest: buf, error: 'websocket RSV bits are not supported' }
+    if (b0 & 0x70)
+      return { frames, rest: tailBuffer(buf), error: 'websocket RSV bits are not supported' }
     const fin = (b0 & 0x80) !== 0
     const opcode = b0 & 0x0f
     const masked = (b1 & 0x80) !== 0
-    if (requireMask && !masked) return { frames, rest: buf, error: 'client frame is not masked' }
-    if (!requireMask && masked) return { frames, rest: buf, error: 'server frame is masked' }
+    if (requireMask && !masked)
+      return { frames, rest: tailBuffer(buf), error: 'client frame is not masked' }
+    if (!requireMask && masked)
+      return { frames, rest: tailBuffer(buf), error: 'server frame is masked' }
     if (opcode >= 0x8 && opcode !== OP_CLOSE && opcode !== OP_PING && opcode !== OP_PONG) {
-      return { frames, rest: buf, error: 'unknown control opcode: ' + String(opcode) }
+      return { frames, rest: tailBuffer(buf), error: 'unknown control opcode: ' + String(opcode) }
     }
-    if (opcode >= 0x8 && !fin) return { frames, rest: buf, error: 'fragmented control frame' }
+    if (opcode >= 0x8 && !fin)
+      return { frames, rest: tailBuffer(buf), error: 'fragmented control frame' }
     let len = b1 & 0x7f
     let off = 2
     if (len === 126) {
-      if (buf.length < 4) return { frames, rest: buf }
+      if (buf.length < 4) return { frames, rest: tailBuffer(buf) }
       len = buf.readUInt16BE(2)
       off = 4
     } else if (len === 127) {
-      if (buf.length < 10) return { frames, rest: buf }
+      if (buf.length < 10) return { frames, rest: tailBuffer(buf) }
       const big = buf.readBigUInt64BE(2)
       if (big > BigInt(maxMessageBytes))
-        return { frames, rest: buf, error: 'websocket frame too large' }
+        return { frames, rest: tailBuffer(buf), error: 'websocket frame too large' }
       len = Number(big)
       off = 10
     }
-    if (len > maxMessageBytes) return { frames, rest: buf, error: 'websocket frame too large' }
+    if (len > maxMessageBytes)
+      return { frames, rest: tailBuffer(buf), error: 'websocket frame too large' }
     if (opcode >= 0x8 && len > 125)
-      return { frames, rest: buf, error: 'websocket control frame too large' }
+      return { frames, rest: tailBuffer(buf), error: 'websocket control frame too large' }
     let key: Buffer | null = null
     if (masked) {
-      if (buf.length < off + 4) return { frames, rest: buf }
+      if (buf.length < off + 4) return { frames, rest: tailBuffer(buf) }
       key = buf.subarray(off, off + 4)
       off += 4
     }
-    if (buf.length < off + len) return { frames, rest: buf }
+    if (buf.length < off + len) return { frames, rest: tailBuffer(buf) }
     const payload = Buffer.from(buf.subarray(off, off + len))
-    if (key) for (let i = 0; i < payload.length; i++) payload[i] ^= key[i & 3]
+    if (key) {
+      for (let i = 0; i < payload.length; i++) payload[i] ^= key[i & 3]
+    }
     frames.push({ fin, opcode, payload })
     buf = buf.subarray(off + len)
-    if (frames.length > 0 && buf.length === 0) return { frames, rest: buf }
+    if (frames.length > 0 && buf.length === 0) return { frames, rest: EMPTY_BUFFER }
+  }
+}
+
+export type FrameHeaderPeek =
+  { kind: 'need-more' } | { kind: 'error'; error: string } | { kind: 'ok'; frameBytes: number }
+
+/**
+ * Read one frame header without touching the payload (#74).
+ *
+ * The gateway uses it to decide whether a whole frame is buffered yet: only then
+ * is it worth concatenating the pending TCP chunks. Mirror the validation in
+ * parseFrames exactly, so an oversized or illegal frame is still rejected from
+ * its header alone (never after buffering megabytes).
+ */
+export function peekFrameHeader(
+  buf: Buffer,
+  opts: { requireMask?: boolean; maxMessageBytes?: number } = {},
+): FrameHeaderPeek {
+  const requireMask = opts.requireMask !== false
+  const maxMessageBytes = opts.maxMessageBytes || DEFAULT_MAX_MESSAGE_BYTES
+  if (buf.length < 2) return { kind: 'need-more' }
+  const b0 = buf[0]
+  const b1 = buf[1]
+  if (b0 & 0x70) return { kind: 'error', error: 'websocket RSV bits are not supported' }
+  const fin = (b0 & 0x80) !== 0
+  const opcode = b0 & 0x0f
+  const masked = (b1 & 0x80) !== 0
+  if (requireMask && !masked) return { kind: 'error', error: 'client frame is not masked' }
+  if (!requireMask && masked) return { kind: 'error', error: 'server frame is masked' }
+  if (opcode >= 0x8 && opcode !== OP_CLOSE && opcode !== OP_PING && opcode !== OP_PONG) {
+    return { kind: 'error', error: 'unknown control opcode: ' + String(opcode) }
+  }
+  if (opcode >= 0x8 && !fin) return { kind: 'error', error: 'fragmented control frame' }
+  let len = b1 & 0x7f
+  let off = 2
+  if (len === 126) {
+    if (buf.length < 4) return { kind: 'need-more' }
+    len = buf.readUInt16BE(2)
+    off = 4
+  } else if (len === 127) {
+    if (buf.length < 10) return { kind: 'need-more' }
+    const big = buf.readBigUInt64BE(2)
+    if (big > BigInt(maxMessageBytes)) return { kind: 'error', error: 'websocket frame too large' }
+    len = Number(big)
+    off = 10
+  }
+  if (len > maxMessageBytes) return { kind: 'error', error: 'websocket frame too large' }
+  if (opcode >= 0x8 && len > 125) {
+    return { kind: 'error', error: 'websocket control frame too large' }
+  }
+  if (masked) {
+    if (buf.length < off + 4) return { kind: 'need-more' }
+    off += 4
+  }
+  return { kind: 'ok', frameBytes: off + len }
+}
+
+/** What one push() produced: complete frames, or the reason the stream is unusable. */
+export interface FrameBatch {
+  frames: WsFrame[]
+  error?: string
+}
+
+/**
+ * TCP-chunk accumulator for one connection (#74).
+ *
+ * The old endpoint ran `Buffer.concat([buffer, chunk])` on every `data` event, so
+ * a 16 MB frame cost O(N²) copying before it was even parsed. Chunks are kept
+ * as they arrive and concatenated exactly once, when the header says one whole
+ * frame is buffered. An illegal or oversized header still fails immediately.
+ */
+export class FrameBuffer {
+  private chunks: Buffer[] = []
+  private buffered = 0
+  private readonly opts: { requireMask: boolean; maxMessageBytes: number }
+
+  constructor(opts: { requireMask?: boolean; maxMessageBytes?: number } = {}) {
+    this.opts = {
+      requireMask: opts.requireMask !== false,
+      maxMessageBytes: opts.maxMessageBytes || DEFAULT_MAX_MESSAGE_BYTES,
+    }
+  }
+
+  get bufferedBytes(): number {
+    return this.buffered
+  }
+
+  /** Chunks held back so far: 1+ means the payload was never re-copied per chunk. */
+  get pendingChunks(): number {
+    return this.chunks.length
+  }
+
+  clear(): void {
+    this.chunks = []
+    this.buffered = 0
+  }
+
+  push(chunk: Buffer): FrameBatch {
+    if (chunk.length > 0) {
+      this.chunks.push(chunk)
+      this.buffered += chunk.length
+    }
+    const frames: WsFrame[] = []
+    for (;;) {
+      const peek = peekFrameHeader(this.head(), this.opts)
+      if (peek.kind === 'error') {
+        this.clear()
+        return { frames: [], error: peek.error }
+      }
+      if (peek.kind === 'need-more') return { frames }
+      if (this.buffered < peek.frameBytes) return { frames }
+      const merged = Buffer.concat(this.chunks, this.buffered)
+      this.clear()
+      const parsed = parseFrames(merged, this.opts)
+      if (parsed.error) return { frames: [], error: parsed.error }
+      frames.push(...parsed.frames)
+      if (parsed.rest.length > 0) {
+        this.chunks.push(parsed.rest)
+        this.buffered = parsed.rest.length
+      }
+      // Nothing consumable or nothing left: wait for the next chunk.
+      if (parsed.frames.length === 0 || this.buffered === 0) return { frames }
+    }
+  }
+
+  /** The first header-sized bytes, never copying more than MAX_WS_HEADER_BYTES. */
+  private head(): Buffer {
+    const first = this.chunks[0]
+    if (first === undefined) return EMPTY_BUFFER
+    if (first.length >= MAX_WS_HEADER_BYTES) return first.subarray(0, MAX_WS_HEADER_BYTES)
+    if (this.chunks.length === 1) return first
+    return Buffer.concat(this.chunks, Math.min(this.buffered, MAX_WS_HEADER_BYTES))
   }
 }
 

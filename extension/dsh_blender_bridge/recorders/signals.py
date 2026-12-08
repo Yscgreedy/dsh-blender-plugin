@@ -80,8 +80,13 @@ def _layer_excluded_names(layer_collection):
     return tuple(sorted(out))
 
 
-def scene_fingerprint():
-    """Scene-level view switches: active camera, view-layer name, excluded layer collections."""
+def scene_names_fingerprint() -> "dict[str, object]":
+    """The O(1) half of the scene fingerprint: active camera + view-layer names.
+
+    Split out for #74: the depsgraph hot path can compare these two names on every
+    update (two attribute reads) and only pay for the excluded-layer BFS when one of
+    them moved, a scene/collection update arrived, or the tick interval elapsed.
+    """
     camera = None
     try:
         scene = getattr(bpy.context, "scene", None)
@@ -91,16 +96,64 @@ def scene_fingerprint():
     except Exception:
         camera = None
     layer = ""
-    layer_collection = None
     try:
         view_layer = getattr(bpy.context, "view_layer", None)
         layer = str(getattr(view_layer, "name", "") or "")
-        layer_collection = getattr(view_layer, "layer_collection", None)
     except Exception:
         layer = ""
+    return {"camera": camera, "view_layer": layer}
+
+
+def scene_fingerprint() -> "dict[str, object]":
+    """Scene-level view switches: active camera, view-layer name, excluded layer collections."""
+    out = scene_names_fingerprint()
+    layer_collection = None
+    try:
+        view_layer = getattr(bpy.context, "view_layer", None)
+        layer_collection = getattr(view_layer, "layer_collection", None)
+    except Exception:
         layer_collection = None
-    excluded = _layer_excluded_names(layer_collection) if layer_collection is not None else ()
-    return {"camera": camera, "view_layer": layer, "excluded": excluded}
+    out["excluded"] = _layer_excluded_names(layer_collection) if layer_collection is not None else ()
+    return out
+
+
+def object_count():
+    """len(bpy.data.objects) in O(1), or None when the table cannot be measured (#74)."""
+    table = getattr(getattr(bpy, "data", None), "objects", None)
+    if table is None:
+        return None
+    try:
+        return len(table)
+    except Exception:
+        return None
+
+
+def scene_fingerprint_needed(cached, scanned_at, now, interval_s) -> bool:
+    """Whether the excluded-layer BFS has to run for this depsgraph update (#74).
+
+    It must run without a baseline, once per tick interval, when a scene/collection
+    update is in the batch, or when the O(1) camera/view-layer names moved. Otherwise
+    the cached fingerprint (excluded tuple included) is reused.
+    """
+    if cached is None or (now - scanned_at) >= interval_s:
+        return True
+    names = scene_names_fingerprint()
+    return any(cached.get(field) != value for field, value in names.items())
+
+
+def updates_touch_membership(updates) -> bool:
+    """A scene/collection update in this batch can move collection membership (#74)."""
+    types_mod = getattr(bpy, "types", None)
+    classes = tuple(
+        cls for cls in (getattr(types_mod, "Scene", None), getattr(types_mod, "Collection", None)) if cls
+    )
+    for update in updates:
+        try:
+            if classes and isinstance(update.id, classes):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def scene_changes(previous, current):

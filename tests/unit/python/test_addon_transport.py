@@ -13,6 +13,7 @@ import json
 import socket
 import struct
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -288,3 +289,141 @@ def test_close_is_idempotent_and_blocks_further_sends():
             client.send_text("after close")
         reply = gateway.read_frame()
         assert reply.opcode == transport.OP_CLOSE
+
+
+# ---------------------------------------------------------------------------
+# Issue #74: framing cost on large payloads (masking + receive buffering).
+# ---------------------------------------------------------------------------
+
+MASK_SIZES = (0, 1, 2, 3, 4, 5, 125, 126, 65536, 1_000_000)
+
+
+def _reference_mask(payload, key):
+    return bytes(byte ^ key[index & 3] for index, byte in enumerate(payload))
+
+
+def test_mask_helper_round_trips_every_boundary_length():
+    key = b"\x12\x34\x56\x78"
+    for size in MASK_SIZES:
+        payload = bytes((index * 37 + 11) & 0xFF for index in range(size))
+        masked = transport._xor_mask(payload, key)
+        assert len(masked) == size
+        assert masked == _reference_mask(payload, key)
+        # XOR is its own inverse, so unmasking is the same call.
+        assert transport._xor_mask(masked, key) == payload
+        assert transport._xor_mask(b"", key) == b""
+
+
+def test_encode_and_decode_stay_correct_for_every_boundary_length():
+    for size in MASK_SIZES:
+        payload = bytes((index * 91 + 7) & 0xFF for index in range(size))
+        wire = transport.encode_frame(transport.OP_TEXT, payload, mask=True)
+        frame, consumed = transport.decode_frame(wire)
+        assert consumed == len(wire)
+        assert frame.payload == payload
+        assert frame.masked is True
+
+
+def test_masking_is_a_big_int_xor_not_a_per_byte_loop():
+    """#74: the byte comprehension made 4 MiB masks cost hundreds of milliseconds."""
+    payload = bytes(bytearray(range(256)) * (4 * 1024 * 1024 // 256))
+    key = b"\xa5\x5a\x0f\xf0"
+    transport._xor_mask(payload[:1024], key)  # warm up both branches
+    started = time.perf_counter()
+    reference = _reference_mask(payload, key)
+    loop_seconds = time.perf_counter() - started
+    started = time.perf_counter()
+    fast = transport._xor_mask(payload, key)
+    fast_seconds = time.perf_counter() - started
+    assert fast == reference
+    # ~19x measured; 3x is the contract and survives a noisy CI host.
+    assert fast_seconds * 3 < loop_seconds, (fast_seconds, loop_seconds)
+
+
+def test_encode_frame_with_masking_beats_the_reference_loop():
+    payload = b"\x5a" * (4 * 1024 * 1024)
+    started = time.perf_counter()
+    wire = transport.encode_frame(transport.OP_TEXT, payload, mask=True)
+    encode_seconds = time.perf_counter() - started
+    started = time.perf_counter()
+    _reference_mask(payload, b"\x01\x02\x03\x04")
+    loop_seconds = time.perf_counter() - started
+    assert len(wire) == len(payload) + transport.MAX_FRAME_HEADER_BYTES
+    assert encode_seconds < loop_seconds, (encode_seconds, loop_seconds)
+
+
+class _ChunkedSocket:
+    """A socket double that hands out one pre-chopped chunk per recv()."""
+
+    def __init__(self, chunks):
+        self._chunks = list(chunks)
+        self.timeout = None
+        self.recv_sizes = []
+
+    def settimeout(self, value):
+        self.timeout = value
+
+    def recv(self, size):
+        self.recv_sizes.append(size)
+        if not self._chunks:
+            return b""
+        return self._chunks.pop(0)
+
+    def sendall(self, data):
+        raise AssertionError("unexpected write")
+
+
+def _client_over(chunks):
+    client = transport.WebSocketClient("127.0.0.1", 9)
+    client._sock = _ChunkedSocket(chunks)
+    client._closed = False
+    client._buffer = bytearray()
+    client._offset = 0
+    return client
+
+
+def test_recv_frame_assembles_a_large_frame_from_many_chunks():
+    payload = bytes(range(256)) * (8 * 1024 * 1024 // 256)
+    wire = transport.encode_frame(transport.OP_TEXT, payload, mask=False)
+    chunk = 64 * 1024
+    chunks = [wire[offset:offset + chunk] for offset in range(0, len(wire), chunk)]
+    assert len(chunks) == 129  # 8 MiB + header, 64 KiB per read
+    client = _client_over(chunks)
+    started = time.perf_counter()
+    frame = client._recv_frame()
+    elapsed = time.perf_counter() - started
+    assert frame.payload == payload
+    # The unread window is compacted once a frame is consumed.
+    assert client._offset == 0
+    assert len(client._buffer) == 0
+    # A bytearray + offset cursor is linear; the old immutable `+=` path was O(N^2).
+    assert elapsed < 2.0, elapsed
+
+
+def test_recv_frame_keeps_back_to_back_frames_in_the_buffer():
+    first = transport.encode_frame(transport.OP_TEXT, b"one", mask=False)
+    second = transport.encode_frame(transport.OP_TEXT, b"two", mask=False)
+    client = _client_over([first + second])
+    assert client._recv_frame().payload == b"one"
+    assert client._recv_frame().payload == b"two"
+    assert len(client._buffer) == 0
+
+
+def test_recv_frame_rejects_an_oversized_frame_from_its_header_alone():
+    header = struct.pack("!BBQ", 0x81, 127, transport.MAX_MESSAGE_SIZE + 1)
+    client = _client_over([header])
+    with pytest.raises(transport.WebSocketError, match="16MB limit"):
+        client._recv_frame()
+
+
+def test_decode_frame_accepts_buffer_views_without_copying_the_payload():
+    wire = transport.encode_frame(transport.OP_TEXT, b"view-me", mask=True)
+    for view in (bytearray(wire), memoryview(wire)):
+        frame, consumed = transport.decode_frame(view)
+        assert consumed == len(wire)
+        assert frame.payload == b"view-me"
+        assert frame.masked is True
+    # An incomplete frame stays IncompleteFrame for every accepted buffer type.
+    for view in (bytearray(wire[:-1]), memoryview(wire)[:-1]):
+        with pytest.raises(transport.IncompleteFrame):
+            transport.decode_frame(view)

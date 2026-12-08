@@ -95,6 +95,17 @@ export function rttView(): Record<string, unknown> {
 
 /** 每路由请求计数（诊断用：判断是否还有旧标签页在轮询已删除的接口） */
 export const reqCounts = new Map<string, number>()
+/** 未匹配任何路由的请求都计入这一个键（404 不再按 URL 建键）。 */
+export const REQ_COUNTS_MISS = '__404__'
+/** 超过上限后的溢出桶，保证 map 不会无界增长。 */
+export const REQ_COUNTS_OVERFLOW = '__other__'
+/**
+ * 硬上限（#74）：这个 map 只用于诊断，但旧实现以**原始 URL** 为键，
+ * 每个 404 / 每个动态段都会永久加一个键 —— 长跑的 Gateway 会把它养到无限大。
+ * 现在键来自固定集合（路由模板 / __404__），再加一道硬上限做保险。
+ */
+export const MAX_REQ_COUNTS = 128
 export function bump(p: string): void {
-  reqCounts.set(p, (reqCounts.get(p) || 0) + 1)
+  const key = reqCounts.has(p) || reqCounts.size < MAX_REQ_COUNTS ? p : REQ_COUNTS_OVERFLOW
+  reqCounts.set(key, (reqCounts.get(key) || 0) + 1)
 }
