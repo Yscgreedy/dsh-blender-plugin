@@ -187,6 +187,20 @@ function makeTraceControl(slot: { current: TraceRecorder | null }, workDir: stri
   }
 }
 
+/**
+ * Best-effort shutdown steps: one failing subsystem must not keep the others alive.
+ * `jobQueue.flush()` is in the list because the queue persists off the hot path (#74).
+ */
+function closeQuietly(steps: Array<() => void>): void {
+  for (const step of steps) {
+    try {
+      step()
+    } catch (e) {
+      /* ignore */
+    }
+  }
+}
+
 /** Build the Gateway app without listening; tests and the process entry share it. */
 export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
   const port = opts.port ?? GATEWAY_DEFAULT_PORT
@@ -293,17 +307,14 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     owner: null,
     trace,
     close: () => {
-      try {
-        engine.stop()
-      } catch (e) {
-        /* ignore */
-      }
-      addonGateway.close()
-      try {
-        server.close()
-      } catch (e) {
-        /* ignore */
-      }
+      // #74: the queue persists off the hot path, so shutdown must land the latest
+      // snapshot instead of dropping a still-debounced write.
+      closeQuietly([
+        () => engine.stop(),
+        () => addonGateway.close(),
+        () => jobQueue.flush(),
+        () => server.close(),
+      ])
     },
   }
   return app

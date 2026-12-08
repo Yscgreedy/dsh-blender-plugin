@@ -5,6 +5,7 @@ import type { AvailabilityFailure } from '../availability.js'
 import type { CallerIdentity } from '../sessions/types.js'
 import { canManageJob, jobOwnerFromCaller, jobPermissionFailure } from '../sessions/job-owner.js'
 import type { JobManageAction } from '../sessions/job-owner.js'
+import { evictTerminalJobs, retentionPolicy, type RetentionPolicy } from './retention.js'
 import { JsonJobStore } from './store.js'
 import { DEFAULT_CAPACITY, TERMINAL_STATES } from './types.js'
 import type {
@@ -37,6 +38,9 @@ export interface QueueOptions {
    * 而不是第二套只读引擎（审计 §4.7 / §6 的读面双源）。
    */
   ledgerStatus?: (id: string) => Record<string, unknown> | null
+  /** Retention (#74): newest N terminal rows kept, plus their max age; live work is never evicted. */
+  maxTerminalJobs?: number
+  terminalTtlMs?: number
 }
 
 export class QueueError extends Error {
@@ -87,6 +91,7 @@ export class JobQueue {
   private readonly now: () => number
   private readonly newId: () => string
   private readonly ledgerLookup: ((id: string) => Record<string, unknown> | null) | null
+  private readonly retention: RetentionPolicy
   private readonly jobs: JobRecord[] = []
   private readonly handles = new Map<string, JobHandle>()
 
@@ -98,6 +103,8 @@ export class JobQueue {
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
     this.ledgerLookup = opts.ledgerStatus || null
+    // #74: injectable so a test can pin the cap/TTL without waiting a week.
+    this.retention = retentionPolicy(opts)
     this.restore()
   }
 
@@ -539,8 +546,16 @@ export class JobQueue {
     return JSON.parse(JSON.stringify(job)) as JobRecord
   }
 
+  /** Land the store's debounced writes (Gateway shutdown); the queue persists off the hot path. */
+  flush(): void {
+    this.store.flushSync?.()
+  }
+
   private persist(): void {
-    this.store.save(this.jobs.map((job) => this.snapshot(job)))
+    // Trim first (#74), then hand over the live records: the store owns the
+    // serialization, and the old code deep-cloned every job on every save.
+    evictTerminalJobs(this.jobs, this.retention, this.now(), terminalOf)
+    this.store.save(this.jobs)
   }
 }
 

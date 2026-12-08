@@ -110,7 +110,16 @@ export interface JobExecutor {
 
 export interface JobStore {
   load: () => JobRecord[]
+  /**
+   * Persist one snapshot. The array belongs to the caller and must be treated as
+   * read-only: the queue hands over its live records (no per-save deep clone of
+   * every job), so a store that needs a private copy clones internally.
+   */
   save: (jobs: JobRecord[]) => void
+  /** Make the latest saved snapshot durable before returning (clean shutdown). */
+  flushSync?: () => void
+  /** Resolve once the latest saved snapshot has been written (tests / orderly stop). */
+  flush?: () => Promise<void>
 }
 
 export interface QueueCapacity {
