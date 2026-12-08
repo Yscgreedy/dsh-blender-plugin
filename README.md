@@ -2,7 +2,7 @@
 
 [简体中文](docs/zh/README.md)
 
-DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspect, validate, and export 3D scenes in a real Blender session. The normal workflow is GUI-first: start Blender, connect the addon, and let the agent look, change, and verify. When no GUI is available, background headless jobs (`blender_run(kind="headless")`) still execute scripts and return rendered frames.
+DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspect, validate, and export 3D scenes in a real Blender session. The normal workflow is GUI-first: start Blender, connect the addon, and let the agent look, change, and verify. When no GUI is available, background headless jobs (`blender_job(action="submit", kind="headless")`) still execute scripts and return rendered frames.
 
 ## Contents
 
@@ -18,13 +18,13 @@ DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspe
 ## Features
 
 - **GUI-first interactive modeling.** The agent works against the Blender session you are looking at. It can inspect the scene, run Python in a persistent kernel, take a viewport or custom-angle frame, and iterate one step at a time.
-- **Headless jobs with visual feedback.** If Blender has no GUI, the agent submits a background headless job (`blender_run(kind="headless")`) and collects scripts, logs, and rendered frames from it. Live step-by-step interaction needs a GUI session; the job path exists so long or fresh-scene work still gets done. Read-only inspection ops that accept an explicit `file` (`audit_mesh`, `img_*`, `visualreport_report`, `qc_render_views`, `montage`) also run as jobs through `blender_op` with no session attached — the receipt is a `job_id` plus `verdict=degraded` until you collect it.
+- **Headless jobs with visual feedback.** If Blender has no GUI, the agent submits a background headless job (`blender_job(action="submit", kind="headless")`) and collects scripts, logs, and rendered frames from it. Live step-by-step interaction needs a GUI session; the job path exists so long or fresh-scene work still gets done. Read-only inspection ops that accept an explicit `file` (`audit_mesh`, `img_*`, `visualreport_report`, `qc_render_views`, `montage`) also run as jobs through `blender_op` with no session attached — the receipt is a `job_id` plus `verdict=degraded` until you collect it.
 - **Reference-image measurement.** Measure silhouettes, holes, symmetry, readable features, and scale from a reference image before modeling. If no scale is known, the tools return pixel units instead of inventing millimeters.
 - **Parametric surfaces.** Build reproducible surface meshes from sections (loft), a profile swept along a rail, or a four-sided patch; run continuity, curvature, self-intersection, and thickness checks; then export GLB. The same spec yields the same `spec_hash` and vertices instead of hand-sculpted geometry. Point-cloud fitting, normal-offset, and boundary blending are included as pure-numpy approximations (receipts carry `residual_mm` / `self_intersections` / `quality:"approximate"`); BRep-grade fillets still need OCCT.
 - **Assembly audit and repair.** Validate an assembly manifest, classify clashes, hidden overlaps, contacts, gaps, floating parts, and contained parts, apply safe repairs, gate the result, and export GLB, FBX, or OBJ with a manifest and merge ledger.
 - **Blockout and video-reference packs.** Build low-poly blockouts from declarative parts, render orthographic and perspective reference views, and produce a turntable MP4 for video models such as Seedance.
 - **Visual acceptance and delivery gates.** Compare renders against references from the same camera, report defects with crops and measurements, run defect-injection evaluation, and block delivery when the gate is not pass.
-- **Automation and long jobs.** `blender_run` submits render or headless work and returns a job id immediately; parameter searches and batch validation run inside the GUI session through `blender_op`. Neither occupies the GUI for the whole run.
+- **Automation and long jobs.** `blender_job` submits render or headless work and returns a job id immediately; parameter searches and batch validation run inside the GUI session through `blender_op`. Neither occupies the GUI for the whole run.
 - **Native selection.** Select objects or collections in Blender and send them into the current DSH draft.
 - **Works in dsh-TUI too.** In dsh-TUI, a Blender selection is attached to your next message as a context chip; the footer shows the Blender channel state (connected / AI paused / rendering / jobs); `@` mentions scene objects, materials, and collections; and `/blender status|doctor|jobs` checks the channel without going through the model. Each part needs the matching dsh-TUI seam and stays off when the seam is missing.
 
@@ -44,7 +44,7 @@ DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspe
 
 This repository is a **fork of `sixtysevenlf/dsh-blender-plugin`**: the original project, its design, and its
 copyright belong upstream. Upstream Releases stop at **v3.0.6** (a legacy add-on zip that Blender's
-*Extensions ▸ Install from Disk* rejects); the 3.1+ Gateway, the six-tool surface, and the `extension/` install
+*Extensions ▸ Install from Disk* rejects); the 3.1+ Gateway, the seven-tool surface, and the `extension/` install
 package ship only in **this fork's** [Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases).
 Download the add-on and the plugin from those Releases, not from an upstream package.
 
@@ -75,7 +75,7 @@ The supported installation source is **this repository and its GitHub Releases**
 
    GUI route: `curl -sS http://127.0.0.1:39877/health` and `/doctor`; `doctor.kind` must be `ok`.
 
-   Headless-only route (no addon): `blender_run(action="submit", kind="headless", script="print('ok')")` followed by `wait`/`collect` must return the job and its outputs.
+   Headless-only route (no addon): `blender_job(action="submit", kind="headless", script="print('ok')")` followed by `wait`/`collect` must return the job and its outputs.
 
 The addon remains the only supported Blender-side agent bridge. Disable any other Blender-side agent bridge (a legacy MCP bridge still serves port 9876); ordinary modeling, material, rendering, and asset addons are unaffected.
 
@@ -94,7 +94,7 @@ Copy this prompt into an agent that can run commands:
     (never install the plugin from the npm registry: that name is a third-party package)
     Read docs/AI-安装提示词.md first, follow it exactly,
     and finish with the acceptance check: doctor must return kind=ok for the
-    GUI route, or a blender_run headless submit + wait must return outputs for the headless-only route.
+    GUI route, or a blender_job headless submit + wait must return outputs for the headless-only route.
     Do not skip the check and do not claim success without it.
 
 Fetch the full install prompt locally:
@@ -164,25 +164,26 @@ Install the standalone modeling skill (only needed for hosts that do not load th
 
     Headless-only route (no addon):
 
-        blender_run(action="submit", kind="headless", script="print('ok')")
-        blender_run(action="wait", id="<jobId>")
+        blender_job(action="submit", kind="headless", script="print('ok')")
+        blender_job(action="wait", id="<jobId>")
 
     A returned job whose outputs include the script log means the headless path is working. The doctor bpy round-trip is expected to be unreachable in this mode.
 
 ## Tools
 
-The plugin exposes exactly 6 model-facing tools; all planning, audit, assembly, export, and evaluation operations live behind `blender_op` (39 families / 283 ops), so the surface stays small.
+The plugin exposes exactly 7 model-facing tools; all planning, audit, assembly, export, and evaluation operations live behind `blender_op` (39 families / 283 ops), so the surface stays small.
 
 | Tool | What it gives you |
 |---|---|
-| blender_session | GUI session lifecycle and ownership: list/status/doctor, attach, claim/release, grant/revoke write scopes, pause state, presence, and `action=txn` snapshots/marks for rollback. Blender and the Gateway are host-managed. |
+| blender_session | GUI session lifecycle and ownership: list/status/doctor, attach, claim/release, grant/revoke write scopes, pause state, presence, and worker lifecycle (`target=gui\|worker[:name]`). Blender and the Gateway are host-managed. |
+| blender_tx | Scene transactions and rollback (write tool): `op=checkpoint\|rollback\|list\|prune\|mark\|revert\|marks\|drop`. Use it before a destructive step instead of hoping the change is reversible. |
 | blender_op | The capability catalog (`op="catalog"`, 39 families / 283 ops) and the execution surface for modeling, audit, assembly, delivery, and evaluation; also `action=loop|opt|preset`. Executing ops needs a ready GUI session. |
 | blender_py | Runs Python in the attached GUI session with a persistent kernel; `see=true` returns a frame. GUI-only: there is no headless fallback. |
-| blender_see | GUI capture only: `viewpoint=viewport|camera|custom`, `mode=frame|sequence`, fixed aspect/size tiers. Camera animation and batch renders go to `blender_run(kind="render")`. |
-| blender_run | The only job entry point: `action=submit` with `kind=render|headless` returns a job id immediately; `status/wait/collect/cancel/list` manage it; `action=tune` covers render performance. |
+| blender_see | GUI capture only: `viewpoint=viewport|camera|custom`, `mode=frame|sequence`, fixed aspect/size tiers. Camera animation and batch renders go to `blender_job(action="submit", kind="render")`. |
+| blender_job | The only job entry point: `action=submit` with `kind=render|headless` returns a job id immediately; `status/wait/collect/cancel/list` manage it; `action=tune` covers render performance. |
 | blender_inspect | Lists the addon's executable read-only commands and runs one with `command=` + `args=`; removed write commands return a `wrong_tool` hint. |
 
-Old 3.0 tool names are no longer registered; the migration table is in [MIGRATIONS.md](MIGRATIONS.md) §0.3.
+Old 3.0 tool names are no longer registered; the full migration table — including the retired job and transaction names — is in [MIGRATIONS.md](MIGRATIONS.md) §0.3.
 
 ## Virtual display (virtual-gui)
 
@@ -209,8 +210,8 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
 | Symptom | What to do |
 |---|---|
 | doctor does not return kind equal to ok | Check that Blender is running and the addon is connected. For the GUI route this is the only valid acceptance check. |
-| No GUI is available | Live interaction needs a GUI session. Submit background work with `blender_run(kind="headless")` and collect it with `action="wait"`/`collect`; rendered frames come from the job outputs. For `audit_mesh` / `img_*` / `visualreport_report` / `qc_render_views` / `montage` you can pass `args.file` to `blender_op` and it queues the same headless job without a session (`job_id` + `degraded` until collected). |
-| Another session is writing to the same scene | Claim a write scope with `blender_session(action="grant", scopes=...)`, or attach a separate GUI session; parallel jobs are fine through `blender_run`. |
+| No GUI is available | Live interaction needs a GUI session. Submit background work with `blender_job(action="submit", kind="headless")` and collect it with `action="wait"`/`collect`; rendered frames come from the job outputs. For `audit_mesh` / `img_*` / `visualreport_report` / `qc_render_views` / `montage` you can pass `args.file` to `blender_op` and it queues the same headless job without a session (`job_id` + `degraded` until collected). |
+| Another session is writing to the same scene | Claim a write scope with `blender_session(action="grant", scopes=...)`, or attach a separate GUI session; parallel jobs are fine through `blender_job`. |
 | An old MCP for Blender / blender_mcp addon is still enabled | Disable it (uninstalling is not required) and use the bundled DSH Blender Bridge addon; the 3.1 bridge dials the Gateway, but two Blender-side agent bridges still confuse the host; the legacy MCP bridge listens on 127.0.0.1:9876. |
 | Images are generated but not attached | Update to the latest build; the Windows path fix is included. If it persists, open the returned path directly. |
 | Followed the steps and it still does not work | Check the bundled addon first: only extension/dsh_blender_bridge.zip is supported, and it must be enabled and connected. |
@@ -230,6 +231,14 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
   [`AGENTS.md` §1](AGENTS.md#1-commands-single-source). `lib/` is rebuilt from `runtime/` and `src/`; never hand-edit it.
 - Test layers, fixtures, and per-layer commands: [`tests/README.md`](tests/README.md).
 - Contribution workflow: [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`docs/zh/CONTRIBUTING.md`](docs/zh/CONTRIBUTING.md).
+- Non-web DSH profiles: `desktop` is managed by Electron, but the CLI profiles
+  (`acp`, `headless`, `dsh-tui`) are supported directly — `dsh plugin --profile <name> add link:<repo>`
+  or `npm run dsh:link -- --profile <name>`. The link path writes both `dependencies["dsh-blender-plugin"]`
+  and `dsh.profile.bundles`, because a profile that only has the dependency does not load the plugin.
+  `--profile` accepts a directory path or a profile name under `$DSH_HOME/profiles` / `~/.dsh/profiles`.
+- Multi-instance Gateway port isolation: set `DSH_BLENDER_HTTP_PORT` (for example `39887`) plus
+  `DSH_BLENDER_WORKDIR` per instance, so two workers never share one Gateway, job queue, or log directory.
+  The addon dials the port from `DSH_BLENDER_HTTP_PORT`; the default `39877` is single-instance.
 - Bundled skill source: `skills/blender-modeling/`.
 
 ## Support

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Enforce agent-facing prose invariants so AGENTS.md, llms.txt, and skills/**
-// cannot drift from capability.lock.json, gateway.json, or runtime boundaries.
+// Enforce agent-facing prose invariants so AGENTS.md, llms.txt, skills/**, and the active
+// user docs cannot drift from capability.lock.json, gateway.json, or runtime boundaries.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..')
+// DSH_PROSE_ROOT exists only so the gate can be pointed at a fixture tree in tests.
+const ROOT = path.resolve(process.env.DSH_PROSE_ROOT || path.join(HERE, '..'))
 const failures = []
 
 function read(rel) {
@@ -30,9 +31,26 @@ const gateway = JSON.parse(read('config/gateway.json'))
 const pkg = JSON.parse(read('package.json'))
 
 const skillFiles = walkFiles('skills', '.md').filter((f) => f.endsWith('/SKILL.md'))
+/**
+ * 活跃的用户/运维文档：它们被用户和 AI 当事实源读，必须跟工具面同步。
+ * 历史记录（CHANGELOG / MIGRATIONS / docs/archive/** / docs/examples/** /
+ * 「发布后跟跟-3.x」/ 「接口契约增补」）**故意不在此列** —— 那里的旧工具名是历史事实。
+ */
+const ACTIVE_USER_DOCS = [
+  'README.md',
+  'docs/zh/README.md',
+  'docs/AI-安装提示词.md',
+  'docs/操作教程.md',
+  'docs/配置参考.md',
+  'docs/部署SOP.md',
+  'docs/给第三方的安装清单.md',
+  'skills/blender-modeling/README.md',
+  'skills/blender-modeling/NOTICE.md',
+]
 const agentFiles = ['AGENTS.md', 'llms.txt', ...skillFiles]
+const retiredToolFiles = [...agentFiles, ...ACTIVE_USER_DOCS]
 
-for (const rel of agentFiles) {
+for (const rel of retiredToolFiles) {
   if (!existsSync(path.join(ROOT, rel))) continue
   const text = read(rel)
   if (/\bblender_run\b/.test(text)) {
@@ -50,7 +68,12 @@ if (/\bblender_run\b/.test(pkg.description || '')) {
   failures.push("package.json: description references retired 'blender_run' -> use 'blender_job'")
 }
 
-for (const rel of ['AGENTS.md', 'llms.txt', 'skills/blender-modeling/SKILL.md']) {
+for (const rel of [
+  'AGENTS.md',
+  'llms.txt',
+  'skills/blender-modeling/SKILL.md',
+  ...ACTIVE_USER_DOCS,
+]) {
   if (!existsSync(path.join(ROOT, rel))) continue
   const text = read(rel)
   for (const m of text.matchAll(
@@ -61,10 +84,13 @@ for (const rel of ['AGENTS.md', 'llms.txt', 'skills/blender-modeling/SKILL.md'])
       failures.push(`${rel}: stale tool count '${m[0]}' (expected ${lock.tools_count})`)
     }
   }
-  for (const m of text.matchAll(/\b(\d+)\s*(?:个\s*)?ops?\b/gi)) {
-    const n = Number(m[1])
-    if (n !== lock.ops_count && n >= 200 && n <= 400) {
-      failures.push(`${rel}: stale op count '${m[0]}' (expected ${lock.ops_count})`)
+  // op 计数只在 agent 面查：用户文档里会出现「283 个 op」以外的量（帧数、ms、预算）
+  if (!ACTIVE_USER_DOCS.includes(rel)) {
+    for (const m of text.matchAll(/\b(\d+)\s*(?:个\s*)?ops?\b/gi)) {
+      const n = Number(m[1])
+      if (n !== lock.ops_count && n >= 200 && n <= 400) {
+        failures.push(`${rel}: stale op count '${m[0]}' (expected ${lock.ops_count})`)
+      }
     }
   }
 }
@@ -108,5 +134,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `check-agent-prose: PASS (${agentFiles.length} files, AGENTS.md=${agentsBytes} B, lock=${lock.tools_count} tools/${lock.ops_count} ops, protocol=${gateway.addon.protocol})`,
+  `check-agent-prose: PASS (${agentFiles.length} agent files + ${ACTIVE_USER_DOCS.length} user docs, AGENTS.md=${agentsBytes} B, lock=${lock.tools_count} tools/${lock.ops_count} ops, protocol=${gateway.addon.protocol})`,
 )

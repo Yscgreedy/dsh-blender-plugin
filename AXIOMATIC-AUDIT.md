@@ -126,7 +126,7 @@ D1–D6 全部可脚本复算，命令见 §9。**六项里五项越线。**
 | FR1 | 取得/授权/维持一个 Blender 会话，并在人类批准下启动 virtual-gui | `blender_session` |
 | FR2 | 把 `op` 名解析为一次可执行调用（39 family / 275 op，GUI 或本地无头） | `blender_op` |
 | FR3 | 在 GUI 内执行 Python、取帧、事务、热内核 | `blender_py`/`blender_see` |
-| FR4 | 提交/排队/执行/恢复/回收 render 与 headless 作业 | `blender_run` |
+| FR4 | 提交/排队/执行/恢复/回收 render 与 headless 作业 | `blender_job` |
 | FR5 | 每次返回带 provenance + 三态 verdict + `receipt.v2` | 所有返回值 |
 | FR6 | 装载/启停/热重载/doctor 的自证 | `blender_session action=doctor` |
 | FR7 | 契约稳定：6/39/275/25/29/12 单源且变更受门 | `test:contract` |

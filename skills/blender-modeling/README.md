@@ -43,7 +43,7 @@ ln -s "$PLUGIN/skills/blender-modeling" ~/.dsh/skills/blender-modeling   # 或�
 设计约束（改本目录前先读）：
 
 1. **章节号跨页保留**（§0.6 / §A.6 / Recipe 5.3…），任何页都按原编号引用，不重编号。
-2. 计数（6 工具 / 39 family / 275 op / protocol 12）**只写在 router 的头部**：`scripts/sync_counts.mjs` 与 `tests/unit/js/contract/skill-counts.test.ts` 只认那一处，分片里重复写必然漂移。
+2. 计数（7 工具 / 39 family / 283 op / protocol 12）**只写在 router 的头部**：`scripts/sync_counts.mjs` 与 `tests/unit/js/contract/skill-counts.test.ts` 只认那一处，分片里重复写必然漂移。
 3. 每个任务页末尾必须有 `## 回执契约`：`skill-bundle.test.ts` 会逐页断言。
 4. router 的路由表必须提到每一个分片目录名，否则那条技能不可达——同一条测试也会挡下来。
 
@@ -61,7 +61,7 @@ ln -s "$PLUGIN/skills/blender-modeling" ~/.dsh/skills/blender-modeling   # 或�
 ## 许可与来源
 
 - 本目录内容：**MIT**（见 [LICENSE](LICENSE)），Copyright © 2026 sixtyseven67。
-- 派生自两个 MIT 项目（决策树 / 配方 / 坑表 / 六步总纲等），工具调用已改写为本插件 6 个模型工具的直连链：
+- 派生自两个 MIT 项目（决策树 / 配方 / 坑表 / 六步总纲等），工具调用已改写为本插件 7 个模型工具（`blender_session` / `blender_tx` / `blender_op` / `blender_py` / `blender_see` / `blender_job` / `blender_inspect`）的直连链：
   [RobLe3/cc-blender-skill](https://github.com/RobLe3/cc-blender-skill) ·
   [arjun988/blender-skills](https://github.com/arjun988/blender-skills)。
 - 完整归属与本地改动见 [NOTICE.md](NOTICE.md)。
