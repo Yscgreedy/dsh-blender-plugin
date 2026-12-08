@@ -128,17 +128,51 @@ export function getChild(): ChildProcess | null {
  * 现场后果是"热更十轮之后 helper 越堆越多 / 目录替换半残"。win32 没有优雅信号，
  * 统一走 win_proc 的 taskkill /T /F（与 killStaleChild、作业队列同一套清理原语）；
  * POSIX 仍发 SIGTERM，让 Gateway 自己的 shutdown 钩子（engine.stop + server.close）跑完。
+ *
+ * 一次性 CLI（`dsh <profile> --help`、`dsh headless …`）的退出条件：**句柄必须放手**。
+ * win32 沙箱里 `taskkill.exe` 会被拒（Access Denied）而 winKillPids 按合同静默返回 []，
+ * 谁也没杀到；此时不退到 `handle.kill()` 就留下一个活子进程（又没人跑 TTY），宿主跑完也退不出。
+ * 反过来，taskkill 真杀到时**不能**再补 `handle.kill()`（会被同一 pid 的回收窗口误伤，原合同）。
+ * 末尾无条件 `handle.unref()`（拿不到 pid / 已经退出也要）：disposed 句柄不许再吊住事件循环。
  */
 export function killChildHandle(): boolean {
   if (!child) return false
   const handle = child
   const pid = handle.pid
   child = null
+  const win32 = process.platform === 'win32'
+  if (pid && win32) {
+    // 只有 tree-kill 真回了这个 pid 才算杀掉；否则退到直接终止本进程（不依赖 taskkill.exe）。
+    if (!winKillPidsQuietly([pid]).includes(String(pid))) killHandleQuietly(handle)
+  } else {
+    killHandleQuietly(handle)
+  }
+  unrefHandleQuietly(handle)
+  return true
+}
+
+function killHandleQuietly(handle: ChildProcess): void {
   try {
-    if (pid && process.platform === 'win32') winKillPids([pid])
-    else handle.kill()
+    handle.kill()
   } catch {
     /* 已经退出 */
   }
-  return true
+}
+
+/** winKillPids 的**无抛**版：沙箱拒绝 taskkill.exe 时按“没杀到”返回空数组。 */
+function winKillPidsQuietly(pids: number[]): string[] {
+  try {
+    return winKillPids(pids) || []
+  } catch {
+    return []
+  }
+}
+
+/** 放掉事件循环里的引用；老句柄 / 测试替身没有 unref 也不报错。 */
+function unrefHandleQuietly(handle: ChildProcess): void {
+  try {
+    handle.unref?.()
+  } catch {
+    /* 句柄已失效 */
+  }
 }

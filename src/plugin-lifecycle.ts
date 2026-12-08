@@ -11,7 +11,7 @@ export function registerLifecycle(ctx: HostContext, port: number, autoStart: boo
     onSettled: () => reloadOnce({ port, settle: true }),
   })
 
-  ctx.effect(() => startGatewayWatchdog(port), 'dsh-blender-plugin: watchdog')
+  ctx.effect(() => startGatewayWatchdog(port, { unrefTimer: true }), 'dsh-blender-plugin: watchdog')
 
   ctx.effect(
     () => () => {
