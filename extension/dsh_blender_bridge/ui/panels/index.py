@@ -58,7 +58,6 @@ class DSHBB_PT_Panel(bpy.types.Panel):
         hdr.label(text="安全观察模式已开启（_DSH_Observe）", icon="HIDE_OFF")
         btn = obs_box.row(align=True)
         btn.scale_y = 1.15
-        btn.operator("dshbb.send_selection_to_dsh", text="发送选中给 AI", icon="EXPORT")
         btn.operator("dshbb.observe_takeover", text="暂停 AI 并接管", icon="PAUSE")
         btn.operator("dshbb.toggle_observe_mode", text="退出观察", icon="X")
         obs_box.label(text="可自由旋转/缩放/框选/眼睛隐藏/勾选集合，不影响 AI", icon="INFO")
@@ -142,7 +141,6 @@ class DSHBB_PT_Panel(bpy.types.Panel):
             self._draw_collection_selection(sel_box, sel_col, scene)
         else:
             self._draw_multi_selection(sel_box, sel_col, scene, selection, sel_count, sel_names)
-        self._draw_selection_status(sel_box)
         self._draw_advanced(sel_box, scene)
 
     @staticmethod
@@ -191,19 +189,11 @@ class DSHBB_PT_Panel(bpy.types.Panel):
                                    % (len(children), "、".join(c.name for c in children[:4])), icon="OUTLINER_COLLECTION")
         else:
             sel_col.label(text="未选择集合：在上面的下拉里选一个", icon="INFO")
-        send_row = sel_box.row()
-        send_row.scale_y = 1.2
-        send_row.enabled = target_coll is not None
-        send_row.operator("dshbb.send_collection_to_dsh", text="发送集合到 DSH", icon="EXPORT")
 
     @staticmethod
     def _draw_multi_selection(sel_box, sel_col, scene, selection, sel_count, sel_names):
         if not sel_count:
-            sel_col.label(text="未选中物体：在视口里选中后再发送", icon="INFO")
-            send_row = sel_box.row()
-            send_row.scale_y = 1.2
-            send_row.enabled = False
-            send_row.operator("dshbb.send_selection_to_dsh", text="发送选中到 DSH", icon="EXPORT")
+            sel_col.label(text="未选中物体：在视口里选中", icon="INFO")
             return
         try:
             sub_mode = str(getattr(bpy.context, "mode", "") or "")
@@ -245,11 +235,7 @@ class DSHBB_PT_Panel(bpy.types.Panel):
                                   scene, "dshbb_selection_index",
                                   rows=int(getattr(scene, "dshbb_list_rows", 8)), maxrows=30)
             if len(selected_objs) > LIST_UI_CAP:
-                sel_box.label(text="列表只显示前 %d 件（发送不受影响）" % LIST_UI_CAP, icon="INFO")
-        send_row = sel_box.row()
-        send_row.scale_y = 1.2
-        send_row.enabled = True
-        send_row.operator("dshbb.send_selection_to_dsh", text="发送选中到 DSH", icon="EXPORT")
+                sel_box.label(text="列表只显示前 %d 件" % LIST_UI_CAP, icon="INFO")
         if 1 < sel_count <= 200:
             try:
                 selected_now = list(bpy.context.selected_objects or [])
@@ -259,15 +245,6 @@ class DSHBB_PT_Panel(bpy.types.Panel):
             if colls:
                 sel_col.label(text="选中涉及集合：" + "、".join(
                     "%s(%d)" % (c["name"], c["count"]) for c in colls), icon="OUTLINER_COLLECTION")
-
-    @staticmethod
-    def _draw_selection_status(sel_box):
-        send_state = selection_commands._selection_send_state
-        if send_state:
-            if send_state.get("ok"):
-                sel_box.label(text="最近发送：成功（seq %s）" % send_state.get("seq"), icon="CHECKMARK")
-            else:
-                sel_box.label(text="最近发送失败：" + str(send_state.get("error") or "unknown")[:120], icon="ERROR")
 
     @staticmethod
     def _draw_advanced(sel_box, scene):

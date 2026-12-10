@@ -5,12 +5,6 @@
  * 这个文件只保留原来的导入名（原 src/tui-host.ts 已删除），插件入口和测试改从这里导入。
  */
 export type { TuiHostOptions, MentionItem } from './types.js'
-export {
-  subSelectionText,
-  selectionMessageText,
-  selectionChipTitle,
-  selectionTick,
-} from './selection.js'
 export { footerField } from './footer.js'
 export { mentionItems, filterMentionItems, createSceneMentionSource } from './mentions.js'
 export { blenderCommand } from './commands.js'

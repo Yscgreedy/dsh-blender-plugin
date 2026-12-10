@@ -5,12 +5,11 @@
  *
  * 零外部打包器、零新增 npm 依赖（契约 §0 / §2.2）。
  * 各子模块（≤600 行）按职责拆分在 src/client/*.js：
- *   env.js / ui-kit.js / selection-bridge.js / mentions.js /
+ *   env.js / ui-kit.js / mentions.js /
  *   panel-model.js / panel-feed.js / ops-feed.js / ops-model.js /
  *   ops-tree.js / panel-tree.js / components.js
  */
 var env = require('./env.js')
-var selectionBridge = require('./selection-bridge.js')
 var mentions = require('./mentions.js')
 var panelModelMod = require('./panel-model.js')
 var panelFeedMod = require('./panel-feed.js')
@@ -61,7 +60,6 @@ function apply(ctx) {
   started = true
   env.setConfiguredBackend(env.resolveConfiguredBackend(ctx))
 
-  var SelectionBridge = selectionBridge.makeSelectionBridge()
   var SessionPanel = components.makeSessionPanel()
   var PanelTitle = components.makePanelTitle()
   var HeaderAction = components.makeHeaderAction(ctx)
@@ -86,22 +84,7 @@ function apply(ctx) {
     }, 'dsh-blender-plugin: @ blender scene items')
   })
 
-  // ② v2.3：Blender 原生选中 → 当前会话草稿（无头 dock；不渲染任何 UI）
-  ctx.slots.inject('conversation.input.dock', function () {
-    return ctx.slots.register(
-      {
-        name: 'conversation.input.dock',
-        id: 'blender-selection-bridge',
-        order: 90,
-        inject: function (sessionId) {
-          return sessionFallback(ctx, sessionId)
-        },
-      },
-      SelectionBridge,
-    )
-  })
-
-  // ③ v3.4：主体进**会话视图右侧栏 tab**（会话视图的正式挂载点），输入框上方只留一行状态。
+  // ② v3.4：主体进**会话视图右侧栏 tab**（会话视图的正式挂载点），输入框上方只留一行状态。
   //    tab 类型与 body/title 是两个阶段：先注册类型（`sidebarRightTabs`），再用类型的 id 注册
   //    两个 keyed 槽位（body 与 title 各自独立，不能只注册 body）。
   ctx.inject(['sidebarRightTabs'], function () {
@@ -205,15 +188,7 @@ var __selftest = {
   blenderCodec: mentions.blenderCodec,
   sceneItemCandidates: mentions.sceneItemCandidates,
   stripTrailingSlashes: env.stripTrailingSlashes,
-  // v2.3（Blender 原生选中 → DSH）
-  SELECTION_POLL_MS: env.SELECTION_POLL_MS,
-  SELECTION_DRAFT_NAME_LIMIT: env.SELECTION_DRAFT_NAME_LIMIT,
-  SUB_DRAFT_INDEX_LIMIT: env.SUB_DRAFT_INDEX_LIMIT,
-  selectionMessageText: selectionBridge.selectionMessageText,
-  subSelectionText: selectionBridge.subSelectionText,
-  applySelectionToDraft: selectionBridge.applySelectionToDraft,
   notifyError: env.notifyError,
-  makeSelectionBridge: selectionBridge.makeSelectionBridge,
   // v3.3.1（Blender 会话面板）
   PANEL_POLL_BUSY_MS: panelModelMod.PANEL_POLL_BUSY_MS,
   PANEL_POLL_IDLE_MS: panelModelMod.PANEL_POLL_IDLE_MS,

@@ -107,26 +107,8 @@ def test_execute_code_runs_a_real_bpy_command(blender_run):
     assert "MESH" in detail["cube_types"]
 
 
-def test_selection_is_posted_to_the_backend(blender_run):
+def test_selection_query_in_live_blender(blender_run):
     detail = harness.check(blender_run, "selection_send")["detail"]
-    response = detail["response"]
-    assert response["status"] == "success"
-    posted = response["result"]
-    assert posted["ok"] is True
-    assert posted["seq"] == 1
-    assert posted["backend_url"].startswith("http://127.0.0.1:")
-    assert len(detail["posted"]) == 1
-    record = detail["posted"][0]
-    assert record["path"] == "/host/selection"
-    payload = record["json"]
-    assert payload["v"] == 1
-    assert payload["source"] == "blender-addon"
-    assert payload["selection"]["kind"] == "objects"
-    assert payload["selection"]["count"] >= 1
-    assert "Cube" in payload["selection"]["names"]
-    assert payload["scene"]["name"] == "Scene"
-    assert payload["activity"]["source"] == "addon"
-
     query = detail["selection_query"]
     assert query["status"] == "success"
     assert query["result"]["count"] >= 1

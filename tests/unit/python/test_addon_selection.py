@@ -120,36 +120,6 @@ def test_sub_selection_is_attached_when_present(monkeypatch):
     assert payload["selection"]["sub"] == sub
 
 
-def test_collection_payload_and_missing_collection():
-    objects = [_mesh(f"Obj{i:03d}") for i in range(3)]
-    bpy.data.collections = {"SetA": SimpleNamespace(objects=objects)}
-    try:
-        payload = selection.build_collection_payload("SetA", include_current_command=False)
-        assert payload["selection"]["kind"] == "collection"
-        assert payload["selection"]["collection"] == "SetA"
-        assert payload["selection"]["count"] == 3
-        assert payload["selection"]["names"] == ["Obj000", "Obj001", "Obj002"]
-        assert payload["selection"]["truncated"] is False
-        assert payload["selection"]["collections"] == [{"name": "SetA", "count": 3}]
-        assert selection.build_collection_payload("Missing", include_current_command=False) is None
-        assert selection.build_collection_payload("", include_current_command=False) is None
-        assert selection.build_collection_payload(None, include_current_command=False) is None
-    finally:
-        _reset_scene()
-
-
-def test_collection_payload_caps_member_names():
-    objects = [_mesh(f"Obj{i:03d}") for i in range(205)]
-    bpy.data.collections = {"Big": SimpleNamespace(objects=objects)}
-    try:
-        body = selection.build_collection_payload("Big", include_current_command=False)["selection"]
-        assert body["count"] == 205
-        assert len(body["names"]) == 200
-        assert body["truncated"] is True
-    finally:
-        _reset_scene()
-
-
 def test_best_collection_for_selection_and_mode_update():
     first = _mesh("A", ("Rig",))
     second = _mesh("B", ("Rig", "Set"))
@@ -205,109 +175,7 @@ def test_build_collections_payload_counts_selected_members():
         _reset_scene()
 
 
-class _Response:
-    def __init__(self, status_code=200, body=None, json_error=False):
-        self.status_code = status_code
-        self._body = body
-        self._json_error = json_error
-
-    def json(self):
-        if self._json_error:
-            raise ValueError("not json")
-        return self._body
-
-
-def test_post_selection_payload_posts_to_backend_and_reports_seq(monkeypatch):
-    calls = {}
-    response = _Response(200, {"ok": True, "seq": 7, "received_at": "now"})
-
-    def fake_post(url, json=None, timeout=None):
-        calls.update({"url": url, "json": json, "timeout": timeout})
-        return response
-
-    monkeypatch.setattr(selection.requests, "post", fake_post)
-    bpy.context.scene.dshbb_backend_url = ""
-    try:
-        result = selection._post_selection_payload({"v": 1}, timeout=1.5)
-        assert calls["url"] == "http://127.0.0.1:39877/host/selection"
-        assert calls["json"] == {"v": 1}
-        assert calls["timeout"] == 1.5
-        assert result["ok"] is True
-        assert result["status_code"] == 200
-        assert result["seq"] == 7
-        assert result["received_at"] == "now"
-        assert result["payload"] == {"v": 1}
-    finally:
-        bpy.context.scene.dshbb_backend_url = ""
-
-
-def test_post_selection_payload_reports_http_and_body_errors(monkeypatch):
-    bpy.context.scene.dshbb_backend_url = ""
-    try:
-        monkeypatch.setattr(
-            selection.requests, "post",
-            lambda *a, **k: _Response(200, {"ok": False, "error": "rejected"}),
-        )
-        rejected = selection._post_selection_payload({})
-        assert rejected["ok"] is False
-        assert rejected["error"] == "rejected"
-
-        monkeypatch.setattr(selection.requests, "post", lambda *a, **k: _Response(500, {"ok": False}))
-        failed = selection._post_selection_payload({})
-        assert failed["ok"] is False
-        assert failed["error"] == "HTTP 500"
-
-        monkeypatch.setattr(selection.requests, "post", lambda *a, **k: _Response(200, None, json_error=True))
-        garbage = selection._post_selection_payload({})
-        assert garbage["ok"] is False
-        assert "响应不是 JSON" in garbage["error"]
-    finally:
-        bpy.context.scene.dshbb_backend_url = ""
-
-
-def test_post_selection_payload_network_failure_has_hint(monkeypatch):
-    def boom(*args, **kwargs):
-        raise ConnectionError("backend down")
-
-    bpy.context.scene.dshbb_backend_url = ""
-    monkeypatch.setattr(selection.requests, "post", boom)
-    try:
-        result = selection._post_selection_payload({})
-        assert result["ok"] is False
-        assert result["error"] == "backend down"
-        assert "127.0.0.1:39877" in result["hint"]
-    finally:
-        bpy.context.scene.dshbb_backend_url = ""
-
-
-def test_send_collection_to_dsh_does_not_post_an_unknown_collection(monkeypatch):
-    def no_post(*args, **kwargs):
-        raise AssertionError("must not post when the collection is unknown")
-
-    monkeypatch.setattr(selection.requests, "post", no_post)
-    bpy.data.collections = {}
-    result = selection.send_collection_to_dsh(collection_name="Missing")
-    assert result["ok"] is False
-    assert result["error"] == "collection_not_found"
-    assert result["collection"] == "Missing"
-
-
-def test_record_selection_send_tracks_last_result():
-    result = {
-        "ok": True, "seq": 3, "backend_url": "http://127.0.0.1:39877",
-        "payload": {"selection": {"count": 2, "kind": "objects"}},
-    }
-    returned = selection.record_selection_send(result)
-    state = selection._selection_send_state
-    assert returned is result
-    assert state["ok"] is True
-    assert state["seq"] == 3
-    assert state["count"] == 2
-    assert state["kind"] == "objects"
-    assert isinstance(state["at"], float)
-
-
-def test_selection_commands_delegate_with_scene_and_file(monkeypatch):
+def test_selection_commands_delegate_with_scene_and_file():
     objects = [_mesh("Cube")]
     bpy.context.selected_objects = objects
     bpy.context.active_object = objects[0]
@@ -321,10 +189,6 @@ def test_selection_commands_delegate_with_scene_and_file(monkeypatch):
         assert selection_info["scene"] == "Scene"
         assert selection_info["file"] == "model.blend"
         assert "activity" in selection_info
-
-        monkeypatch.setattr(selection, "_post_selection_payload", lambda payload, timeout=3.0: {"ok": True})
-        sent = commands.send_selection_to_dsh(timeout=2.0)
-        assert sent["ok"] is True
 
         listed = commands.get_collections(limit=5)
         assert listed["returned"] <= 5

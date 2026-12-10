@@ -274,7 +274,6 @@ def test_header_and_panel_draw_show_expected_buttons():
     observe.draw_observe_header(types.SimpleNamespace(layout=layout_on), ctx)
     ops_on = _collect_ops(layout_on)
     assert [op[0] for op in ops_on] == [
-        "dshbb.send_selection_to_dsh",
         "dshbb.observe_takeover",
         "dshbb.toggle_observe_mode",
     ]
@@ -283,7 +282,6 @@ def test_header_and_panel_draw_show_expected_buttons():
     panels_index.DSHBB_PT_Panel._draw_observe_box(panel_layout, sc)
     panel_ops = _collect_ops(panel_layout)
     assert [op[0] for op in panel_ops] == [
-        "dshbb.send_selection_to_dsh",
         "dshbb.observe_takeover",
         "dshbb.toggle_observe_mode",
     ]

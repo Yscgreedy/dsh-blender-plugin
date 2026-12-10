@@ -39,14 +39,14 @@ function registryCommands(): string[] {
 describe('addon command surface', () => {
   const registered = registryCommands()
 
-  it('publishes 25 catalog commands and 26 wire commands', () => {
-    expect(Object.keys(COMMAND_CATALOG)).toHaveLength(25)
-    expect(registrySource).toContain('REGISTERED_COMMAND_COUNT = 25')
-    expect(registrySource).toContain('WIRE_COMMAND_COUNT = 26')
-    expect(registered).toHaveLength(26)
-    expect(new Set(registered).size).toBe(26)
+  it('publishes 23 catalog commands and 24 wire commands', () => {
+    expect(Object.keys(COMMAND_CATALOG)).toHaveLength(23)
+    expect(registrySource).toContain('REGISTERED_COMMAND_COUNT = 23')
+    expect(registrySource).toContain('WIRE_COMMAND_COUNT = 24')
+    expect(registered).toHaveLength(24)
+    expect(new Set(registered).size).toBe(24)
     expect(registered).toContain('ping')
-    expect(registered.filter((n) => n !== 'ping')).toHaveLength(25)
+    expect(registered.filter((n) => n !== 'ping')).toHaveLength(23)
   })
 
   it('keeps the host catalog and the addon registry aligned in both directions', () => {

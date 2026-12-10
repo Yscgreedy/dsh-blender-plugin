@@ -46,20 +46,10 @@ export const COMMAND_CATALOG: Record<string, CommandCatalogEntry> = {
     gate: null,
     access: 'read',
   },
-  send_selection_to_dsh: {
-    d: '把当前选中 POST 给 DSH 后端（N 面板按钮的同一实现；host 内部动作）',
-    gate: null,
-    access: 'internal',
-  },
   get_collections: {
     d: '列场景集合：名字 / 对象数 / 其中选中数（limit 可选；大装配体先选集合）',
     gate: null,
     access: 'read',
-  },
-  send_collection_to_dsh: {
-    d: '把整个集合 POST 给 DSH（host 内部动作；collection 可选，缺省用 N 面板下拉的 dshbb_collection_target）',
-    gate: null,
-    access: 'internal',
   },
   get_polyhaven_status: { d: 'PolyHaven 集成状态', gate: null, access: 'read' },
   get_hyper3d_status: { d: 'Hyper3D Rodin 集成状态', gate: null, access: 'read' },

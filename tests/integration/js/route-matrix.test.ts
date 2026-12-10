@@ -26,7 +26,6 @@ import { trimJob, clampIntParam } from '../../../runtime/http/jobs'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../../../runtime/http/config'
 import { describeConfig } from '../../../runtime/config'
 import { engineProvenance } from '../../../runtime/engine'
-import { createSelectionStore } from '../../../runtime/selectionstore'
 
 type Row = {
   route: string
@@ -262,10 +261,8 @@ async function releaseLease(): Promise<void> {
 
 beforeAll(async () => {
   port = await freePort()
-  const store = createSelectionStore()
   const E: any = {
     engine,
-    selectionStore: store,
     PORT: port,
     HOST,
     stats,
@@ -308,8 +305,8 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
 
   // ── 矩阵自检 ──
-  expect(CONTRACT_ROUTES.length).toBe(29)
-  expect(new Set(CONTRACT_ROUTES).size).toBe(29)
+  expect(CONTRACT_ROUTES.length).toBe(26)
+  expect(new Set(CONTRACT_ROUTES).size).toBe(26)
   expect(ROUTE_PATHS.slice().sort()).toEqual(CONTRACT_ROUTES.slice().sort())
   for (const path of ROUTE_PATHS) {
     for (const aspect of ASPECTS) {
@@ -318,8 +315,8 @@ afterAll(async () => {
     }
   }
   expect(rows.length).toBe(ROUTE_PATHS.length * ASPECTS.length)
-  // 硬约束：非法输入不得产生 500（29 条各一个记录）
-  expect(invalidStatuses.length).toBe(29)
+  // 硬约束：非法输入不得产生 500（26 条各一个记录）
+  expect(invalidStatuses.length).toBe(26)
   expect(invalidStatuses.filter((s) => s === 500)).toEqual([])
   for (const r of rows.filter((x) => x.status === 'N/A'))
     expect(r.reason, r.route + '/' + r.aspect).toBeTruthy()
@@ -602,64 +599,14 @@ const NORMAL: Array<[string, () => Promise<string>]> = [
       return '200 application/json · ok=true channel/jobs 存在（纯内存视图）'
     },
   ],
-  [
-    '/host/selection',
-    async () => {
-      const j = expectJson(
-        await call('/host/selection', {
-          method: 'POST',
-          body: { selection: { names: ['Cube'], count: 1 }, scene: { name: 'Scene' } },
-        }),
-        200,
-      )
-      expect(j.ok).toBe(true)
-      expect(j.seq).toBeGreaterThan(0)
-      return '200 application/json · ok=true seq=' + String(j.seq)
-    },
-  ],
-  [
-    '/host/selection/latest',
-    async () => {
-      const put = expectJson(
-        await call('/host/selection', {
-          method: 'POST',
-          body: { selection: { names: ['Camera'], count: 1 } },
-        }),
-        200,
-      )
-      const j = expectJson(await call('/host/selection/latest'), 200)
-      expect(j.ok).toBe(true)
-      expect(j.seq).toBe(put.seq)
-      expect(j.unconsumed).toBe(true)
-      return '200 application/json · ok=true seq=' + String(j.seq) + ' unconsumed=true'
-    },
-  ],
-  [
-    '/host/selection/consume',
-    async () => {
-      const put = expectJson(
-        await call('/host/selection', {
-          method: 'POST',
-          body: { selection: { names: ['Cube'], count: 1 } },
-        }),
-        200,
-      )
-      const j = expectJson(
-        await call('/host/selection/consume', { method: 'POST', body: { seq: put.seq } }),
-        200,
-      )
-      expect(j.ok).toBe(true)
-      expect(j.consumed_seq).toBe(put.seq)
-      return '200 application/json · ok=true consumed_seq=' + String(j.consumed_seq)
-    },
-  ],
 ]
 
-describe('normal：29 条路由的正常请求', () => {
-  it('contract route table has exactly the 29 advertised routes', () => {
-    expect(CONTRACT_ROUTES).toHaveLength(29)
-    expect(new Set(CONTRACT_ROUTES).size).toBe(29)
-    expect(CONTRACT_ROUTES).toContain('/host/selection/consume')
+describe('normal：26 条路由的正常请求', () => {
+  it('contract route table has exactly the 26 advertised routes', () => {
+    expect(CONTRACT_ROUTES).toHaveLength(26)
+    expect(new Set(CONTRACT_ROUTES).size).toBe(26)
+    expect(CONTRACT_ROUTES).toContain('/host/state')
+    expect(CONTRACT_ROUTES).not.toContain('/host/selection/consume')
     expect(CONTRACT_ROUTES).not.toContain('/stream.mjpg')
   })
 
@@ -886,35 +833,6 @@ const INVALID: Array<[string, () => Promise<string>]> = [
       return '正常 GET→200；DELETE→404 hostJson（非 500）'
     },
   ],
-  [
-    '/host/selection',
-    async () => {
-      const bad = await call('/host/selection', { method: 'POST', raw: 'not-json' })
-      const j = expectJson(bad, 400)
-      expect(j.error).toBe('invalid_payload')
-      expectJson(await call('/host/selection', { method: 'GET' }), 404) // GET 无此路由 → hostJson 404
-      return 'malformed JSON→400 json invalid_payload；GET→404（非 500）'
-    },
-  ],
-  [
-    '/host/selection/latest',
-    async () => {
-      expectJson(await call('/host/selection/latest'), 200)
-      expectJson(await call('/host/selection/latest', { method: 'DELETE' }), 404)
-      return '正常 GET→200；DELETE→404（非 500）'
-    },
-  ],
-  [
-    '/host/selection/consume',
-    async () => {
-      const bad = await call('/host/selection/consume', { method: 'POST', body: { seq: 'abc' } })
-      const j = expectJson(bad, 400)
-      expect(j.error).toBe('invalid_seq')
-      const malformed = await call('/host/selection/consume', { method: 'POST', raw: 'not-json' })
-      expectJson(malformed, 400)
-      return '非法 seq→400 json invalid_seq；malformed JSON→400（非 500）'
-    },
-  ],
 ]
 
 describe('invalidInput：非法输入与方法不匹配不得产生 500', () => {
@@ -1138,9 +1056,6 @@ const ERROR_NA: Array<[string, string]> = [
   ['/lease', '纯租约状态机，无 engine 依赖'],
   ['/release', '纯租约状态机，无 engine 依赖'],
   ['/frame', '已移除路由，恒 410'],
-  ['/host/selection', '纯内存 selectionStore.put，无 engine 依赖'],
-  ['/host/selection/latest', '纯内存 selectionStore.snapshot，无 engine 依赖'],
-  ['/host/selection/consume', '纯内存 selectionStore.consume，无 engine 依赖'],
 ]
 
 describe('errorMapping：下游失败的错误码与 content-type', () => {
@@ -1187,14 +1102,6 @@ const LEASE_SPECS: Record<string, LeaseSpec> = {
   '/host/jobs': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/jobs/log': { kind: 'exempt', method: 'GET', expected: 200 },
   '/host/state': { kind: 'exempt', method: 'GET', expected: 200 },
-  '/host/selection': {
-    kind: 'exempt',
-    method: 'POST',
-    body: { selection: { names: ['Cube'], count: 1 } },
-    expected: 200,
-  },
-  '/host/selection/latest': { kind: 'exempt', method: 'GET', expected: 200 },
-  '/host/selection/consume': { kind: 'exempt', method: 'POST', expected: 200 },
 }
 
 async function acquire(holder: string): Promise<void> {
@@ -1244,17 +1151,7 @@ describe('lease：他人持租约时的写保护/只读放行', () => {
         return
       }
       if (spec.kind === 'exempt') {
-        let body = { ...(spec.body || {}) }
-        if (path === '/host/selection/consume') {
-          const put = expectJson(
-            await call('/host/selection', {
-              method: 'POST',
-              body: { selection: { names: ['Cube'], count: 1 } },
-            }),
-            200,
-          )
-          body = { seq: put.seq }
-        }
+        const body = { ...(spec.body || {}) }
         const r = await call(path, {
           method: spec.method,
           body: spec.method === 'POST' ? body : undefined,
@@ -1305,9 +1202,6 @@ const HOST_ROUTES = [
   '/host/jobs',
   '/host/jobs/log',
   '/host/state',
-  '/host/selection',
-  '/host/selection/latest',
-  '/host/selection/consume',
 ]
 // 面板跨源读的三条：2026-12-06 起与 /host/* 同一套 CORS 允许名单（见宿主集成契约的后端路由一节）。
 // 在此之前它们按「CORS 只属于 /host/*」设计，浏览器把响应拦掉 → 面板显示 health：Failed to fetch。

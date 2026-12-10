@@ -2,7 +2,7 @@
 
 import bpy
 
-from ..commands.selection import best_collection_for_selection, record_selection_send, send_collection_to_dsh, send_selection_to_dsh
+from ..commands.selection import best_collection_for_selection
 from .. import config
 from ..config import RODIN_FREE_TRIAL_KEY, get_dshbb_addon_preferences, set_session_credential
 from ..protocol import redraw_view3d_panels
@@ -48,35 +48,6 @@ class DSHBB_OT_SetFreeTrialHyper3DAPIKey(bpy.types.Operator):
         context.scene.dshbb_hyper3d_mode = 'MAIN_SITE'
         self.report({'INFO'}, "API Key set successfully!")
         return {'FINISHED'}
-
-# Operator to start the server
-class DSHBB_OT_SendSelectionToDSH(bpy.types.Operator):
-    """发送当前原生选中到 DSH（写进下一条消息草稿，不自动发送）"""
-    bl_idname = "dshbb.send_selection_to_dsh"
-    bl_label = "发送选中到 DSH"
-    bl_description = "把当前选中的物体 POST 给 DSH 插件后端；DSH 收到后插入当前会话草稿（不自动发送）"
-    bl_options = {'REGISTER'}
-
-    @classmethod
-    def poll(cls, context):
-        try:
-            return bool(context.selected_objects)
-        except Exception:
-            return False
-
-    def execute(self, context):
-        result = record_selection_send(send_selection_to_dsh())
-        if result.get("ok"):
-            self.report({'INFO'}, "已发送选中到 DSH（seq %s）" % result.get("seq"))
-        else:
-            self.report({'WARNING'}, "发送失败：%s"
-                        % (result.get("error") or result.get("hint") or "unknown"))
-        try:
-            context.area.tag_redraw()
-        except Exception:
-            pass
-        return {'FINISHED'}
-
 
 class DSHBB_OT_UseSelectionCollection(bpy.types.Operator):
     """把「集合」下拉设为当前选中对象最常出现的集合"""
@@ -149,36 +120,6 @@ class DSHBB_OT_ListRowsDec(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         scene.dshbb_list_rows = max(3, int(getattr(scene, "dshbb_list_rows", 8)) - 2)
-        try:
-            context.area.tag_redraw()
-        except Exception:
-            pass
-        return {'FINISHED'}
-
-
-class DSHBB_OT_SendCollectionToDSH(bpy.types.Operator):
-    """把一个集合整体发送到 DSH（大装配体推荐）"""
-    bl_idname = "dshbb.send_collection_to_dsh"
-    bl_label = "发送集合到 DSH"
-    bl_description = "把 N 面板「集合」下拉里选中的集合整体发送到 DSH（不要求先选中对象）"
-    bl_options = {'REGISTER'}
-
-    @classmethod
-    def poll(cls, context):
-        try:
-            return getattr(context.scene, "dshbb_collection_target", None) is not None
-        except Exception:
-            return False
-
-    def execute(self, context):
-        target = getattr(context.scene, "dshbb_collection_target", None)
-        name = getattr(target, "name", None) if target else None
-        result = record_selection_send(send_collection_to_dsh(collection_name=name))
-        if result.get("ok"):
-            self.report({'INFO'}, "已发送集合「%s」到 DSH（seq %s）" % (name, result.get("seq")))
-        else:
-            self.report({'WARNING'}, "发送集合失败：%s"
-                        % (result.get("error") or result.get("hint") or "unknown"))
         try:
             context.area.tag_redraw()
         except Exception:
