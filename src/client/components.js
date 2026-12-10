@@ -102,6 +102,12 @@ function makeSessionPanel() {
     var pollTuple = React.useState(0)
     var pollTick = pollTuple[0]
     var setPollTick = pollTuple[1]
+    var traceTabTuple = React.useState('session')
+    var traceTab = traceTabTuple[0]
+    var setTraceTab = traceTabTuple[1]
+    var traceDirTuple = React.useState(undefined)
+    var traceDirDraft = traceDirTuple[0]
+    var setTraceDirDraft = traceDirTuple[1]
 
     var model = React.useMemo
       ? React.useMemo(
@@ -165,11 +171,22 @@ function makeSessionPanel() {
       setBusy('')
     }
 
-    async function onTraceMode(mode) {
+    function onTraceTab(tab) {
+      setTraceTab(String(tab || 'session'))
+      setTraceDirDraft(undefined)
+    }
+
+    async function onTraceUpdate(patch) {
       if (!model.trace.writable || busy) return
-      setBusy('trace:' + mode)
+      var p = Object.assign({}, patch || {})
+      var ctxWs = model.trace.context && model.trace.context.workspace
+      if (p.scope === 'session' && !p.target) p.target = sessionId
+      if (p.scope === 'workspace' && !p.target) p.target = ctxWs
+      if (sessionId && !p.dshSessionId) p.dshSessionId = sessionId
+      if (ctxWs && !p.workspace) p.workspace = ctxWs
+      setBusy('trace:' + String(p.scope || ''))
       try {
-        var r = await postTrace(mode)
+        var r = await postTrace(p)
         var body = r && r.body ? r.body : {}
         if (!r.ok || body.ok !== true)
           setError(String(body.root_cause || body.error || body.code || '调用统计没有改成功'))
@@ -328,7 +345,11 @@ function makeSessionPanel() {
       backendDraft: draft,
       onDecide: decide,
       onPolicy: onPolicy,
-      onTrace: onTraceMode,
+      onTrace: onTraceUpdate,
+      traceTab: traceTab,
+      onTraceTab: onTraceTab,
+      traceDirDraft: traceDirDraft,
+      onTraceDirDraft: setTraceDirDraft,
       onToggle: toggle,
       onToggleOps: toggleOps,
       onToggleSettings: toggleSettings,

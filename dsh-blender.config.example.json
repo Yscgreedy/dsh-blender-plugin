@@ -8,8 +8,7 @@
   "gatewayPort": 39877,
   "holder": "my-session",
   "leaseTtlMs": 600000,
-  "trace": "off",
-  "_trace_note": "调用分布统计（Issue #58）：off / 1 / verbose，也可写 {\"mode\": \"verbose\"}。**不要用 .env 打开** —— DSH 宿主的 env 层把整个 DSH_ 前缀当 bootstrap-only，~/.dsh/.env 里出现 DSH_* 会让宿主启动即崩；这里（配置文件）才是运行期开关的正确入口。",
+  "_trace_note": "Trace（调用统计，#78）已独立收口到 ~/.dsh/dsh-blender.trace.json，由 Blender 会话面板按「本会话 / 本工作区 / 全局」三层直接配置，不再通过本文件或环境变量设置。",
   "_legacy_note": "addonHost/addonPort 仅 3.0.x addon 监听模式使用；3.1 addon 主动连接 Gateway，无需配置。",
   "_WSL_note": "WSL 里跑 DSH、Blender 在 Windows 时：blenderExe 写 /mnt/d/.../blender.exe，workDir 写 Windows 盘符路径（会自动映射到 /mnt/d/...）"
 }

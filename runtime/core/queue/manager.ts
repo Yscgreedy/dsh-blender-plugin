@@ -14,6 +14,7 @@ import type {
   JobRecord,
   JobState,
   JobStore,
+  JobTransitionListener,
   QueueCapacity,
   SubmitInput,
 } from './types.js'
@@ -41,6 +42,7 @@ export interface QueueOptions {
   /** Retention (#74): newest N terminal rows kept, plus their max age; live work is never evicted. */
   maxTerminalJobs?: number
   terminalTtlMs?: number
+  onTransition?: JobTransitionListener
 }
 
 export class QueueError extends Error {
@@ -91,6 +93,7 @@ export class JobQueue {
   private readonly now: () => number
   private readonly newId: () => string
   private readonly ledgerLookup: ((id: string) => Record<string, unknown> | null) | null
+  private readonly onTransition?: QueueOptions['onTransition']
   private readonly retention: RetentionPolicy
   private readonly jobs: JobRecord[] = []
   private readonly handles = new Map<string, JobHandle>()
@@ -103,6 +106,7 @@ export class JobQueue {
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
     this.ledgerLookup = opts.ledgerStatus || null
+    this.onTransition = opts.onTransition || undefined
     // #74: injectable so a test can pin the cap/TTL without waiting a week.
     this.retention = retentionPolicy(opts)
     this.restore()
@@ -507,7 +511,9 @@ export class JobQueue {
   }
 
   private events(job: JobRecord, from: JobState | null, to: JobState, reason: string): void {
-    job.events.push({ at: this.now(), from, to, slot: job.slot, pid: job.pid, reason })
+    const at = this.now()
+    job.events.push({ at, from, to, slot: job.slot, pid: job.pid, reason })
+    try { this.onTransition?.({ job, from, to, reason, at }) } catch { /* fail-open */ }
   }
 
   private authorize(caller: CallerIdentity, job: JobRecord, action: JobManageAction): void {

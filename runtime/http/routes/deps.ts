@@ -4,6 +4,7 @@ import type { EngineSurface } from '../../core/engine/types.js'
 import type { HttpStats } from '../config.js'
 import type { LeaseRec, LeaseView } from '../lease.js'
 import type { SelectionStoreView } from '../host/index.js'
+import type { TraceResolveContext } from '../../core/sessions/trace-policy.js'
 import type { SessionRegistry } from '../../core/sessions/registry.js'
 import type { JobQueue } from '../../core/queue/manager.js'
 
@@ -76,8 +77,8 @@ export interface HttpRouteDeps {
    * 缺省时 /lease?action=trace_panel 仍给配置文件的结论（wired=false），写入回 503。
    */
   traceControl?: {
-    view: () => Record<string, unknown>
-    set: (mode: unknown) => Record<string, unknown>
+    view: (ctx?: TraceResolveContext) => Record<string, unknown>
+    set: (payload: Record<string, unknown>) => Record<string, unknown>
   } | null
 }
 

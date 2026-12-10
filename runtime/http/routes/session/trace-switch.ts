@@ -1,12 +1,36 @@
 // 面板的 trace（调用统计）开关：读状态（GET /lease?action=trace_panel）
-// 与换模式（POST /lease {action:trace_set, mode}）。
+// 与三层作用域写配置（POST /lease {action:trace_set, scope, target?, level?, dir?, errorsOnly?}）。
 //
 // 与 consent 策略同一条门：只答回环来源，且不认 DSH 身份头 —— 模型不能自己把
-// 调用统计打开/关掉，那是人的观测决定。写入只碰配置文件里的 `trace` 一个键。
-import { tracePanelPayload, traceSettingView } from '../../../core/sessions/trace-policy.js'
+// 调用统计打开/关掉，那是人的观测决定。
+import {
+  defaultTraceConfigFile,
+  readTraceConfig,
+  tracePanelPayload,
+} from '../../../core/sessions/trace-policy.js'
+import type { TraceResolveContext } from '../../../core/sessions/trace-policy.js'
 import { forbiddenOrigin, panelOriginAllowed } from './panel-origin.js'
 import type { SessionApiResult } from './panel-origin.js'
 import type { SessionControl } from './api.js'
+
+function extractTraceContext(payload: Record<string, unknown>): TraceResolveContext {
+  const rootSessionId =
+    String(payload.dshSessionId || payload.sessionId || payload.session_id || '').trim() || null
+  const workspace =
+    typeof payload.workspace === 'string' && payload.workspace.trim()
+      ? payload.workspace.trim()
+      : null
+  return { rootSessionId, workspace }
+}
+
+function normalizeTraceSetPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  if (payload.scope !== undefined) return payload
+  // 过渡期兼容旧面板：{ action: 'trace_set', mode } → global scope
+  if (payload.mode !== undefined) {
+    return { ...payload, scope: 'global', level: payload.mode }
+  }
+  return payload
+}
 
 export function traceAction(
   action: string,
@@ -17,8 +41,11 @@ export function traceAction(
   if (action !== 'trace_panel' && action !== 'trace_set') return null
   if (!panelOriginAllowed(origin)) return forbiddenOrigin('the trace switch', origin)
   const wired = control && control.trace ? control.trace : null
+  const ctx = extractTraceContext(payload)
   if (action === 'trace_panel') {
-    const view = wired ? wired.view() : tracePanelPayload(traceSettingView(), false)
+    const view = wired
+      ? wired.view(ctx)
+      : tracePanelPayload(readTraceConfig(), ctx, false, defaultTraceConfigFile())
     return { status: 200, cors: true, body: { ok: true, trace: view, wired: !!wired } }
   }
   if (!wired)
@@ -32,9 +59,7 @@ export function traceAction(
         fix: 'restart the Gateway (the plugin spawns it), then switch again in the panel',
       },
     }
-  const out = wired.set(payload.mode)
-  // 「改完什么时候生效」是面板必须回答的一件事：控制器没写就按立即生效答，
-  // 免得面板上出现「改完了但不知道要不要重启」的空白。失败时补齐 code / root_cause。
+  const out = wired.set(normalizeTraceSetPayload(payload))
   const effective =
     out.effective === undefined ? (out.ok === true ? 'immediate' : null) : out.effective
   const body =

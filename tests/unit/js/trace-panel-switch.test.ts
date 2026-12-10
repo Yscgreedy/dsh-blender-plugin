@@ -3,25 +3,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  traceSettingView,
-  setTraceMode,
-  traceWriteTarget,
+  pruneTraceSessions,
+  readTraceConfig,
+  resolveTracePolicy,
+  tracePanelPayload,
+  updateTraceConfig,
+  workspaceSlug,
 } from '../../../runtime/core/sessions/trace-policy.js'
-import { CONFIG_FILES } from '../../../runtime/config.js'
 import { createTraceRecorder } from '../../../runtime/http/trace.js'
 
-// 面板的 trace 开关（2026-12-05）。
-//
-// 现场：trace 原来只有 DSH_BLENDER_TRACE 一个入口，而 DSH 宿主的 env 分层加载器把整个
-// `DSH_` 前缀当 bootstrap-only —— 写进 ~/.dsh/.env 会让宿主启动期抛 DesktopHostFatalError。
-// 于是「打开 trace」与「宿主能起来」互斥。这一层把开关搬进 Blender 会话面板：写配置文件，
-// 由 Gateway 换掉活着的 recorder。下面钉住三件事：只写一个键、env 钉住时面板只读、热切换不改数据口径。
-
 const TMP: string[] = []
-function tmpConfig(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-panel-'))
+function tmpTraceFile(): { dir: string; file: string; fallbackDir: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-policy-'))
   TMP.push(dir)
-  return path.join(dir, 'dsh-blender.config.json')
+  return {
+    dir,
+    file: path.join(dir, 'dsh-blender.trace.json'),
+    fallbackDir: path.join(dir, 'default-trace'),
+  }
 }
 
 afterEach(() => {
@@ -35,75 +34,151 @@ afterEach(() => {
   }
 })
 
-const env = (file: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
-  DSH_BLENDER_CONFIG: file,
-  ...extra,
-})
-
-describe('trace switch in the session panel', () => {
-  it('writes only the trace key and keeps the rest of the config file', () => {
-    const file = tmpConfig()
-    fs.writeFileSync(file, JSON.stringify({ virtualGuiConsent: 'auto', holder: 'me' }), 'utf8')
-    const out = setTraceMode('1', env(file))
-    expect(out.ok).toBe(true)
-    expect(out.mode).toBe('1')
-    expect(out.backup).toBe(file + '.bak')
-    const written = JSON.parse(fs.readFileSync(file, 'utf8'))
-    expect(written).toEqual({ virtualGuiConsent: 'auto', holder: 'me', trace: '1' })
-    // .bak 是**写之前**的字节：回滚只需要把它拷回来
-    expect(JSON.parse(fs.readFileSync(file + '.bak', 'utf8'))).toEqual({
-      virtualGuiConsent: 'auto',
-      holder: 'me',
+describe('three-layer trace config (~/.dsh/dsh-blender.trace.json)', () => {
+  it('returns default off config when file does not exist', () => {
+    const { file, fallbackDir } = tmpTraceFile()
+    const cfg = readTraceConfig(file, fallbackDir)
+    expect(cfg).toEqual({
+      version: 1,
+      global: { level: 'off', dir: fallbackDir, errorsOnly: false },
+      workspaces: {},
+      sessions: {},
     })
+    const eff = resolveTracePolicy(cfg, { rootSessionId: 'sess-1', workspace: 'D:\\works\\a' })
+    expect(eff.level).toBe('off')
+    expect(eff.errorsOnly).toBe(false)
+    expect(eff.source).toBe('default')
+    expect(eff.dirSource).toBe('global')
+    expect(eff.dir).toBe(path.join(fallbackDir, workspaceSlug('D:/works/a')))
+    expect(eff.sessionDir).toBe(path.join(eff.dir, 'sess-1'))
   })
 
-  it('never asks for a restart: the returned mode is what the Gateway applies now', () => {
-    const file = tmpConfig()
-    expect(setTraceMode('verbose', env(file)).mode).toBe('verbose')
-    // 同一个值再点一次是幂等的（不重复写 .bak，也不报错）
-    const again = setTraceMode('verbose', env(file))
-    expect(again.ok).toBe(true)
-    expect(again.created).toBe(false)
-    expect(traceSettingView('off', env(file)).mode).toBe('verbose')
+  it('persists global, workspace, and session layers with .bak backup and resolves priority', () => {
+    const { file, fallbackDir } = tmpTraceFile()
+
+    // 1. 设置 global
+    const g = updateTraceConfig(
+      { scope: 'global', level: 'metrics', errorsOnly: false },
+      { file, fallbackDir },
+    )
+    expect(g.ok).toBe(true)
+    expect(g.backup).toBeNull()
+
+    // 2. 设置 workspace（带自定义 dir）→ 覆盖 global 并生成 .bak
+    const customWsDir = path.join(path.dirname(file), 'ws-a-trace')
+    const w = updateTraceConfig(
+      {
+        scope: 'workspace',
+        target: 'D:\\works\\project-a\\',
+        level: 'diagnostic',
+        dir: customWsDir,
+        errorsOnly: true,
+      },
+      { file, fallbackDir },
+    )
+    expect(w.ok).toBe(true)
+    expect(w.backup).toBe(file + '.bak')
+    expect(fs.existsSync(file + '.bak')).toBe(true)
+
+    // 3. 设置 session → 覆盖 workspace
+    const s = updateTraceConfig(
+      { scope: 'session', target: 'sess-1', level: 'full', errorsOnly: false },
+      { file, fallbackDir },
+    )
+    expect(s.ok).toBe(true)
+
+    // 4. 跨“重启”重新读取文件验证优先级
+    const reloaded = readTraceConfig(file, fallbackDir)
+
+    const p1 = resolveTracePolicy(reloaded, {
+      rootSessionId: 'sess-1',
+      workspace: 'D:/works/project-a',
+    })
+    expect(p1.level).toBe('full')
+    expect(p1.errorsOnly).toBe(false)
+    expect(p1.source).toBe('session')
+    expect(p1.dir).toBe(customWsDir)
+    expect(p1.dirSource).toBe('workspace')
+
+    const p2 = resolveTracePolicy(reloaded, {
+      rootSessionId: 'sess-2',
+      workspace: 'D:/works/project-a',
+    })
+    expect(p2.level).toBe('diagnostic')
+    expect(p2.errorsOnly).toBe(true)
+    expect(p2.source).toBe('workspace')
+
+    const p3 = resolveTracePolicy(reloaded, {
+      rootSessionId: 'sess-3',
+      workspace: 'D:/works/project-b',
+    })
+    expect(p3.level).toBe('metrics')
+    expect(p3.source).toBe('global')
+    expect(p3.dirSource).toBe('global')
   })
 
-  it('refuses an unknown mode and leaves the file untouched', () => {
-    const file = tmpConfig()
-    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
-    const out = setTraceMode('loud', env(file))
-    expect(out.ok).toBe(false)
-    expect(out.error).toContain('off | 1 | verbose')
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ trace: '1' })
+  it('removes overrides when switched back to inherit', () => {
+    const { file, fallbackDir } = tmpTraceFile()
+    updateTraceConfig(
+      { scope: 'workspace', target: 'D:/works/a', level: 'diagnostic' },
+      { file, fallbackDir },
+    )
+    updateTraceConfig({ scope: 'session', target: 'sess-1', level: 'full' }, { file, fallbackDir })
+
+    const afterSess = updateTraceConfig(
+      { scope: 'session', target: 'sess-1', level: 'inherit' },
+      { file, fallbackDir },
+    )
+    expect(afterSess.ok).toBe(true)
+    expect(afterSess.config?.sessions['sess-1']).toBeUndefined()
+
+    const afterWs = updateTraceConfig(
+      { scope: 'workspace', target: 'D:/works/a', level: 'inherit' },
+      { file, fallbackDir },
+    )
+    expect(afterWs.ok).toBe(true)
+    expect(afterWs.config?.workspaces['D:/works/a']).toBeUndefined()
   })
 
-  it('is read-only when the launching environment pins DSH_BLENDER_TRACE', () => {
-    const file = tmpConfig()
-    const pinned = env(file, { DSH_BLENDER_TRACE: 'verbose' })
-    const view = traceSettingView('off', pinned)
-    expect(view.locked).toBe(true)
-    expect(view.writable).toBe(false)
-    expect(view.lockEnv).toBe('DSH_BLENDER_TRACE')
-    expect(view.source).toBe('env:DSH_BLENDER_TRACE')
-    // 写了也会被 env 盖掉 —— 所以直接拒，而不是造一个「看起来改了」的假象
-    const out = setTraceMode('off', pinned)
-    expect(out.ok).toBe(false)
-    expect(out.error).toContain('DSH_BLENDER_TRACE')
-    expect(fs.existsSync(file)).toBe(false)
+  it('prunes sessions older than 30 days and caps at 200 entries', () => {
+    const now = Date.parse('2026-12-10T00:00:00.000Z')
+    const raw: Record<string, { level: 'metrics'; updatedAt: string }> = {
+      expired: { level: 'metrics', updatedAt: '2026-11-01T00:00:00.000Z' },
+    }
+    for (let i = 0; i < 205; i += 1) {
+      raw[`sess-${i}`] = {
+        level: 'metrics',
+        updatedAt: new Date(now - i * 1000).toISOString(),
+      }
+    }
+    const pruned = pruneTraceSessions(raw, now)
+    expect(pruned.expired).toBeUndefined()
+    expect(Object.keys(pruned).length).toBe(200)
+    expect(pruned['sess-0']).toBeDefined()
+    expect(pruned['sess-204']).toBeUndefined()
   })
 
-  it('reads a value written by hand and reports where it came from', () => {
-    const file = tmpConfig()
-    fs.writeFileSync(file, JSON.stringify({ trace: { mode: 'verbose' } }), 'utf8')
-    const view = traceSettingView('off', env(file))
-    expect(view.mode).toBe('verbose')
-    expect(view.source).toBe('file:' + file + ':trace')
-    expect(view.writeTarget).toBe(file)
-  })
+  it('rejects invalid patches without touching the config file and never locks via env', () => {
+    const { file, fallbackDir } = tmpTraceFile()
+    updateTraceConfig({ scope: 'global', level: 'metrics' }, { file, fallbackDir })
+    const before = fs.readFileSync(file, 'utf8')
 
-  it('falls back to the shipped config list when DSH_BLENDER_CONFIG is unset', () => {
-    const target = traceWriteTarget({})
-    expect(target.file).toMatch(/dsh-blender\.config\.json$/)
-    expect(CONFIG_FILES).toContain(target.file)
+    expect(updateTraceConfig({ scope: 'global', level: 'inherit' }, { file, fallbackDir }).ok).toBe(
+      false,
+    )
+    expect(
+      updateTraceConfig({ scope: 'workspace', target: '', level: 'full' }, { file, fallbackDir })
+        .ok,
+    ).toBe(false)
+    expect(
+      updateTraceConfig({ scope: 'session', target: 's1', level: 'bogus' }, { file, fallbackDir })
+        .ok,
+    ).toBe(false)
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+
+    const payload = tracePanelPayload(readTraceConfig(file, fallbackDir), {}, true, file)
+    expect(payload.locked).toBe(false)
+    expect(payload.writable).toBe(true)
   })
 })
 
@@ -111,7 +186,6 @@ describe('switching a live recorder (what the panel click does)', () => {
   it('turns recording on and off without rebuilding the Gateway', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-live-'))
     TMP.push(dir)
-    // 装配时 off：createTraceRecorder 返回 null，面板一点就要现造一个
     expect(createTraceRecorder({ mode: 'off', workDir: dir })).toBeNull()
     const recorder = createTraceRecorder({ mode: '1', workDir: dir })
     expect(recorder).not.toBeNull()
@@ -139,7 +213,6 @@ describe('switching a live recorder (what the panel click does)', () => {
     await recorder!.record(entry)
     await recorder!.flush()
     expect(fs.readdirSync(path.join(dir, 'trace')).length).toBe(1)
-    // 面板切到 off：不再落盘（进程里不必重启）
     recorder!.setMode('off')
     expect(recorder!.mode).toBe('off')
     await recorder!.record(entry)
@@ -150,7 +223,6 @@ describe('switching a live recorder (what the panel click does)', () => {
       .split('\n')
       .filter(Boolean)
     expect(lines.length).toBe(1)
-    // 再切回 verbose：同一次会话继续写
     recorder!.setMode('verbose')
     await recorder!.record({ ...entry, code_preview: 'import bpy' })
     await recorder!.flush()

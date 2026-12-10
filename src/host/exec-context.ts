@@ -1,10 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { workspacePayload, workspaceRoots } from './workspace.js'
 
 export interface CallerInfo {
   hostId: string
   dshSessionId: string
   agentId: string
   parentAgentId?: string
+  parentSessionId?: string
+  rootSessionId?: string
+  workspace?: string
   role: 'main' | 'subagent'
   callId?: string
   turnId?: string
@@ -31,10 +35,11 @@ function firstText(...values: unknown[]): string {
 }
 
 /** Derive the durable caller identity from the host's exec/agent objects. */
-export function callerFromExec(exec: unknown): CallerInfo {
+export function callerFromExec(exec: unknown, ctx?: unknown): CallerInfo {
   const e = record(exec)
   const agent = record(e.agent)
   const session = record(agent.session)
+  const sessionHeader = record(session.header)
   const parent = record(agent.parent)
   const agentId = firstText(agent.id, agent.agentId, 'unknown-agent')
   const parentAgentId = firstText(
@@ -43,6 +48,14 @@ export function callerFromExec(exec: unknown): CallerInfo {
     parent.agentId,
     session.parentAgentId,
   )
+  const parentSessionId = firstText(
+    session.parentSessionId,
+    sessionHeader.parentSession,
+    agent.parentSessionId,
+    parent.sessionId,
+  )
+  const rootSessionId = firstText(session.rootSessionId, agent.rootSessionId)
+  const workspace = workspacePayload(workspaceRoots(exec, ctx)) || undefined
   const dshSessionId = firstText(
     session.id,
     agent.sessionId,
@@ -51,24 +64,24 @@ export function callerFromExec(exec: unknown): CallerInfo {
     'unknown-session',
   )
   const hostId = firstText(process.env.DSH_HOST_ID, 'host-pid-' + String(process.pid))
-  // C-2：旧写法把"缺 parentAgentId"当成 main 的证据，而显式 role=subagent 会被
-  // 这条覆盖成 main —— 子代理因此能在无主会话上 claim owner。现在显式 role 优先，
-  // 只有宿主既没给 role、也没有 parent 时才按 main 处理（保持老宿主可用）。
+  // C-2：显式 role 优先；DSH 真实子代理把血缘放在 session.header.parentSession / origin='subagent'。
   const declaredRole =
     agent.role === 'main' || agent.role === 'subagent' ? (agent.role as 'main' | 'subagent') : null
   const role: 'main' | 'subagent' =
-    declaredRole === 'subagent'
+    declaredRole === 'subagent' ||
+    sessionHeader.origin === 'subagent' ||
+    Boolean(parentAgentId) ||
+    Boolean(parentSessionId)
       ? 'subagent'
-      : declaredRole === 'main'
-        ? 'main'
-        : parentAgentId
-          ? 'subagent'
-          : 'main'
+      : 'main'
   return {
     hostId,
     dshSessionId,
     agentId,
     ...(parentAgentId ? { parentAgentId } : {}),
+    ...(parentSessionId ? { parentSessionId } : {}),
+    ...(rootSessionId ? { rootSessionId } : {}),
+    ...(workspace ? { workspace } : {}),
     role,
     ...(firstText(e.callId) ? { callId: firstText(e.callId) } : {}),
     ...(firstText(agent.turnId, record(agent.turn).id, agent.currentTurnId)
@@ -95,6 +108,9 @@ export function callerHeaders(): Record<string, string> {
     'x-dsh-agent-role': caller.role,
   }
   if (caller.parentAgentId) headers['x-dsh-parent-agent-id'] = caller.parentAgentId
+  if (caller.parentSessionId) headers['x-dsh-parent-session-id'] = caller.parentSessionId
+  if (caller.rootSessionId) headers['x-dsh-root-session-id'] = caller.rootSessionId
+  if (caller.workspace) headers['x-dsh-workspace'] = encodeURIComponent(caller.workspace)
   if (caller.callId) headers['x-dsh-call-id'] = caller.callId
   if (caller.turnId) headers['x-dsh-turn-id'] = caller.turnId
   if (caller.displayName) headers['x-dsh-display-name'] = caller.displayName

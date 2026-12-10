@@ -1,6 +1,6 @@
 // Session-map maintenance extracted from the registry so the class stays inside
 // its module budget: pruning expired owners/grants and instance disconnects.
-import { callerKey, inOwnerFamily, ownerStale, readableBy } from './types.js'
+import { callerKey, callerMatchesHolder, inOwnerFamily, ownerStale, readableBy } from './types.js'
 import type { CallerIdentity, InstanceRef, SessionRecord } from './types.js'
 
 export function pruneSessions(
@@ -60,6 +60,20 @@ export function unownedSessions(
     out.push(s)
   }
   return out
+}
+
+export function findGrantorSession(
+  sessions: Map<string, SessionRecord>,
+  c: CallerIdentity,
+): string | null {
+  for (const s of sessions.values()) {
+    for (const g of s.grants.values()) {
+      if (callerMatchesHolder(g.holder, c)) {
+        return g.grantedBy?.dshSessionId || s.owner?.dshSessionId || null
+      }
+    }
+  }
+  return null
 }
 
 export function findCallerSession(
