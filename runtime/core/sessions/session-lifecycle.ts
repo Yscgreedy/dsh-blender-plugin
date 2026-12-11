@@ -7,7 +7,13 @@
 //
 // Order in the file follows the original so a reviewer can diff block by block.
 
-import { claimExisting, claimFreeSession, createSession, pickInstance } from './attach.js'
+import {
+  claimExisting,
+  claimFreeSession,
+  createSession,
+  forceTakeover,
+  pickInstance,
+} from './attach.js'
 import type { AttachLiveness } from './attach.js'
 import { touchAgent } from './presence.js'
 import {
@@ -62,14 +68,14 @@ export class SessionLifecycle {
 
   private ensureAttached(
     c: CallerIdentity,
-    opts: { instanceId?: string; kind?: SessionKind } = {},
+    opts: { instanceId?: string; kind?: SessionKind; force?: boolean } = {},
   ): SessionResult<{ session: SessionRecord; viewer?: boolean }> {
     this.host.prune()
     const requested = opts.instanceId ? 'user-gui:' + String(opts.instanceId) : ''
     const existing = requested
       ? (this.host.sessions.get(requested) ?? null)
       : this.host.findForCaller(c)
-    if (existing) return this.adopt(claimExisting(existing, c, this.host.liveness(existing)), c)
+    if (existing) return this.adoptClaim(existing, c, opts.force === true)
     const picked = pickInstance(this.host.listInstances(), opts)
     if (!('instance' in picked)) {
       // No live instance: prefer "your Blender disconnected" over "no session".
@@ -91,16 +97,31 @@ export class SessionLifecycle {
         )
       // claimExisting owns the owner/viewer decision (same-host viewers are allowed,
       // writes still need a grant); owner 过期被 prune 清掉的会话可以重新认领.
-      return this.adopt(claimExisting(knownVirtual, c, this.host.liveness(knownVirtual)), c)
+      return this.adoptClaim(knownVirtual, c, opts.force === true)
     }
     const known = this.host.sessions.get('user-gui:' + picked.instance.instanceId)
-    if (known) return this.adopt(claimExisting(known, c, this.host.liveness(known)), c)
+    if (known) return this.adoptClaim(known, c, opts.force === true)
     const created = createSession(picked.instance, c)
     created.paused = this.host.pausedFor(picked.instance.instanceId) === true
     if (created.paused) created.pausedAt = Date.now()
     this.host.sessions.set(created.id, created)
     touchAgent(created, c)
     return this.adopt({ ok: true, session: created }, c)
+  }
+
+  /**
+   * Claim one existing record, honouring a forced takeover when asked (#87).
+   *
+   * `force` is only ever set by `claim`/`claimChecked`: attach must never steal a
+   * live window, while a new round of the same human work may take it over.
+   */
+  private adoptClaim(
+    session: SessionRecord,
+    c: CallerIdentity,
+    force: boolean,
+  ): SessionResult<{ session: SessionRecord; viewer?: boolean }> {
+    if (force) forceTakeover(session, c)
+    return this.adopt(claimExisting(session, c, this.host.liveness(session)), c)
   }
 
   private adopt(
@@ -142,6 +163,29 @@ export class SessionLifecycle {
     c: CallerIdentity,
     opts: { instanceId?: string; kind?: SessionKind } = {},
   ): SessionResult<{ session: Record<string, unknown>; viewer?: boolean; note?: string }> {
+    return this.enter(c, opts, false)
+  }
+
+  /**
+   * Claim the GUI session for this caller.
+   *
+   * With `force` the takeover follows the release(force=true) rule (#87): a
+   * same-host main agent takes a live window over from a previous ACP session
+   * instead of being told to release it first.
+   */
+  claim(
+    c: CallerIdentity,
+    opts: { instanceId?: string; force?: boolean } = {},
+  ): SessionResult<{ session: Record<string, unknown>; viewer?: boolean; note?: string }> {
+    return this.enter(c, { instanceId: opts.instanceId }, opts.force === true)
+  }
+
+  /** Shared attach body; `force` is only reachable through claim/claimChecked. */
+  private enter(
+    c: CallerIdentity,
+    opts: { instanceId?: string; kind?: SessionKind },
+    force: boolean,
+  ): SessionResult<{ session: Record<string, unknown>; viewer?: boolean; note?: string }> {
     if (opts.kind && opts.kind !== 'user-gui') {
       return fail(
         'invalid_params',
@@ -151,7 +195,7 @@ export class SessionLifecycle {
         { kind: opts.kind },
       )
     }
-    const r = this.ensureAttached(c, opts)
+    const r = this.ensureAttached(c, { ...opts, force })
     if (!('session' in r)) return r
     return {
       ok: true,
@@ -162,13 +206,6 @@ export class SessionLifecycle {
     }
   }
 
-  claim(
-    c: CallerIdentity,
-    opts: { instanceId?: string } = {},
-  ): SessionResult<{ session: Record<string, unknown>; viewer?: boolean; note?: string }> {
-    return this.attach(c, opts)
-  }
-
   /**
    * attach + a live ping. The static receipt answers "is there a session record
    * that matches you"; this answers "does the Blender behind it still talk".
@@ -177,9 +214,9 @@ export class SessionLifecycle {
    */
   async attachChecked(
     c: CallerIdentity,
-    opts: { instanceId?: string; kind?: SessionKind } = {},
+    opts: { instanceId?: string; kind?: SessionKind; force?: boolean } = {},
   ): Promise<SessionResult<{ session: Record<string, unknown> }>> {
-    const attached = this.attach(c, opts)
+    const attached = this.enter(c, opts, opts.force === true)
     if (!attached.ok) return attached
     const instanceId = String(attached.session.instanceId || '')
     if (!this.host.verify || !instanceId) return attached
@@ -203,6 +240,17 @@ export class SessionLifecycle {
         'press Connect in the N panel, then blender_session action=attach again',
       { instanceId: instanceId, probe: 'ping', sessionId: attached.session.id || null },
     )
+  }
+
+  /** claim + the same live ping attachChecked runs (the HTTP `claim` action). */
+  async claimChecked(
+    c: CallerIdentity,
+    opts: { instanceId?: string; force?: boolean } = {},
+  ): Promise<SessionResult<{ session: Record<string, unknown> }>> {
+    return this.attachChecked(c, {
+      instanceId: opts.instanceId,
+      force: opts.force === true,
+    })
   }
 
   detach(c: CallerIdentity, sessionId?: string): SessionResult<{ released: boolean }> {

@@ -178,22 +178,14 @@ function startTimeout(args: Record<string, unknown>): number {
 }
 
 /**
- * Actions that must name a session. presence / grants / heartbeat / detach are
- * intentionally absent: the registry resolves the caller's own session
- * (`findForCaller`) and the old guard only produced "需要 session_id" with no
- * candidate id even when the caller had exactly one session (field report C-12).
+ * Actions that must name a session. presence / grants / heartbeat / detach /
+ * mark_read are intentionally absent: the registry resolves the caller's own
+ * session (`findForCaller`) and the old guard only produced "需要 session_id"
+ * with no candidate id even when the caller had exactly one session (field
+ * report C-12; #87: mark_read(target=gui) demanded an id whose wrong value
+ * silently cleared nothing).
  */
-const NEED_SESSION = [
-  'release',
-  'stop',
-  'pause',
-  'resume',
-  'mark_read',
-  'lock',
-  'unlock',
-  'grant',
-  'revoke',
-]
+const NEED_SESSION = ['release', 'stop', 'pause', 'resume', 'lock', 'unlock', 'grant', 'revoke']
 
 function validate(action: string, args: Record<string, unknown>): string | null {
   if (action === 'start') {
@@ -310,6 +302,8 @@ function sessionReceipt(action: string, body: Record<string, unknown>): Record<s
   // #27 协作锁：被锁对象的清单与本次释放数量是两个不同的判据，别塞进同一个键。
   if (Array.isArray(body.locked)) out.locked = body.locked
   if (action === 'unlock') out.released = Number(body.released) || 0
+  // attach/claim explain a viewer attach in `note`; it used to be dropped (#87).
+  if (typeof body.note === 'string') out.note = body.note
   return out
 }
 const WORKER_SESSION_ACTIONS = [

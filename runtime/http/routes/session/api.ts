@@ -416,6 +416,31 @@ async function controlAction(
   return (await control.shutdown(payload)) as unknown as SessionResult<Record<string, unknown>>
 }
 
+/**
+ * attach / claim share the instance routing; only claim carries `force` (#87).
+ *
+ * The forced takeover is the same door release(force=true) already had: a
+ * same-host main agent may take a live window over from a previous ACP session
+ * instead of being told to release it first. attach stays non-stealing.
+ */
+function attachOrClaim(
+  registry: SessionRegistry,
+  caller: CallerIdentity,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<SessionResult<Record<string, unknown>>> {
+  const instanceId = payload.instanceId === undefined ? undefined : String(payload.instanceId)
+  if (action === 'claim')
+    return registry.claimChecked(caller, {
+      instanceId,
+      force: payload.force === true || payload.force === 'true',
+    })
+  return registry.attachChecked(caller, {
+    instanceId,
+    kind: payload.kind === undefined ? undefined : (String(payload.kind) as 'user-gui'),
+  })
+}
+
 async function runSessionAction(
   registry: SessionRegistry,
   caller: CallerIdentity,
@@ -438,10 +463,7 @@ async function runSessionAction(
       return { ok: true, sessions: crewRows(registry.listFor(caller), control?.jobQueue) }
     case 'attach':
     case 'claim':
-      return registry.attachChecked(caller, {
-        instanceId: payload.instanceId === undefined ? undefined : String(payload.instanceId),
-        kind: payload.kind === undefined ? undefined : (String(payload.kind) as 'user-gui'),
-      })
+      return attachOrClaim(registry, caller, action, payload)
     case 'detach':
       return registry.detach(caller, sessionId)
     case 'release':

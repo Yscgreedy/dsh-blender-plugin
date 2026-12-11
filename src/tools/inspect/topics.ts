@@ -45,7 +45,9 @@ const TOPIC_DOCS: Record<InspectTopic, string> = {
   session: [
     '# blender_session 契约',
     '常用 action：list | status | doctor | attach | claim | detach | release | reload',
+    '归属接管：claim(force=true) 由同机主 agent 直接接管（上一轮会话已结束但锁还在时不用先 release）',
     '授权与锁：grant | revoke | grants | lock | unlock | locks | presence | heartbeat',
+    'mark_read / presence / heartbeat / detach 可省 session_id（按 target 解析你的会话）',
     '生命周期：start | stop（target=worker 还支持 restart | reset | relocate）',
     '结构化子块：grant={target_agent_id,target_dsh_session_id,target_host_id,grant_id,request_id,ttl_ms}',
     'worker={kind,wait_ms,file,engine,preload,gpu}；options={note,dry_run,reason,probeFixture,forceNoAddon}。',

@@ -1,10 +1,15 @@
 """ Pure activity classification & fingerprint helpers (no bpy state). """
 
+import time
+
 import bpy
 
 from ..protocol import HUMAN_EDIT_MEMBER_LIMIT
 
 MAX_MEMBERS = HUMAN_EDIT_MEMBER_LIMIT
+
+# How long a batch an agent command already consumed may be recognised again (#87).
+ECHO_WINDOW_S = 2.0
 
 _DATA_FLAGS = ("is_updated_geometry", "is_updated_transform", "is_updated_shading")
 _OBJECT_VIEW_FIELDS = ("hide_viewport", "hide_render", "hide_get", "display_type")
@@ -234,3 +239,92 @@ def membership_names(kind, idblock):
         return clamp_names(_names(getattr(idblock, field, None)))
     except Exception:
         return []
+
+# ---------------------------------------------------------------------------
+# Agent evaluation echo (#87)
+#
+# Blender dispatches `depsgraph_update_post` after the operator returned, i.e. after
+# agent suppression ended. A read-only agent command leaves geometry/shading flags in
+# that batch (`blender_see` renders through a temporary camera; `asm_export` makes the
+# exporters evaluate every object), so the batch was attributed to the human and the
+# next write was refused with `human_modified`. The tracker claims the batch while
+# suppression is still held (see `ActivityTracker.consume_agent_effects`) and the
+# signature below recognises the duplicate delivery. The concession is one batch wide:
+# a different flag set, a different datablock, or a second delivery is still a human
+# edit (#56 keeps its zero blind window).
+# ---------------------------------------------------------------------------
+
+
+def classify_idblock_kind(idblock):
+    """Classify an updated ID datablock into a tracked kind, or None."""
+    types_mod = getattr(bpy, "types", None)
+    if types_mod is None:
+        return None
+    mapping = (
+        ("Object", "object"),
+        ("Collection", "collection"),
+        ("Material", "material"),
+        ("NodeTree", "node_tree"),
+        ("World", "world"),
+    )
+    for attr, kind in mapping:
+        cls = getattr(types_mod, attr, None)
+        if cls is not None and isinstance(idblock, cls):
+            return kind
+    return None
+
+
+def depsgraph_updates(depsgraph):
+    """The update list of one depsgraph handle, or [] when it cannot be read."""
+    if depsgraph is None:
+        return []
+    try:
+        return list(depsgraph.updates)
+    except Exception:
+        return []
+
+
+def pending_depsgraph(bpy_mod=None):
+    """The evaluated depsgraph of the running scene (None outside a live GUI)."""
+    mod = bpy if bpy_mod is None else bpy_mod
+    try:
+        return mod.context.evaluated_depsgraph_get()
+    except Exception:
+        return None
+
+
+def batch_signature(updates):
+    """Order-insensitive identity of one batch: (kind, name, data flags) rows.
+
+    Only datablocks the tracker classifies take part; a Scene/Font/other update is
+    not evidence of a human edit and must not make two batches differ.
+    """
+    rows = []
+    for update in updates or ():
+        try:
+            idblock = update.id
+        except Exception:
+            continue
+        kind = classify_idblock_kind(idblock)
+        if kind is None:
+            continue
+        name = str(getattr(idblock, "name", "") or "")
+        if not name:
+            continue
+        rows.append((kind, name, tuple(data_flag_names(update))))
+    return tuple(sorted(rows))
+
+
+def echo_matches(consumed, updates, now=None):
+    """True when `updates` is the duplicate delivery of the batch `consumed`.
+
+    `consumed` is `(signature, at)` as remembered by the tracker. Pure: clearing
+    the memory (one shot) is the caller's job, so a test can replay a decision.
+    """
+    if not consumed:
+        return False
+    signature, at = consumed
+    moment = time.time() if now is None else float(now)
+    if (moment - float(at)) > ECHO_WINDOW_S:
+        return False
+    return batch_signature(updates) == signature
