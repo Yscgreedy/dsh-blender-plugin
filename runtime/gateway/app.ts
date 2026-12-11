@@ -14,9 +14,27 @@ import { SpawnJobExecutor } from '../core/queue/spawn-executor.js'
 import { installPresencePublisher } from './presence-push.js'
 import { gatewayInstances } from '../transport/addon-handshake.js'
 import { createRouter } from '../http/router.js'
-import { createTraceRecorder } from '../http/trace.js'
-import { setTraceMode, tracePanelPayload, traceSettingView } from '../core/sessions/trace-policy.js'
-import type { TraceRecorder, TraceSink } from '../http/trace.js'
+import { createTraceRecorder, sanitizeSessionId } from '../http/trace.js'
+import { createSessionTreeTracker } from '../http/trace-tree.js'
+import { createTraceDirectoryWriter } from '../http/trace-writer.js'
+import { buildAddonEvent, buildJobTransitionEvent, shouldKeepRecord } from '../http/trace-v2.js'
+import { isRecord } from '../foundation/json.js'
+import {
+  defaultTraceConfigFile,
+  defaultTraceDir,
+  readTraceConfig,
+  resolveTracePolicy,
+  toLegacyTraceMode,
+  tracePanelPayload,
+  updateTraceConfig,
+} from '../core/sessions/trace-policy.js'
+import type {
+  TraceConfigFile,
+  TraceResolveContext,
+  TraceScope,
+} from '../core/sessions/trace-policy.js'
+import type { TraceDispatchTarget, TraceRecorder, TraceSink } from '../http/trace.js'
+import type { SessionTreeTracker } from '../http/trace-tree.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
 import type { EngineSurface } from '../core/engine/types.js'
@@ -44,16 +62,79 @@ export interface GatewayAppOptions extends AddonGatewayOptions {
  * 而 createTraceRecorder 对 off 返回 null —— 对象本身存在与否都会变。路由器只认
  * TraceSink（mode 现读、record/flush 转发），所以换 recorder 不需要重建 server。
  */
-function installTrace(opts: GatewayAppOptions, E: HttpRouteDeps): TraceSink {
-  const slot = { current: resolveTrace(opts) }
-  E.traceControl = makeTraceControl(slot, CFG.workDirWsl)
+function createTraceRuntime(opts: GatewayAppOptions) {
+  const cfgRef = { current: readTraceConfig() }
+  const treeTracker = createSessionTreeTracker()
+  const dirWriter = createTraceDirectoryWriter()
+  const slot = { current: opts.trace !== undefined ? opts.trace : null }
+
+  function emitSessionEvent(
+    rawSessionId: string,
+    makeEntry: (rootSessionId: string, workspace: string | null) => Record<string, unknown>,
+  ): void {
+    const rootSessionId = treeTracker.rootSessionFor(rawSessionId)
+    const workspace = treeTracker.workspaceForSession(rawSessionId)
+    const policy = resolveTracePolicy(cfgRef.current, { rootSessionId, workspace })
+    if (policy.level === 'off') return
+    const entry = makeEntry(rootSessionId, workspace)
+    if (!shouldKeepRecord(entry, policy.errorsOnly)) return
+    const sessionDir = policy.sessionDir || `${policy.dir}/${sanitizeSessionId(rootSessionId)}`
+    void dirWriter.writeRecord({ sessionDir, fileName: 'events.jsonl' }, entry)
+  }
+
+  return { cfgRef, treeTracker, dirWriter, slot, emitSessionEvent }
+}
+
+function installTrace(
+  opts: GatewayAppOptions,
+  E: HttpRouteDeps,
+  rt: ReturnType<typeof createTraceRuntime>,
+): TraceSink {
+  const { cfgRef, treeTracker, dirWriter, slot } = rt
+  E.traceControl = makeTraceControl(slot, cfgRef, CFG.workDirWsl, treeTracker)
+  if (opts.trace !== undefined) {
+    return {
+      get mode() {
+        return slot.current ? slot.current.mode : 'off'
+      },
+      record: (entry) => (slot.current ? slot.current.record(entry) : Promise.resolve()),
+      flush: () => (slot.current ? slot.current.flush() : Promise.resolve()),
+    }
+  }
   return {
-    // 每次调用现读槽位：面板一改，下一次请求就按新模式记录，不必重启。
     get mode() {
-      return slot.current ? slot.current.mode : 'off'
+      return toLegacyTraceMode(cfgRef.current.global.level)
     },
-    record: (entry) => (slot.current ? slot.current.record(entry) : Promise.resolve()),
-    flush: () => (slot.current ? slot.current.flush() : Promise.resolve()),
+    resolveFor(caller, registry): TraceDispatchTarget | null {
+      const res = treeTracker.resolve(caller, registry)
+      const policy = resolveTracePolicy(cfgRef.current, {
+        rootSessionId: res.rootSessionId,
+        workspace: res.workspace,
+      })
+      if (policy.level === 'off') return null
+      return { ...res, policy }
+    },
+    recordTo(target, entry, blobs): Promise<void> {
+      const sessionDir =
+        target.policy.sessionDir ||
+        `${target.policy.dir}/${sanitizeSessionId(target.rootSessionId)}`
+      return dirWriter.writeRecord(
+        {
+          sessionDir,
+          fileName: target.fileName,
+          meta: {
+            rootSessionId: target.rootSessionId,
+            workspace: target.workspace,
+            agents: target.agents,
+            level: target.policy.level,
+          },
+          blobs,
+        },
+        entry,
+      )
+    },
+    record: () => Promise.resolve(),
+    flush: () => dirWriter.flush(),
   }
 }
 
@@ -73,39 +154,65 @@ export interface GatewayApp {
   close: () => void
 }
 
+function emitInstanceAddonEvent(
+  registry: SessionRegistry | null,
+  rt: ReturnType<typeof createTraceRuntime>,
+  instanceId: string,
+  eventName: string,
+  detail: Record<string, unknown>,
+): void {
+  if (!registry) return
+  for (const s of registry.list()) {
+    const sInst = typeof s.instanceId === 'string' ? s.instanceId : ''
+    if (instanceId && sInst && sInst !== instanceId) continue
+    const owner = isRecord(s.owner) ? s.owner : null
+    const rawSess = owner && typeof owner.dshSessionId === 'string' ? owner.dshSessionId : ''
+    if (!rawSess) continue
+    rt.emitSessionEvent(rawSess, (rootSessionId, workspace) =>
+      buildAddonEvent({
+        rootSessionId,
+        workspace,
+        instanceId: sInst || instanceId,
+        eventName,
+        detail,
+      }),
+    )
+  }
+}
+
 /** Forward addon events to the session registry and any external listener. */
 function addonEventSink(
   opts: GatewayAppOptions,
   registryRef: { current: SessionRegistry | null },
+  rt: ReturnType<typeof createTraceRuntime>,
 ): (event: Record<string, unknown>) => void {
   return (event) => {
+    const inst =
+      event.instanceId === null || event.instanceId === undefined ? '' : String(event.instanceId)
     if (event.type === 'event' && event.name === 'pause' && registryRef.current) {
-      registryRef.current.applyHumanPause(
-        event.instanceId === null ? undefined : String(event.instanceId),
-        event.paused === true,
-      )
+      registryRef.current.applyHumanPause(inst || undefined, event.paused === true)
+      emitInstanceAddonEvent(registryRef.current, rt, inst, 'pause', {
+        paused: event.paused === true,
+      })
     }
     if (event.type === 'connection_closed' && registryRef.current) {
-      registryRef.current.handleInstanceGone(String(event.instanceId || ''))
+      emitInstanceAddonEvent(registryRef.current, rt, inst, 'connection_closed', {})
+      registryRef.current.handleInstanceGone(inst)
     }
     if (event.type === 'event' && event.name === 'human_edit' && registryRef.current) {
-      // objects/collections 是 addon 判成"数据改动"的记录，views 是它判成"观察态"的
-      // 事实；三者都进同一个决策函数，addon 标错时 Gateway 能把 view 提升回数据改动
-      // （#27：证据可由 host 复核）。没有 signals 的老 addon 仍按原来的数据改动处理。
-      registryRef.current.applyHumanEdits(
-        event.instanceId === null ? undefined : String(event.instanceId),
-        [
-          ...(Array.isArray(event.objects) ? event.objects : []),
-          ...(Array.isArray(event.collections) ? event.collections : []),
-          ...(Array.isArray(event.datablocks) ? event.datablocks : []),
-          ...(Array.isArray(event.views)
-            ? event.views.map((view: unknown) => ({
-                ...(view as Record<string, unknown>),
-                observed: true,
-              }))
-            : []),
-        ] as Record<string, unknown>[],
-      )
+      const edits = [
+        ...(Array.isArray(event.objects) ? event.objects : []),
+        ...(Array.isArray(event.collections) ? event.collections : []),
+        ...(Array.isArray(event.datablocks) ? event.datablocks : []),
+        ...(Array.isArray(event.views)
+          ? event.views.map((view: unknown) => ({
+              ...(view as Record<string, unknown>),
+              observed: true,
+            }))
+          : []),
+      ] as Record<string, unknown>[]
+      registryRef.current.applyHumanEdits(inst || undefined, edits)
+      emitInstanceAddonEvent(registryRef.current, rt, inst, 'human_edit', { count: edits.length })
     }
     opts.onEvent?.(event)
   }
@@ -143,44 +250,68 @@ function runningJobCount(queue: JobQueue | null): number {
   return Number.isFinite(running) && running > 0 ? Math.floor(running) : 0
 }
 
-function resolveTrace(opts: GatewayAppOptions): TraceRecorder | null {
-  return opts.trace !== undefined
-    ? opts.trace
-    : createTraceRecorder({ mode: CFG.trace.mode, workDir: CFG.workDirWsl })
-}
-
-/**
- * 面板的 trace 开关：把「面板点了」直接落到**活着的** recorder 上。
- *
- * 两种切换形态：
- *   · off ↔ 1/verbose：recorder 的**存在与否**变了（createTraceRecorder 对 off 返回 null），
- *     只能换整个对象 —— 所以这里持有一个可变槽，路由器每次调用时读它；
- *   · 1 ↔ verbose：同一个 recorder 改 mode 即可（请求/响应体的采集口径跟着变）。
- * 写盘与注释都在 setTraceMode 里（只碰配置文件 trace 一个键，写前留 .bak）。
- */
-function makeTraceControl(slot: { current: TraceRecorder | null }, workDir: string) {
+function makeTraceControl(
+  slot: { current: TraceRecorder | null },
+  cfgRef: { current: TraceConfigFile },
+  workDir: string,
+  treeTracker: SessionTreeTracker,
+) {
+  const configFile = defaultTraceConfigFile()
+  const fallbackDir = defaultTraceDir()
+  const enrichCtx = (ctx: TraceResolveContext = {}): TraceResolveContext => {
+    const rawSess = ctx.rootSessionId ? String(ctx.rootSessionId).trim() : ''
+    const rootSessionId = rawSess ? treeTracker.rootSessionFor(rawSess) : null
+    const workspace =
+      ctx.workspace || (rawSess ? treeTracker.workspaceForSession(rawSess) : null) || null
+    return { rootSessionId, workspace }
+  }
   return {
-    view: () => tracePanelPayload(traceSettingView(slot.current ? slot.current.mode : 'off'), true),
-    set: (mode: unknown): Record<string, unknown> => {
-      const written = setTraceMode(mode)
-      if (!written.ok) return { ...written, trace: null }
-      const next = written.mode || 'off'
-      if (next === 'off') {
-        slot.current = null
-      } else if (slot.current) {
-        slot.current.setMode(next)
-      } else {
+    view: (ctx: TraceResolveContext = {}) =>
+      tracePanelPayload(cfgRef.current, enrichCtx(ctx), true, configFile),
+    set: (payload: Record<string, unknown>): Record<string, unknown> => {
+      const written = updateTraceConfig(
+        {
+          scope: payload.scope as TraceScope,
+          target: typeof payload.target === 'string' ? payload.target : null,
+          level: payload.level,
+          dir: typeof payload.dir === 'string' || payload.dir === null ? payload.dir : undefined,
+          errorsOnly:
+            typeof payload.errorsOnly === 'boolean' || payload.errorsOnly === null
+              ? payload.errorsOnly
+              : undefined,
+        },
+        { file: configFile, fallbackDir },
+      )
+      if (!written.ok || !written.config) return { ...written, trace: null }
+      cfgRef.current = written.config
+      const next = toLegacyTraceMode(written.config.global.level)
+      if (slot.current) {
+        if (next === 'off') slot.current = null
+        else slot.current.setMode(next)
+      } else if (next !== 'off') {
         slot.current = createTraceRecorder({ mode: next, workDir })
       }
+      const ctx = enrichCtx({
+        rootSessionId:
+          typeof payload.dshSessionId === 'string'
+            ? payload.dshSessionId
+            : payload.scope === 'session' && typeof payload.target === 'string'
+              ? payload.target
+              : null,
+        workspace:
+          typeof payload.workspace === 'string'
+            ? payload.workspace
+            : payload.scope === 'workspace' && typeof payload.target === 'string'
+              ? payload.target
+              : null,
+      })
       return {
         ok: true,
         mode: next,
         effective: 'immediate',
         file: written.file,
         backup: written.backup,
-        previous: written.previous,
-        created: written.created,
-        trace: tracePanelPayload(traceSettingView(next), true),
+        trace: tracePanelPayload(written.config, ctx, true, configFile),
       }
     },
   }
@@ -200,16 +331,47 @@ function closeQuietly(steps: Array<() => void>): void {
   }
 }
 
+function jobTransitionSink(rt: ReturnType<typeof createTraceRuntime>) {
+  return ({
+    job,
+    from,
+    to,
+    reason,
+    at,
+  }: {
+    job: { id: string; kind: string; owner?: { dshSessionId?: string } | null }
+    from: string | null
+    to: string
+    reason: string
+    at: number
+  }) => {
+    if (!job.owner?.dshSessionId) return
+    rt.emitSessionEvent(job.owner.dshSessionId, (rootSessionId, workspace) =>
+      buildJobTransitionEvent({
+        rootSessionId,
+        workspace,
+        jobId: job.id,
+        kind: job.kind,
+        from,
+        to,
+        reason,
+        at,
+      }),
+    )
+  }
+}
+
 /** Build the Gateway app without listening; tests and the process entry share it. */
 export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
   const port = opts.port ?? GATEWAY_DEFAULT_PORT
   const host = opts.host ?? HOST
   const registryRef: { current: SessionRegistry | null } = { current: null }
-  // S-5c: the registry is assembled before the queue (the queue's reservedGpu reads
-  // the registry), so the virtual-gui budget reaches the queue through this ref.
-  // Until it is filled, jobLoad reads 0 = the old budget.
   const jobQueueRef: { current: JobQueue | null } = { current: null }
-  const addonGateway = new AddonGateway({ ...opts, onEvent: addonEventSink(opts, registryRef) })
+  const traceRt = createTraceRuntime(opts)
+  const addonGateway = new AddonGateway({
+    ...opts,
+    onEvent: addonEventSink(opts, registryRef, traceRt),
+  })
   const addonClient = new GatewayAddonClient(addonGateway)
   installPresencePublisher(addonClient)
   const engine = createEngine({ addonClient: addonClient as unknown as AddonClient })
@@ -250,6 +412,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
       const snap = engine.job.status(id) as Record<string, unknown>
       return snap && snap.status !== 'unknown' ? snap : null
     },
+    onTransition: jobTransitionSink(traceRt),
   })
   jobQueueRef.current = jobQueue
   const E: HttpRouteDeps = {
@@ -285,7 +448,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
       pid: process.pid,
     },
   }
-  const trace = installTrace(opts, E)
+  const trace = installTrace(opts, E, traceRt)
   const routes = createRoutes(E)
   const server = http.createServer(
     createRouter({ HOST: host, PORT: port, bump, routes, sessionRegistry, trace }),

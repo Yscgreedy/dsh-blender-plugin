@@ -14,6 +14,7 @@ import type {
   JobRecord,
   JobState,
   JobStore,
+  JobTransitionListener,
   QueueCapacity,
   SubmitInput,
 } from './types.js'
@@ -41,6 +42,7 @@ export interface QueueOptions {
   /** Retention (#74): newest N terminal rows kept, plus their max age; live work is never evicted. */
   maxTerminalJobs?: number
   terminalTtlMs?: number
+  onTransition?: JobTransitionListener
 }
 
 export class QueueError extends Error {
@@ -91,6 +93,7 @@ export class JobQueue {
   private readonly now: () => number
   private readonly newId: () => string
   private readonly ledgerLookup: ((id: string) => Record<string, unknown> | null) | null
+  private readonly onTransition?: QueueOptions['onTransition']
   private readonly retention: RetentionPolicy
   private readonly jobs: JobRecord[] = []
   private readonly handles = new Map<string, JobHandle>()
@@ -103,6 +106,7 @@ export class JobQueue {
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
     this.ledgerLookup = opts.ledgerStatus || null
+    this.onTransition = opts.onTransition || undefined
     // #74: injectable so a test can pin the cap/TTL without waiting a week.
     this.retention = retentionPolicy(opts)
     this.restore()
@@ -507,7 +511,13 @@ export class JobQueue {
   }
 
   private events(job: JobRecord, from: JobState | null, to: JobState, reason: string): void {
-    job.events.push({ at: this.now(), from, to, slot: job.slot, pid: job.pid, reason })
+    const at = this.now()
+    job.events.push({ at, from, to, slot: job.slot, pid: job.pid, reason })
+    try {
+      this.onTransition?.({ job, from, to, reason, at })
+    } catch {
+      /* fail-open */
+    }
   }
 
   private authorize(caller: CallerIdentity, job: JobRecord, action: JobManageAction): void {
@@ -530,7 +540,6 @@ export class JobQueue {
   /**
    * 读路径的作业视图（Q-3）：排队中的作业若**还没有** decision，就用 scheduler 的
    * explainWaiting 当场算一次 —— 同一条策略，绝不在这里复制一份分支。
-   *
    * 为什么需要：recordWaiting() 只给队首记原因，第二行之后在 status/list 里是
    * decision=null，调用方看不出"我在等什么"。派生值不落盘、不进事件链：读一次不改状态，
    * 也不会把队列拍成"每次 status 都变一次"。

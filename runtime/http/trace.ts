@@ -1,38 +1,23 @@
-// Opt-in Gateway session call trace recorder (Issue #58 / #49).
-//
-// Zero disk IO and zero overhead when disabled (DSH_BLENDER_TRACE unset / off).
-// When enabled ('1' = metadata only, 'verbose' = metadata + redacted short preview),
-// appends one sanitized JSONL record per Gateway HTTP call under:
-//   <workDir>/trace/<YYYY-MM-DD>_<dshSessionId>.jsonl
+// Gateway session call trace capture & legacy recorder (#58 / #80).
 // Write failures are strictly fail-open so tracing never disrupts live calls.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import type { SessionRegistry } from '../core/sessions/registry.js'
+import type { ResolvedTracePolicy } from '../core/sessions/trace-policy.js'
 import type { CallerIdentity } from '../core/sessions/types.js'
 import { isRecord } from '../foundation/json.js'
 
 export type TraceMode = 'off' | '1' | 'verbose'
 
-/**
- * 纯轮询路由：DSH 面板以 ~10 Hz 拉 /host/selection/latest 取选择集，它不是建模调用。
- * 记进来会把工具分布和磁盘体积一起淹没（实测占单次会话记录数 94%），所以在路由出口直接跳过。
- * 只做精确匹配：前缀匹配会把未来同前缀的真实路由一起吞掉。
- */
+/** 纯轮询路由：精确跳过 /host/selection/latest。 */
 export const TRACE_SKIP_ROUTES: readonly string[] = ['/host/selection/latest']
 const TRACE_SKIP_ROUTE_SET = new Set(TRACE_SKIP_ROUTES)
-
-/** 宿主控制身份（reload / drain / 看护），不是模型调用；见 src/host/backend/drain.ts controlHeaders(). */
 const HOST_CONTROL_IDS = new Set(['host-control'])
-
-/** 单个 JSONL 文件的上限；满后滚动为 `<name>.1.jsonl`（同会话最多保留当前 + 上一份）。 */
 export const TRACE_MAX_FILE_BYTES = 8 * 1024 * 1024
 
-/**
- * 一次调用是否值得写 trace：只有带真实 agent 身份的模型调用才算。
- * UI 轮询（/health、/lease、/host/*）没有 x-dsh-* 头，宿主控制路径用 host-control，
- * 两者都不是"模型调用的操作"，直接跳过（不建 capture，也不采请求/响应体）。
- */
+/** 只有带真实 agent 身份的模型调用才记录；跳过轮询与 host-control。 */
 export function shouldTraceCall(route: string, caller: CallerIdentity | null): boolean {
   if (TRACE_SKIP_ROUTE_SET.has(route)) return false
   if (!caller) return false
@@ -60,6 +45,30 @@ export interface TraceRecord {
   req_bytes: number
   resp_bytes: number
   code_preview?: string | null
+  workspace?: string | null
+  root_session?: string
+  parent_agent?: string | null
+  role?: string
+  orphan?: boolean
+  turn_id?: string | null
+  call_id?: string | null
+}
+
+export interface TraceDispatchTarget {
+  rootSessionId: string
+  workspace: string | null
+  orphan: boolean
+  fileName: string
+  agents: string[]
+  policy: ResolvedTracePolicy
+}
+
+export interface TraceImageMeta {
+  bytes: number
+  width?: number | null
+  height?: number | null
+  viewpoint?: string | null
+  warning?: string | null
 }
 
 export interface TraceCapture {
@@ -73,6 +82,12 @@ export interface TraceCapture {
   respBytes: number
   reqMeta: RequestTraceMeta | null
   respMeta: ResponseTraceMeta | null
+  dispatch?: TraceDispatchTarget | null
+  waitMs?: number
+  execMs?: number
+  rawReqBody?: string
+  rawRespObj?: unknown
+  imageMeta?: TraceImageMeta | null
 }
 
 interface RequestTraceMeta {
@@ -107,6 +122,15 @@ export interface TraceSink {
   readonly mode: TraceMode
   record(entry: TraceRecord): Promise<void>
   flush(): Promise<void>
+  resolveFor?: (
+    caller: CallerIdentity,
+    registry?: SessionRegistry | null,
+  ) => TraceDispatchTarget | null
+  recordTo?: (
+    target: TraceDispatchTarget,
+    entry: Record<string, unknown>,
+    blobs?: Array<{ field: string; content: string; ext: string }>,
+  ) => Promise<void>
 }
 
 export interface TraceRecorder extends TraceSink {
@@ -407,6 +431,24 @@ export function recordTraceRequestBody(raw: string, explicit?: TraceCapture | nu
   if (!cap) return
   cap.reqBytes += Buffer.byteLength(raw, 'utf8')
   cap.reqMeta = extractRequestMeta(cap.route, raw, cap.instanceTarget, cap.verbose)
+  if (cap.verbose) cap.rawReqBody = raw.slice(0, 262144)
+}
+
+export function addTraceWaitMs(ms: number): void {
+  const cap = TRACE_CTX.getStore()
+  if (cap && Number.isFinite(ms) && ms > 0) cap.waitMs = (cap.waitMs ?? 0) + Math.round(ms)
+}
+
+export function addTraceExecMs(ms: number): void {
+  const cap = TRACE_CTX.getStore()
+  if (cap && Number.isFinite(ms) && ms > 0) cap.execMs = (cap.execMs ?? 0) + Math.round(ms)
+}
+
+export function recordTraceBinaryResponse(meta: TraceImageMeta): void {
+  const cap = TRACE_CTX.getStore()
+  if (!cap) return
+  cap.respBytes += Math.max(0, Math.round(meta.bytes))
+  cap.imageMeta = meta
 }
 
 export function recordTraceResponse(obj: unknown, serialized?: string): void {
@@ -422,6 +464,7 @@ export function recordTraceResponse(obj: unknown, serialized?: string): void {
     }
   }
   cap.respMeta = extractResponseMeta(obj)
+  if (cap.verbose) cap.rawRespObj = obj
 }
 
 export function buildTraceRecord(
@@ -455,18 +498,21 @@ export function buildTraceRecord(
     req_bytes: cap.reqBytes,
     resp_bytes: cap.respBytes,
   }
+  if (cap.dispatch) {
+    rec.workspace = cap.dispatch.workspace
+    rec.root_session = sanitizeSessionId(cap.dispatch.rootSessionId)
+    rec.parent_agent = caller?.parentAgentId ?? null
+    rec.role = caller?.role ?? 'subagent'
+    if (cap.dispatch.orphan) rec.orphan = true
+    rec.turn_id = caller?.turnId ?? null
+    rec.call_id = caller?.callId ?? null
+  }
   if (mode === 'verbose' && req?.codePreview) {
     rec.code_preview = req.codePreview
   }
   return rec
 }
 
-/**
- * 落盘器：一个 JSONL writer（目录延迟创建、按会话分文件、满 8 MiB 滚动）。
- *
- * 从 createTraceRecorder 里拆出来只为让那个函数守住 120 行的硬门；行为一字未变。
- * 写失败一律吞掉（fail-open：trace 不许打断 live 调用）。
- */
 function makeTraceWriter(opts: TraceRecorderOptions, traceDir: string) {
   const nowFn = opts.now ?? (() => new Date())
   const maxFileBytes =
@@ -474,9 +520,7 @@ function makeTraceWriter(opts: TraceRecorderOptions, traceDir: string) {
       ? Math.floor(Number(opts.maxFileBytes))
       : TRACE_MAX_FILE_BYTES
   let dirReady = false
-  // 每个文件的已写字节数；首次写时用 stat 补齐（Gateway 换代后继续追加旧文件时也按真实大小滚动）。
   const fileSizes = new Map<string, number>()
-
   const sizeOf = async (file: string): Promise<number> => {
     const known = fileSizes.get(file)
     if (known !== undefined) return known
@@ -489,15 +533,12 @@ function makeTraceWriter(opts: TraceRecorderOptions, traceDir: string) {
       return 0
     }
   }
-
-  // 只保留当前 + 上一份：<name>.1.jsonl。旧的一份直接覆盖，避免滚动无限长。
   const rotate = async (file: string): Promise<void> => {
     const rotated = file.replace(/\.jsonl$/, '.1.jsonl')
     await fs.rm(rotated, { force: true })
     await fs.rename(file, rotated)
     fileSizes.set(file, 0)
   }
-
   return async function writeLine(entry: TraceRecord): Promise<void> {
     const date = (entry.ts || nowFn().toISOString()).slice(0, 10)
     const file = path.join(traceDir, `${date}_${sanitizeSessionId(entry.session)}.jsonl`)
@@ -517,7 +558,7 @@ function makeTraceWriter(opts: TraceRecorderOptions, traceDir: string) {
         await rotate(file)
         size = 0
       } catch {
-        /* fail-open: 滚动失败也继续写（上限约束让位于不打断 live 调用） */
+        /* fail-open */
       }
     }
     await fs.appendFile(file, line, 'utf8')
@@ -530,20 +571,17 @@ export function createTraceRecorder(opts: TraceRecorderOptions): TraceRecorder |
   const traceDir = path.join(opts.workDir, 'trace')
   const writeLine = makeTraceWriter(opts, traceDir)
   let pending: Promise<void> = Promise.resolve()
-  // 运行期模式（面板开关）：装配值只作为初值，之后可被 setMode 改写。
   let mode: TraceMode = opts.mode
-
   return {
     get mode(): TraceMode {
       return mode
     },
     traceDir,
     record(entry: TraceRecord): Promise<void> {
-      // 已切到 off：不再落盘（在途的行照常写完，不丢已接受的数据）。
       if (mode === 'off') return pending
       pending = pending.then(() =>
         writeLine(entry).catch(() => {
-          /* fail-open: trace write failures must never disrupt live calls */
+          /* fail-open */
         }),
       )
       return pending

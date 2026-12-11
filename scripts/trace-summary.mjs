@@ -56,16 +56,23 @@ function numericStats(values) {
 
 export function collectTraceFiles(inputs) {
   const files = []
+  function walkDir(dir) {
+    for (const entry of fs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isDirectory()) {
+        if (entry.name === 'blobs') continue
+        walkDir(path.join(dir, entry.name))
+      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+        files.push(path.join(dir, entry.name))
+      }
+    }
+  }
   for (const input of inputs) {
     if (!fs.existsSync(input)) continue
     const st = fs.statSync(input)
-    if (st.isDirectory()) {
-      for (const name of fs.readdirSync(input).sort()) {
-        if (name.endsWith('.jsonl')) files.push(path.join(input, name))
-      }
-    } else if (st.isFile()) {
-      files.push(input)
-    }
+    if (st.isDirectory()) walkDir(input)
+    else if (st.isFile()) files.push(input)
   }
   return files
 }
@@ -99,6 +106,8 @@ function classifyLang(rec) {
 function createAccumulators() {
   return {
     sessions: new Set(),
+    workspaces: new Set(),
+    rootSessions: new Set(),
     tools: new Map(),
     ops: new Map(),
     irOps: new Map(),
@@ -106,6 +115,8 @@ function createAccumulators() {
     aliasHits: new Map(),
     langCounts: { js: 0, recipe: 0, py: 0 },
     latencyMs: [],
+    waitMs: [],
+    execMs: [],
     reqBytes: [],
     respBytes: [],
     bpyChars: [],
@@ -118,12 +129,18 @@ function createAccumulators() {
     degradedCount: 0,
     humanConflicts: 0,
     scopeViolations: 0,
+    eventCounts: { call: 0, jobTransition: 0, event: 0 },
   }
 }
 
 function ingestRecord(acc, rec, longLines, longChars) {
   if (rec.session) acc.sessions.add(String(rec.session))
-  bump(acc.tools, rec.tool || rec.route || 'unknown')
+  if (rec.workspace) acc.workspaces.add(String(rec.workspace))
+  if (rec.root_session || rec.session) acc.rootSessions.add(String(rec.root_session || rec.session))
+  if (rec.kind === 'job_transition') acc.eventCounts.jobTransition += 1
+  else if (rec.kind === 'event') acc.eventCounts.event += 1
+  else acc.eventCounts.call += 1
+  if (rec.tool || rec.route) bump(acc.tools, rec.tool || rec.route || 'unknown')
   if (rec.op) bump(acc.ops, `${rec.tool || 'unknown'}:${rec.op}`)
   if (Array.isArray(rec.ir_ops)) {
     for (const op of rec.ir_ops) bump(acc.irOps, String(op))
@@ -132,6 +149,8 @@ function ingestRecord(acc, rec, longLines, longChars) {
   else acc.okCount += 1
   if (rec.verdict === 'degraded') acc.degradedCount += 1
   if (typeof rec.ms === 'number' && Number.isFinite(rec.ms)) acc.latencyMs.push(rec.ms)
+  if (typeof rec.wait_ms === 'number' && Number.isFinite(rec.wait_ms)) acc.waitMs.push(rec.wait_ms)
+  if (typeof rec.exec_ms === 'number' && Number.isFinite(rec.exec_ms)) acc.execMs.push(rec.exec_ms)
   if (typeof rec.req_bytes === 'number') acc.reqBytes.push(rec.req_bytes)
   if (typeof rec.resp_bytes === 'number') acc.respBytes.push(rec.resp_bytes)
   if (typeof rec.error_code === 'string' && rec.error_code) {
@@ -178,10 +197,15 @@ export function summarizeTraceRecords(records, opts = {}) {
   return {
     totalCalls: records.length,
     sessions: acc.sessions.size,
+    workspaces: acc.workspaces.size,
+    rootSessions: acc.rootSessions.size,
+    eventCounts: acc.eventCounts,
     ok: acc.okCount,
     fail: acc.failCount,
     degraded: acc.degradedCount,
     latencyMs: { p50: percentile(acc.latencyMs, 50), p95: percentile(acc.latencyMs, 95) },
+    waitMs: { p50: percentile(acc.waitMs, 50), p95: percentile(acc.waitMs, 95) },
+    execMs: { p50: percentile(acc.execMs, 50), p95: percentile(acc.execMs, 95) },
     topTools: topEntries(acc.tools, top),
     topOps: topEntries(acc.ops, top),
     topIrOps: topEntries(acc.irOps, top),
@@ -215,8 +239,8 @@ function fmtList(title, items) {
 export function formatTraceSummary(summary) {
   const lines = [
     `=== DSH Blender Trace Summary ===`,
-    `Calls: ${summary.totalCalls} (sessions: ${summary.sessions}, ok: ${summary.ok}, fail: ${summary.fail}, degraded: ${summary.degraded})`,
-    `Latency (ms): p50=${summary.latencyMs.p50 ?? '-'}, p95=${summary.latencyMs.p95 ?? '-'}`,
+    `Calls: ${summary.totalCalls} (sessions: ${summary.sessions}, rootSessions: ${summary.rootSessions ?? '-'}, workspaces: ${summary.workspaces ?? '-'}, ok: ${summary.ok}, fail: ${summary.fail}, degraded: ${summary.degraded})`,
+    `Latency (ms): p50=${summary.latencyMs.p50 ?? '-'}, p95=${summary.latencyMs.p95 ?? '-'} (wait p50=${summary.waitMs?.p50 ?? '-'}, exec p50=${summary.execMs?.p50 ?? '-'})`,
     `Code languages (n=${summary.escapeHatch.totalCodeCalls}): js=${summary.escapeHatch.js} (${summary.escapeHatch.jsPct}%), recipe=${summary.escapeHatch.recipe} (${summary.escapeHatch.recipePct}%), py=${summary.escapeHatch.py} (${summary.escapeHatch.pyPct}%)`,
     `Safety events: humanConflicts=${summary.safetyEvents.humanConflicts}, scopeViolations=${summary.safetyEvents.scopeViolations}`,
     `bpy code length (n=${summary.codeLength.bpy.chars.count}): chars p50=${summary.codeLength.bpy.chars.p50 ?? '-'} / p90=${summary.codeLength.bpy.chars.p90 ?? '-'}, lines p50=${summary.codeLength.bpy.lines.p50 ?? '-'} / p90=${summary.codeLength.bpy.lines.p90 ?? '-'}`,

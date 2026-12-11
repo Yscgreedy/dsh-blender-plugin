@@ -93,7 +93,7 @@ export async function invokeToolSpec(
   args: unknown,
   opts: InvokeToolOptions,
 ): Promise<unknown> {
-  const caller = opts.caller ?? callerFromExec(opts.exec)
+  const caller = opts.caller ?? callerFromExec(opts.exec, opts.ctx)
   const signal =
     opts.signal ??
     (isRecord(opts.exec) && opts.exec.signal instanceof AbortSignal ? opts.exec.signal : undefined)

@@ -16,6 +16,15 @@ function header(req: IncomingMessage, name: string): string {
   return raw === undefined ? '' : String(raw)
 }
 
+function decodeHeader(raw: string): string {
+  if (!raw) return ''
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 export function callerFromRequest(req: IncomingMessage): CallerIdentity | null {
   const hostId = header(req, 'x-dsh-host-id')
   const dshSessionId = header(req, 'x-dsh-session-id')
@@ -27,6 +36,9 @@ export function callerFromRequest(req: IncomingMessage): CallerIdentity | null {
     dshSessionId,
     agentId,
     parentAgentId: header(req, 'x-dsh-parent-agent-id') || undefined,
+    parentSessionId: header(req, 'x-dsh-parent-session-id') || undefined,
+    rootSessionId: header(req, 'x-dsh-root-session-id') || undefined,
+    workspace: decodeHeader(header(req, 'x-dsh-workspace')) || undefined,
     role: role === 'main' ? 'main' : 'subagent',
     callId: header(req, 'x-dsh-call-id') || undefined,
     turnId: header(req, 'x-dsh-turn-id') || undefined,

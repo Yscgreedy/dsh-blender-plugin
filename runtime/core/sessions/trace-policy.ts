@@ -1,215 +1,398 @@
-// 会话调用统计（trace）的人的开关面。
+// 三层作用域（Session 树 → Workspace → Global）的 Trace 统一配置与策略求值器（#78）。
 //
-// 为什么要有这一层（2026-12-05 现场）：trace 原来只有一个入口 —— 环境变量
-// DSH_BLENDER_TRACE。而 DSH 宿主的 env 分层加载器把整个 DSH_ 前缀当 bootstrap-only，
-// 往 ~/.dsh/.env 写一行就让宿主启动期抛 DesktopHostFatalError。于是「最自然的打开方式」
-// 恰好是唯一会炸的那条。现在人可以在 Blender 会话面板里直接切：面板写配置文件，
-// Gateway 立刻换掉 recorder，重启与否都不影响下一次调用被记录。
-//
-// 优先级与 runtime/config.ts 的三段式一致：**启动环境 → 配置文件 trace → off**。
-// 环境变量在时面板只显示、不改（写了也会被 env 盖掉，那是撒谎）；改的是配置文件，
-// 与 consent 策略面板同一条纪律：只写一个键、先留 .bak、只答回环来源。
+// 所有配置统一持久化在 ~/.dsh/dsh-blender.trace.json（原子写入 + .bak），
+// 彻底移除环境变量 DSH_BLENDER_TRACE 与 dsh-blender.config.json 中的 trace 键。
+// 面板修改后立即热生效，无需重启 Gateway；切回 inherit 即移除该层覆写。
+
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CONFIG_FILES, CFG } from '../../config.js'
+import { CFG } from '../../config.js'
 import { isRecord } from '../../foundation/json.js'
-import { parseTraceMode } from '../../http/trace.js'
+import { sanitizeSessionId } from '../../http/trace.js'
 import type { TraceMode } from '../../http/trace.js'
 
-/** 面板可选的三个档位（off / 1 / verbose）；未知值一律当 off。 */
-export const TRACE_MODES = ['off', '1', 'verbose'] as const
+export const TRACE_LEVELS = ['off', 'metrics', 'diagnostic', 'full'] as const
+export type TraceLevel = (typeof TRACE_LEVELS)[number]
+export type TraceScopeLevel = 'inherit' | TraceLevel
+export type TraceScope = 'global' | 'workspace' | 'session'
 
-export interface TraceSettingView {
-  /** 当前生效模式。 */
-  mode: TraceMode
-  /** env:NAME | file:<path> | default */
-  source: string
-  /** 环境变量是否钉住了这个开关（钉住时面板只显示，不提供写入）。 */
-  locked: boolean
-  lockEnv: string | null
-  lockValue: string | null
-  /** 面板能不能改（= 没有被环境变量钉住）。 */
-  writable: boolean
-  /** 写配置文件时落在哪个文件。 */
-  writeTarget: string
-  writeTargetExists: boolean
-  /** 数据落在哪个目录（<workDir>/trace）。 */
-  traceDir: string
-  /** 一行给人看的说明。 */
-  note: string
+export interface TraceGlobalConfig {
+  level: TraceLevel
+  dir: string
+  errorsOnly: boolean
 }
 
-/** HTTP / 面板线格式（snake_case，与 consentPanel().policy 口径一致）。 */
-export function tracePanelPayload(view: TraceSettingView, wired: boolean): Record<string, unknown> {
-  return {
-    mode: view.mode,
-    source: view.source,
-    locked: view.locked,
-    lock_env: view.lockEnv,
-    lock_value: view.lockValue,
-    writable: view.writable,
-    write_target: view.writeTarget,
-    write_target_exists: view.writeTargetExists,
-    trace_dir: view.traceDir,
-    note: view.note,
-    wired,
-  }
+export interface TraceWorkspaceConfig {
+  level?: TraceScopeLevel
+  dir?: string | null
+  errorsOnly?: boolean
 }
 
-const TRACE_ENV = 'DSH_BLENDER_TRACE'
-
-/** 配置文件写入目标，按人最容易找到的顺序（与 consent 策略同一个口径）。 */
-export function traceWriteTarget(env: NodeJS.ProcessEnv = process.env): {
-  file: string
-  exists: boolean
-} {
-  const configured = String(env.DSH_BLENDER_CONFIG || '').trim()
-  if (configured) return { file: configured, exists: fs.existsSync(configured) }
-  for (const file of CONFIG_FILES) {
-    if (fs.existsSync(file)) return { file, exists: true }
-  }
-  return { file: path.join(os.homedir(), '.dsh', 'dsh-blender.config.json'), exists: false }
+export interface TraceSessionConfig {
+  level?: TraceScopeLevel
+  errorsOnly?: boolean
+  updatedAt: string
 }
 
-function fileTraceMode(file: string): TraceMode | null {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (!isRecord(parsed)) return null
-    const raw = parsed.trace
-    const value = isRecord(raw) ? raw.mode : raw
-    const text = value === undefined || value === null ? '' : String(value).trim()
-    if (!text) return null
-    return parseTraceMode(text)
-  } catch {
-    return null
-  }
+export interface TraceConfigFile {
+  version: 1
+  global: TraceGlobalConfig
+  workspaces: Record<string, TraceWorkspaceConfig>
+  sessions: Record<string, TraceSessionConfig>
 }
 
-/**
- * 当前状态（面板显示用）。
- *
- * 以**文件里写的**为准展示，而不是进程内已经换过的 recorder —— 面板必须显示
- * 「下次重启后还在不在」，而不是「这一次进程里临时是什么」。
- */
-export function traceSettingView(
-  fallback: TraceMode = CFG.trace.mode,
-  env: NodeJS.ProcessEnv = process.env,
-): TraceSettingView {
-  const raw = String(env[TRACE_ENV] || '').trim()
-  const target = traceWriteTarget(env)
-  const traceDir = path.join(CFG.workDirWsl, 'trace')
-  if (raw) {
-    const mode = parseTraceMode(raw)
-    return {
-      mode,
-      source: 'env:' + TRACE_ENV,
-      locked: true,
-      lockEnv: TRACE_ENV,
-      lockValue: mode,
-      writable: false,
-      writeTarget: target.file,
-      writeTargetExists: target.exists,
-      traceDir,
-      note:
-        TRACE_ENV +
-        ' 已由启动环境设置：面板只读。该变量写进 .env 会让宿主启动失败，只能 export 后启动',
-    }
-  }
-  const fileMode = fileTraceMode(target.file)
-  if (fileMode !== null) {
-    return {
-      mode: fileMode,
-      source: 'file:' + target.file + ':trace',
-      locked: false,
-      lockEnv: null,
-      lockValue: null,
-      writable: true,
-      writeTarget: target.file,
-      writeTargetExists: target.exists,
-      traceDir,
-      note: '改完立即生效，无需重启 Gateway',
-    }
-  }
-  return {
-    mode: parseTraceMode(fallback),
-    source: CFG.trace.source || 'default',
-    locked: false,
-    lockEnv: null,
-    lockValue: null,
-    writable: true,
-    writeTarget: target.file,
-    writeTargetExists: target.exists,
-    traceDir,
-    note: '改完立即生效，无需重启 Gateway',
-  }
+export interface TraceResolveContext {
+  rootSessionId?: string | null
+  workspace?: string | null
 }
 
-export interface TraceSetResult {
+export interface ResolvedTracePolicy {
+  level: TraceLevel
+  errorsOnly: boolean
+  dir: string
+  sessionDir: string | null
+  source: 'session' | 'workspace' | 'global' | 'default'
+  dirSource: 'workspace' | 'global'
+}
+
+export interface TraceUpdatePatch {
+  scope: TraceScope
+  target?: string | null
+  level?: unknown
+  dir?: string | null
+  errorsOnly?: boolean | null
+}
+
+export interface TraceUpdateResult {
   ok: boolean
-  mode: TraceMode | null
+  config: TraceConfigFile | null
   file: string
   backup: string | null
-  previous: string | null
-  created: boolean
   error: string | null
 }
 
-/**
- * 把 trace 一个键写进配置文件；其余内容一字不动，写前留 .bak。
- *
- * 不做「自己重载配置」：调用方拿返回值里的 mode 就地换掉 recorder，
- * 这样「面板点了」与「下一次调用被记录」之间没有重启窗口。
- */
-export function setTraceMode(mode: unknown, env: NodeJS.ProcessEnv = process.env): TraceSetResult {
-  const target = traceWriteTarget(env)
-  const text = String(mode ?? '')
+const SESSION_MAX_AGE_MS = 30 * 86400 * 1000
+const SESSION_MAX_ENTRIES = 200
+
+export function defaultTraceConfigFile(): string {
+  return path.join(os.homedir(), '.dsh', 'dsh-blender.trace.json')
+}
+
+export function defaultTraceDir(): string {
+  return path.join(CFG.workDirWsl, 'trace')
+}
+
+export function parseTraceLevel(raw: unknown): TraceLevel | null {
+  if (raw === undefined || raw === null) return null
+  const s = String(raw).trim().toLowerCase()
+  if (s === 'off' || s === '0' || s === 'false') return 'off'
+  if (s === 'metrics' || s === '1' || s === 'true' || s === 'on') return 'metrics'
+  if (s === 'diagnostic' || s === 'verbose') return 'diagnostic'
+  if (s === 'full') return 'full'
+  return null
+}
+
+export function parseScopeLevel(raw: unknown): TraceScopeLevel | null {
+  if (raw === undefined || raw === null) return null
+  const s = String(raw).trim().toLowerCase()
+  if (s === 'inherit') return 'inherit'
+  return parseTraceLevel(s)
+}
+
+export function toLegacyTraceMode(level: TraceLevel): TraceMode {
+  if (level === 'off') return 'off'
+  if (level === 'metrics') return '1'
+  return 'verbose'
+}
+
+export function normalizeWorkspaceKey(ws: string): string {
+  let s = String(ws || '')
     .trim()
-    .toLowerCase()
-  const parsed: TraceMode | null =
-    text === '1' || text === 'verbose' || text === 'off' ? (text as TraceMode) : null
-  const base: TraceSetResult = {
-    ok: false,
-    mode: parsed,
-    file: target.file,
-    backup: null,
-    previous: null,
-    created: !target.exists,
-    error: null,
+    .replace(/\\/g, '/')
+  if (!s) return ''
+  while (s.length > 1 && s.endsWith('/') && !/^[A-Za-z]:\/$/.test(s)) {
+    s = s.slice(0, -1)
   }
-  if (!parsed) return { ...base, error: 'mode must be off | 1 | verbose' }
-  if (String(env[TRACE_ENV] || '').trim())
-    return {
-      ...base,
-      error: TRACE_ENV + ' is set in the launching environment and overrides this file',
+  return s
+}
+
+export function workspaceSlug(ws: string | null | undefined): string {
+  const norm = ws ? normalizeWorkspaceKey(ws) : ''
+  if (!norm) return '_default'
+  const base = path.posix
+    .basename(norm)
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/^\.+/, '')
+  const prefix = (base || 'ws').slice(0, 32)
+  const hash = crypto.createHash('sha256').update(norm.toLowerCase()).digest('hex').slice(0, 8)
+  return `${prefix}_${hash}`
+}
+
+export function pruneTraceSessions(
+  sessions: Record<string, TraceSessionConfig>,
+  nowMs: number = Date.now(),
+): Record<string, TraceSessionConfig> {
+  const fresh: Array<[string, TraceSessionConfig, number]> = []
+  for (const [key, entry] of Object.entries(sessions)) {
+    if (!entry || typeof entry !== 'object') continue
+    const ts = Date.parse(String(entry.updatedAt || ''))
+    const timeMs = Number.isFinite(ts) ? ts : 0
+    if (timeMs > 0 && nowMs - timeMs > SESSION_MAX_AGE_MS) continue
+    fresh.push([key, entry, timeMs])
+  }
+  fresh.sort((a, b) => b[2] - a[2])
+  const out: Record<string, TraceSessionConfig> = {}
+  for (const [key, entry] of fresh.slice(0, SESSION_MAX_ENTRIES)) {
+    out[key] = entry
+  }
+  return out
+}
+
+function defaultConfig(fallbackDir: string): TraceConfigFile {
+  return {
+    version: 1,
+    global: { level: 'off', dir: fallbackDir, errorsOnly: false },
+    workspaces: {},
+    sessions: {},
+  }
+}
+
+function normalizeWorkspaces(raw: unknown): Record<string, TraceWorkspaceConfig> {
+  const out: Record<string, TraceWorkspaceConfig> = {}
+  if (!isRecord(raw)) return out
+  for (const [k, v] of Object.entries(raw)) {
+    const key = normalizeWorkspaceKey(k)
+    if (!key || !isRecord(v)) continue
+    const item: TraceWorkspaceConfig = {}
+    const lvl = parseScopeLevel(v.level)
+    if (lvl) item.level = lvl
+    if (typeof v.dir === 'string' && v.dir.trim()) item.dir = v.dir.trim()
+    else if (v.dir === null) item.dir = null
+    if (typeof v.errorsOnly === 'boolean') item.errorsOnly = v.errorsOnly
+    out[key] = item
+  }
+  return out
+}
+
+function normalizeSessions(raw: unknown): Record<string, TraceSessionConfig> {
+  const out: Record<string, TraceSessionConfig> = {}
+  if (!isRecord(raw)) return out
+  for (const [k, v] of Object.entries(raw)) {
+    const key = sanitizeSessionId(k)
+    if (!key || !isRecord(v)) continue
+    const item: TraceSessionConfig = {
+      updatedAt:
+        typeof v.updatedAt === 'string' && v.updatedAt ? v.updatedAt : new Date(0).toISOString(),
     }
+    const lvl = parseScopeLevel(v.level)
+    if (lvl) item.level = lvl
+    if (typeof v.errorsOnly === 'boolean') item.errorsOnly = v.errorsOnly
+    out[key] = item
+  }
+  return out
+}
+
+export function readTraceConfig(
+  file: string = defaultTraceConfigFile(),
+  fallbackDir: string = defaultTraceDir(),
+): TraceConfigFile {
+  const base = defaultConfig(fallbackDir)
   try {
-    fs.mkdirSync(path.dirname(target.file), { recursive: true })
-    let current: Record<string, unknown> = {}
-    let bytes = ''
-    if (fs.existsSync(target.file)) {
-      bytes = fs.readFileSync(target.file, 'utf8')
-      const json: unknown = bytes.trim() ? JSON.parse(bytes) : {}
-      if (!isRecord(json)) return { ...base, error: 'the config file is not a JSON object' }
-      current = json
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!isRecord(parsed)) return base
+    const g = isRecord(parsed.global) ? parsed.global : {}
+    const level = parseTraceLevel(g.level) ?? 'off'
+    const dir = typeof g.dir === 'string' && g.dir.trim() ? g.dir.trim() : fallbackDir
+    const errorsOnly = g.errorsOnly === true
+    return {
+      version: 1,
+      global: { level, dir, errorsOnly },
+      workspaces: normalizeWorkspaces(parsed.workspaces),
+      sessions: normalizeSessions(parsed.sessions),
     }
-    const prevRaw = current.trace
-    const prevValue = isRecord(prevRaw) ? prevRaw.mode : prevRaw
-    const previous =
-      prevValue === undefined || prevValue === null ? null : String(prevValue).trim() || null
-    if (previous !== null && parseTraceMode(previous) === parsed)
-      return { ...base, ok: true, previous, created: false }
+  } catch {
+    return base
+  }
+}
+
+export function resolveTracePolicy(
+  cfg: TraceConfigFile,
+  ctx: TraceResolveContext = {},
+): ResolvedTracePolicy {
+  const wsKey = ctx.workspace ? normalizeWorkspaceKey(ctx.workspace) : ''
+  const wsCfg = wsKey ? cfg.workspaces[wsKey] : undefined
+  const sessKey = ctx.rootSessionId ? sanitizeSessionId(ctx.rootSessionId) : ''
+  const sessCfg = sessKey ? cfg.sessions[sessKey] : undefined
+
+  let level: TraceLevel = cfg.global.level
+  let source: ResolvedTracePolicy['source'] =
+    cfg.global.level === 'off' && !cfg.global.errorsOnly ? 'default' : 'global'
+  if (wsCfg?.level && wsCfg.level !== 'inherit') {
+    level = wsCfg.level
+    source = 'workspace'
+  }
+  if (sessCfg?.level && sessCfg.level !== 'inherit') {
+    level = sessCfg.level
+    source = 'session'
+  }
+
+  let errorsOnly = cfg.global.errorsOnly
+  if (typeof wsCfg?.errorsOnly === 'boolean') errorsOnly = wsCfg.errorsOnly
+  if (typeof sessCfg?.errorsOnly === 'boolean') errorsOnly = sessCfg.errorsOnly
+
+  const customDir = typeof wsCfg?.dir === 'string' && wsCfg.dir.trim() ? wsCfg.dir.trim() : ''
+  const dir = customDir || path.join(cfg.global.dir, workspaceSlug(wsKey || null))
+  const dirSource: ResolvedTracePolicy['dirSource'] = customDir ? 'workspace' : 'global'
+  const sessionDir = sessKey ? path.join(dir, sessKey) : null
+  return { level, errorsOnly, dir, sessionDir, source, dirSource }
+}
+
+function applyGlobalPatch(cfg: TraceConfigFile, patch: TraceUpdatePatch): string | null {
+  if (patch.level !== undefined) {
+    const parsed = parseTraceLevel(patch.level)
+    if (!parsed) return 'global level must be off | metrics | diagnostic | full'
+    cfg.global.level = parsed
+  }
+  if (patch.dir !== undefined) {
+    const dir = typeof patch.dir === 'string' ? patch.dir.trim() : ''
+    if (!dir) return 'global dir must be a non-empty path'
+    cfg.global.dir = dir
+  }
+  if (patch.errorsOnly !== undefined) cfg.global.errorsOnly = Boolean(patch.errorsOnly)
+  return null
+}
+
+function applyWorkspacePatch(cfg: TraceConfigFile, patch: TraceUpdatePatch): string | null {
+  const key = patch.target ? normalizeWorkspaceKey(patch.target) : ''
+  if (!key) return 'workspace target is required'
+  const next: TraceWorkspaceConfig = { ...(cfg.workspaces[key] || {}) }
+  if (patch.level !== undefined) {
+    const parsed = parseScopeLevel(patch.level)
+    if (!parsed) return 'workspace level must be inherit | off | metrics | diagnostic | full'
+    if (parsed === 'inherit') delete next.level
+    else next.level = parsed
+  }
+  if (patch.dir !== undefined) {
+    const dir = typeof patch.dir === 'string' ? patch.dir.trim() : ''
+    if (!dir) delete next.dir
+    else next.dir = dir
+  }
+  if (patch.errorsOnly !== undefined) {
+    if (patch.errorsOnly === null) delete next.errorsOnly
+    else next.errorsOnly = Boolean(patch.errorsOnly)
+  }
+  if (!next.level && !next.dir && next.errorsOnly === undefined) delete cfg.workspaces[key]
+  else cfg.workspaces[key] = next
+  return null
+}
+
+function applySessionPatch(
+  cfg: TraceConfigFile,
+  patch: TraceUpdatePatch,
+  now: Date,
+): string | null {
+  const rawTarget = String(patch.target || '').trim()
+  if (!rawTarget) return 'session target is required'
+  const key = sanitizeSessionId(rawTarget)
+  const next: TraceSessionConfig = {
+    ...(cfg.sessions[key] || {}),
+    updatedAt: now.toISOString(),
+  }
+  if (patch.level !== undefined) {
+    const parsed = parseScopeLevel(patch.level)
+    if (!parsed) return 'session level must be inherit | off | metrics | diagnostic | full'
+    if (parsed === 'inherit') delete next.level
+    else next.level = parsed
+  }
+  if (patch.errorsOnly !== undefined) {
+    if (patch.errorsOnly === null) delete next.errorsOnly
+    else next.errorsOnly = Boolean(patch.errorsOnly)
+  }
+  if (!next.level && next.errorsOnly === undefined) delete cfg.sessions[key]
+  else cfg.sessions[key] = next
+  return null
+}
+
+export function updateTraceConfig(
+  patch: TraceUpdatePatch,
+  opts: { file?: string; fallbackDir?: string; now?: Date } = {},
+): TraceUpdateResult {
+  const file = opts.file || defaultTraceConfigFile()
+  const fallbackDir = opts.fallbackDir || defaultTraceDir()
+  const now = opts.now ?? new Date()
+  const fail = (error: string): TraceUpdateResult => ({
+    ok: false,
+    config: null,
+    file,
+    backup: null,
+    error,
+  })
+  if (patch.scope !== 'global' && patch.scope !== 'workspace' && patch.scope !== 'session') {
+    return fail('scope must be global | workspace | session')
+  }
+  const cfg = readTraceConfig(file, fallbackDir)
+  const err =
+    patch.scope === 'global'
+      ? applyGlobalPatch(cfg, patch)
+      : patch.scope === 'workspace'
+        ? applyWorkspacePatch(cfg, patch)
+        : applySessionPatch(cfg, patch, now)
+  if (err) return fail(err)
+  cfg.sessions = pruneTraceSessions(cfg.sessions, now.getTime())
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
     let backup: string | null = null
-    if (bytes) {
-      backup = target.file + '.bak'
-      fs.writeFileSync(backup, bytes, 'utf8')
+    if (fs.existsSync(file)) {
+      const prevBytes = fs.readFileSync(file, 'utf8')
+      if (prevBytes) {
+        backup = file + '.bak'
+        fs.writeFileSync(backup, prevBytes, 'utf8')
+      }
     }
-    const next = { ...current, trace: parsed }
-    const tmp = target.file + '.tmp-' + String(process.pid)
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8')
-    fs.renameSync(tmp, target.file)
-    return { ...base, ok: true, previous, backup, created: !bytes }
+    const tmp = file + '.tmp-' + String(process.pid)
+    fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + '\n', 'utf8')
+    fs.renameSync(tmp, file)
+    return { ok: true, config: cfg, file, backup, error: null }
   } catch (e) {
-    return { ...base, error: e instanceof Error ? e.message : String(e) }
+    return fail(e instanceof Error ? e.message : String(e))
+  }
+}
+
+export function tracePanelPayload(
+  cfg: TraceConfigFile,
+  ctx: TraceResolveContext,
+  wired: boolean,
+  file: string = defaultTraceConfigFile(),
+): Record<string, unknown> {
+  const effective = resolveTracePolicy(cfg, ctx)
+  const wsKey = ctx.workspace ? normalizeWorkspaceKey(ctx.workspace) : ''
+  const sessKey = ctx.rootSessionId ? sanitizeSessionId(ctx.rootSessionId) : ''
+  return {
+    context: {
+      session_id: sessKey || null,
+      workspace: wsKey || null,
+    },
+    config: {
+      global: cfg.global,
+      workspace: wsKey ? cfg.workspaces[wsKey] || null : null,
+      session: sessKey ? cfg.sessions[sessKey] || null : null,
+    },
+    effective,
+    levels: [...TRACE_LEVELS],
+    file,
+    wired,
+    writable: wired,
+    // 过渡期兼容旧面板读取口径（将在后续面板重构切片移除）
+    mode: toLegacyTraceMode(effective.level),
+    source: effective.source,
+    locked: false,
+    lock_env: null,
+    lock_value: null,
+    write_target: file,
+    write_target_exists: fs.existsSync(file),
+    trace_dir: effective.dir,
+    note: '改完立即生效，无需重启 Gateway',
   }
 }

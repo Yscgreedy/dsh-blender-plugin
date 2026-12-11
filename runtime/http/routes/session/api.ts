@@ -23,7 +23,12 @@ import {
   resolveConsentPolicy,
   setConsentPolicy,
 } from '../../../core/sessions/consent-policy.js'
-import { tracePanelPayload, traceSettingView } from '../../../core/sessions/trace-policy.js'
+import {
+  defaultTraceConfigFile,
+  readTraceConfig,
+  tracePanelPayload,
+} from '../../../core/sessions/trace-policy.js'
+import type { TraceResolveContext } from '../../../core/sessions/trace-policy.js'
 import { forbiddenOrigin, panelOriginAllowed } from './panel-origin.js'
 import type { SessionApiResult } from './panel-origin.js'
 import { traceAction } from './trace-switch.js'
@@ -59,8 +64,8 @@ export interface SessionControl {
    * 未接线时面板只显示配置文件的结论、不提供写入。
    */
   trace?: {
-    view: () => Record<string, unknown>
-    set: (mode: unknown) => Record<string, unknown>
+    view: (ctx?: TraceResolveContext) => Record<string, unknown>
+    set: (payload: Record<string, unknown>) => Record<string, unknown>
   } | null
   /**
    * 作业队列（观测数据，台账 B）：`action=list` 的 crew[] 靠它数 running/queued。
@@ -208,12 +213,22 @@ function humanConsentAction(
     // trace 开关与待批准同一份轮询：面板不必为它多开一条请求。
     // 有控制器时以**活的** recorder 为准（面板刚切过、文件还没写的窗口里也不骗人）。
     const controller = control && control.trace ? control.trace : null
+    const traceCtx: TraceResolveContext = {
+      rootSessionId:
+        String(payload.dshSessionId || payload.sessionId || payload.session_id || '') || null,
+      workspace:
+        typeof payload.workspace === 'string' && payload.workspace.trim()
+          ? payload.workspace.trim()
+          : null,
+    }
     return {
       status: 200,
       cors: true,
       body: {
         ...panel,
-        trace: controller ? controller.view() : tracePanelPayload(traceSettingView(), false),
+        trace: controller
+          ? controller.view(traceCtx)
+          : tracePanelPayload(readTraceConfig(), traceCtx, false, defaultTraceConfigFile()),
       },
     }
   }

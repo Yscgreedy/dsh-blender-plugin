@@ -113,42 +113,78 @@ function policyView(policy) {
 }
 
 /**
- * trace（调用统计）开关的投影：三个档位 + 来源 + 是否被启动环境钉住。
+ * trace（调用统计）三层作用域投影（#81）：本会话 / 本工作区 / 全局。
  *
- * 这是人自己的观测决定：面板只写配置文件里的 `trace` 一个键（后端 setTraceMode），
- * 换模式立刻生效、不重启 Gateway —— 重启会掉 Blender 会话，那正是原来只能用
- * `.env` 的代价（而 `.env` 里的 DSH_* 会让宿主启动失败）。
+ * 彻底移除环境变量锁定分支；改完立即落盘 ~/.dsh/dsh-blender.trace.json 并热生效。
  */
 function traceView(trace) {
   var t = trace && typeof trace === 'object' ? trace : {}
-  var mode = String(t.mode || 'off')
-  var locked = t.locked === true
+  var cfg = t.config && typeof t.config === 'object' ? t.config : {}
+  var eff = t.effective && typeof t.effective === 'object' ? t.effective : {}
+  var ctx = t.context && typeof t.context === 'object' ? t.context : {}
   var wired = t.wired !== false
-  var dir = t.trace_dir || t.traceDir
-  var target = t.write_target || t.writeTarget
-  var lockEnv = String(t.lock_env || t.lockEnv || 'DSH_BLENDER_TRACE')
-  var src = String(t.source || 'default')
+  var writable = t.writable !== false && wired
+  var effLevel = String(eff.level || 'off')
+  var effErrorsOnly = eff.errorsOnly === true
+  var effSource = String(eff.source || 'default')
+  var effDir = eff.dir ? String(eff.dir) : t.trace_dir ? String(t.trace_dir) : ''
+  var sessionDir = eff.sessionDir ? String(eff.sessionDir) : ''
+  var file = t.file ? String(t.file) : t.write_target ? String(t.write_target) : ''
+  var gCfg = cfg.global && typeof cfg.global === 'object' ? cfg.global : {}
+  var wCfg = cfg.workspace && typeof cfg.workspace === 'object' ? cfg.workspace : null
+  var sCfg = cfg.session && typeof cfg.session === 'object' ? cfg.session : null
+  var srcLabel =
+    effSource === 'session'
+      ? '本会话'
+      : effSource === 'workspace'
+        ? '本工作区'
+        : effSource === 'global'
+          ? '全局'
+          : '默认'
   return {
-    mode: mode,
-    modes: ['off', '1', 'verbose'],
-    modeLabel: mode === '1' ? '1（元数据）' : mode === 'verbose' ? 'verbose（含摘要）' : 'off',
-    source: src,
-    sourceLabel: mode + ' · ' + src + (dir ? ' · ' + shortPath(String(dir)) : ''),
-    locked: locked,
-    lockEnv: locked ? lockEnv : null,
-    writable: !locked && t.writable !== false && wired,
     wired: wired,
-    target: target ? String(target) : null,
-    dir: dir ? String(dir) : null,
-    note: locked
-      ? '被启动环境 ' +
-        lockEnv +
-        ' 锁定：面板只读（那个变量只能 export 后启动，写进 .env 会让宿主起不来）'
-      : !wired
-        ? '这个 Gateway 装配时没有接上 trace 控制器：重启后端后再切'
-        : '写入 ' +
-          String(target || '配置文件') +
-          '，改完立即生效、不重启；只有模型调用会记录（UI 轮询不算）',
+    writable: writable,
+    file: file || null,
+    context: {
+      sessionId: ctx.session_id ? String(ctx.session_id) : null,
+      workspace: ctx.workspace ? String(ctx.workspace) : null,
+    },
+    effective: {
+      level: effLevel,
+      errorsOnly: effErrorsOnly,
+      dir: effDir || null,
+      sessionDir: sessionDir || null,
+      source: effSource,
+      dirSource: String(eff.dirSource || 'global'),
+    },
+    config: {
+      global: {
+        level: String(gCfg.level || 'off'),
+        dir: gCfg.dir ? String(gCfg.dir) : '',
+        errorsOnly: gCfg.errorsOnly === true,
+      },
+      workspace: wCfg
+        ? {
+            level: String(wCfg.level || 'inherit'),
+            dir: wCfg.dir ? String(wCfg.dir) : '',
+            errorsOnly: typeof wCfg.errorsOnly === 'boolean' ? wCfg.errorsOnly : null,
+          }
+        : null,
+      session: sCfg
+        ? {
+            level: String(sCfg.level || 'inherit'),
+            errorsOnly: typeof sCfg.errorsOnly === 'boolean' ? sCfg.errorsOnly : null,
+          }
+        : null,
+    },
+    tabs: ['session', 'workspace', 'global'],
+    scopeLevels: ['inherit', 'off', 'metrics', 'diagnostic', 'full'],
+    globalLevels: ['off', 'metrics', 'diagnostic', 'full'],
+    effectiveLabel: effLevel + (effErrorsOnly ? ' (仅异常)' : '') + ' · 来自' + srcLabel,
+    dirLabel: sessionDir ? shortPath(sessionDir) : effDir ? shortPath(effDir) : '未配置目录',
+    note: !wired
+      ? '这个 Gateway 装配时没有接上 trace 控制器：重启后端后再切'
+      : '写入 ' + (file || '~/.dsh/dsh-blender.trace.json') + '，改完立即热生效',
   }
 }
 

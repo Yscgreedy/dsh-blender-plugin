@@ -10,6 +10,7 @@ import { runWithInstance } from '../transport/instance-target.js'
 import type { SessionRegistry } from '../core/sessions/registry.js'
 import { buildTraceRecord, runWithTrace, shouldTraceCall } from './trace.js'
 import type { TraceCapture, TraceSink } from './trace.js'
+import { buildV2TraceRecord, isNoisyJobPoll, shouldKeepRecord } from './trace-v2.js'
 
 export interface RouteDef {
   method?: string | null
@@ -38,6 +39,75 @@ export interface RouterDeps {
    */
   trace?: TraceSink | null
 }
+async function runWithSink(
+  sink: TraceSink | null | undefined,
+  p: string,
+  method: string,
+  caller: ReturnType<typeof callerFromRequest>,
+  target: string | null,
+  registry: SessionRegistry | null,
+  exec: () => Promise<unknown> | unknown,
+): Promise<void> {
+  if (!sink || !shouldTraceCall(p, caller)) {
+    await exec()
+    return
+  }
+  if (sink.resolveFor && sink.recordTo && caller) {
+    const dispatch = sink.resolveFor(caller, registry)
+    if (!dispatch) {
+      await exec()
+      return
+    }
+    const capMode = dispatch.policy.level === 'metrics' ? ('1' as const) : ('verbose' as const)
+    const cap: TraceCapture = {
+      t0: Date.now(),
+      route: p,
+      method,
+      caller,
+      instanceTarget: target,
+      verbose: capMode === 'verbose',
+      reqBytes: 0,
+      respBytes: 0,
+      reqMeta: null,
+      respMeta: null,
+      dispatch,
+    }
+    try {
+      await runWithTrace(cap, exec)
+    } finally {
+      const built = buildV2TraceRecord(cap, dispatch.policy.level)
+      if (
+        !isNoisyJobPoll(cap, built.record) &&
+        shouldKeepRecord(built.record, dispatch.policy.errorsOnly)
+      ) {
+        void sink.recordTo(dispatch, built.record, built.blobs)
+      }
+    }
+    return
+  }
+  if (sink.mode === 'off') {
+    await exec()
+    return
+  }
+  const cap: TraceCapture = {
+    t0: Date.now(),
+    route: p,
+    method,
+    caller,
+    instanceTarget: target,
+    verbose: sink.mode === 'verbose',
+    reqBytes: 0,
+    respBytes: 0,
+    reqMeta: null,
+    respMeta: null,
+  }
+  try {
+    await runWithTrace(cap, exec)
+  } finally {
+    void sink.record(buildTraceRecord(cap, sink.mode))
+  }
+}
+
 export function createRouter(E: RouterDeps) {
   const routes = E.routes
   return async function router(req: IncomingMessage, res: ServerResponse) {
@@ -50,38 +120,20 @@ export function createRouter(E: RouterDeps) {
           ? r.paths.indexOf(p) >= 0
           : p === r.exact || (r.prefix && p.startsWith(r.prefix))
         if (!matched) continue
-        // Bump only after a match, under the route's own template: `p` already comes
-        // from a finite set for exact/paths routes, and a prefix route must count as
-        // its prefix so `/preview/<token>` does not add a key per token.
         E.bump(r.exact ?? r.prefix ?? p)
         const caller = callerFromRequest(req)
-        // 3.1 多实例：把"这次请求该驱动哪个 Blender"一次定下来（调用方会话的实例），
-        // 否则 addon.send 省略 instanceId 时会报 ambiguity，plan op 直接变成死路。
         const target = callerInstanceId(caller, E.sessionRegistry ?? null)
         const exec = () =>
           runWithCaller(caller, () => runWithInstance(target, () => r.fn(req, res, url, p)))
-        // 只记录模型调用：UI 轮询没有 x-dsh-* 头，宿主控制路径是 host-control，两者都不建 capture。
-        if (!E.trace || E.trace.mode === 'off' || !shouldTraceCall(p, caller)) {
-          await exec()
-        } else {
-          const cap: TraceCapture = {
-            t0: Date.now(),
-            route: p,
-            method: req.method || 'GET',
-            caller,
-            instanceTarget: target,
-            verbose: E.trace.mode === 'verbose',
-            reqBytes: 0,
-            respBytes: 0,
-            reqMeta: null,
-            respMeta: null,
-          }
-          try {
-            await runWithTrace(cap, exec)
-          } finally {
-            void E.trace.record(buildTraceRecord(cap, E.trace.mode))
-          }
-        }
+        await runWithSink(
+          E.trace,
+          p,
+          req.method || 'GET',
+          caller,
+          target,
+          E.sessionRegistry ?? null,
+          exec,
+        )
         return
       }
       E.bump(REQ_COUNTS_MISS)

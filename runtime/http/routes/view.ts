@@ -4,6 +4,17 @@ import type { ViewRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
 import { CFG } from '../../config.js'
 import { imageBudgetPayload } from '../../config-image.js'
+import { recordTraceBinaryResponse } from '../trace.js'
+function recordViewTrace(meta: Record<string, unknown>, pngBuf: string | Buffer | undefined): void {
+  recordTraceBinaryResponse({
+    bytes: pngBuf ? Buffer.byteLength(pngBuf) : 0,
+    width: typeof meta.width === 'number' ? meta.width : null,
+    height: typeof meta.height === 'number' ? meta.height : null,
+    viewpoint: typeof meta.mode === 'string' ? meta.mode : null,
+    warning: typeof meta.warning === 'string' ? meta.warning : null,
+  })
+}
+
 // HTTP 路由 /view：自定义视角
 export function createViewRoutes(E: ViewRouteDeps) {
   const { engine, json, pushRtt, readBody, stats } = E
@@ -64,7 +75,9 @@ export function createViewRoutes(E: ViewRouteDeps) {
           ),
         })
         const png = out.png
-        res.end(typeof png === 'string' || Buffer.isBuffer(png) ? png : undefined)
+        const pngBuf = typeof png === 'string' || Buffer.isBuffer(png) ? png : undefined
+        recordViewTrace(meta, pngBuf)
+        res.end(pngBuf)
       } catch (e) {
         stats.lastError = errorMessage(e)
         json(res, 502, {
