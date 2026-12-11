@@ -626,6 +626,8 @@ describe('scripts/trace-summary.mjs aggregation', () => {
     expect(report).toContain('DSH Blender Trace Summary')
     expect(report).toContain('Long bpy hotspots')
     expect(report).toContain('85 lines / 3200 chars')
+    // #88: wait/exec 的 p95 也打出来（p50=0 不代表没等待）。
+    expect(report).toContain('(wait p50=- / p95=-, exec p50=- / p95=-)')
   })
 
   it('attributes /worker route by op and excludes non-py ops from escapeHatch.py', () => {

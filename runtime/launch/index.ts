@@ -2,6 +2,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { CFG, winToWsl, wslToWin } from '../config.js'
+import { addTraceWaitMs } from '../http/trace.js'
 import { WIN_TMP, BLENDER_EXE } from '../paths.js'
 import { readJsonSafe } from '../proc_env.js'
 import { tryLaunchAgent } from './resolve.js'
@@ -57,11 +58,18 @@ function readyInstanceCount(ctx: LaunchContext): number {
 /** Wait until the Gateway reports at least one ready addon instance. */
 async function waitForGatewayInstance(ctx: LaunchContext): Promise<boolean> {
   if (!ctx.instanceCount) return false
+  const t0 = Date.now()
+  let up = false
   while (Date.now() - ctx.started < ctx.waitMs) {
-    if (readyInstanceCount(ctx) > 0) return true
+    if (readyInstanceCount(ctx) > 0) {
+      up = true
+      break
+    }
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
-  return false
+  // #88: 拉起等待（默认 90s）算等待；不记就会整段算进 exec_ms。
+  addTraceWaitMs(Date.now() - t0)
+  return up
 }
 
 /** ① Gateway 已看到 addon 实例 → 什么都不做（幂等：agent 反复调用不会堆出第二个 Blender） */

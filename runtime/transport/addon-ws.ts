@@ -2,7 +2,6 @@
 // The addon dials the Gateway; the Gateway never dials the addon. Every request
 // carries a requestId and every response must echo it.
 import { randomUUID } from 'node:crypto'
-import { addTraceExecMs } from '../http/trace.js'
 import type { IncomingMessage, Server } from 'node:http'
 import type { Socket } from 'node:net'
 import {
@@ -149,7 +148,6 @@ export class AddonGateway {
       requestId,
       ...(opts.writeGuard ? { write_guard: opts.writeGuard } : {}),
     })
-    const t0 = Date.now()
     const p = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
         () => {
@@ -185,7 +183,7 @@ export class AddonGateway {
         )
       }
     })
-    return p.finally(() => addTraceExecMs(Date.now() - t0))
+    return p
   }
 
   close(): void {

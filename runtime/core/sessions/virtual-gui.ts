@@ -4,6 +4,7 @@
 // Gateway spawned is visible. Every failure path stops the provider again, so an
 // aborted start never leaves a Blender process or a half-registered session.
 import { randomUUID } from 'node:crypto'
+import { addTraceWaitMs } from '../../http/trace.js'
 import { AVAILABILITY_STAGES, availabilityFailure } from '../availability.js'
 import type { AvailabilityFailure, AvailabilityStage } from '../availability.js'
 import { isRecord } from '../../foundation/json.js'
@@ -471,10 +472,15 @@ export async function waitForAddonInstance(
   instanceId: string,
   timeoutMs: number,
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    if (instances().some((x) => x.instanceId === instanceId && x.ready)) return true
-    if (Date.now() >= deadline) return false
+  const t0 = Date.now()
+  const deadline = t0 + timeoutMs
+  let ready = instances().some((x) => x.instanceId === instanceId && x.ready)
+  while (!ready && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, HANDSHAKE_POLL_MS))
+    ready = instances().some((x) => x.instanceId === instanceId && x.ready)
   }
+  // #88: 这段是真阻塞（virtual-gui 的 addon 握手最长 30s）。不记在这里，一次
+  // addon_handshake_timeout 就会表现为「ms=30125、wait_ms=0、exec_ms=0」。
+  addTraceWaitMs(Date.now() - t0)
+  return ready
 }

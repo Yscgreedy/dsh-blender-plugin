@@ -240,7 +240,8 @@ export function formatTraceSummary(summary) {
   const lines = [
     `=== DSH Blender Trace Summary ===`,
     `Calls: ${summary.totalCalls} (sessions: ${summary.sessions}, rootSessions: ${summary.rootSessions ?? '-'}, workspaces: ${summary.workspaces ?? '-'}, ok: ${summary.ok}, fail: ${summary.fail}, degraded: ${summary.degraded})`,
-    `Latency (ms): p50=${summary.latencyMs.p50 ?? '-'}, p95=${summary.latencyMs.p95 ?? '-'} (wait p50=${summary.waitMs?.p50 ?? '-'}, exec p50=${summary.execMs?.p50 ?? '-'})`,
+    // #88: wait/exec 也要给 p95 —— 30s 的握手等待在 p50 上是 0，只看 p50 会误判成“没落值”。
+    `Latency (ms): p50=${summary.latencyMs.p50 ?? '-'}, p95=${summary.latencyMs.p95 ?? '-'} (wait p50=${summary.waitMs?.p50 ?? '-'} / p95=${summary.waitMs?.p95 ?? '-'}, exec p50=${summary.execMs?.p50 ?? '-'} / p95=${summary.execMs?.p95 ?? '-'})`,
     `Code languages (n=${summary.escapeHatch.totalCodeCalls}): js=${summary.escapeHatch.js} (${summary.escapeHatch.jsPct}%), recipe=${summary.escapeHatch.recipe} (${summary.escapeHatch.recipePct}%), py=${summary.escapeHatch.py} (${summary.escapeHatch.pyPct}%)`,
     `Safety events: humanConflicts=${summary.safetyEvents.humanConflicts}, scopeViolations=${summary.safetyEvents.scopeViolations}`,
     `bpy code length (n=${summary.codeLength.bpy.chars.count}): chars p50=${summary.codeLength.bpy.chars.p50 ?? '-'} / p90=${summary.codeLength.bpy.chars.p90 ?? '-'}, lines p50=${summary.codeLength.bpy.lines.p50 ?? '-'} / p90=${summary.codeLength.bpy.lines.p90 ?? '-'}`,

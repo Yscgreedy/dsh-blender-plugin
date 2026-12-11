@@ -83,8 +83,11 @@ export interface TraceCapture {
   reqMeta: RequestTraceMeta | null
   respMeta: ResponseTraceMeta | null
   dispatch?: TraceDispatchTarget | null
+  /**
+   * 本次调用里**已归因到阻塞等待**的毫秒数（py 锁 / addon 握手 / 人工同意 / 拉起等待）。
+   * 执行段不再单独累加：`buildV2TraceRecord` 用 `ms - wait_ms` 求差，保证两者恒等于 ms。
+   */
   waitMs?: number
-  execMs?: number
   rawReqBody?: string
   rawRespObj?: unknown
   imageMeta?: TraceImageMeta | null
@@ -434,14 +437,11 @@ export function recordTraceRequestBody(raw: string, explicit?: TraceCapture | nu
   if (cap.verbose) cap.rawReqBody = raw.slice(0, 262144)
 }
 
-export function addTraceWaitMs(ms: number): void {
-  const cap = TRACE_CTX.getStore()
+/** 记一段**阻塞等待**（py 锁 / addon 握手 / 人工同意 / 拉起等待）到当前调用。
+ * `explicit`：人工同意由面板请求 resolve，续体上下文是批准者那条，只有开始等待时抓到的 capture 才对。 */
+export function addTraceWaitMs(ms: number, explicit?: TraceCapture | null): void {
+  const cap = explicit ?? TRACE_CTX.getStore()
   if (cap && Number.isFinite(ms) && ms > 0) cap.waitMs = (cap.waitMs ?? 0) + Math.round(ms)
-}
-
-export function addTraceExecMs(ms: number): void {
-  const cap = TRACE_CTX.getStore()
-  if (cap && Number.isFinite(ms) && ms > 0) cap.execMs = (cap.execMs ?? 0) + Math.round(ms)
 }
 
 export function recordTraceBinaryResponse(meta: TraceImageMeta): void {
