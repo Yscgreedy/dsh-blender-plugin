@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  addTraceExecMs,
   addTraceWaitMs,
   recordTraceBinaryResponse,
   recordTraceRequestBody,
@@ -22,6 +21,7 @@ import { createTraceDirectoryWriter } from '../../../runtime/http/trace-writer.j
 import { JobQueue } from '../../../runtime/core/queue/manager.js'
 import { waitForPyLock } from '../../../runtime/core/sessions/py-lock.js'
 import { fail } from '../../../runtime/core/sessions/types.js'
+import { waitForAddonInstance } from '../../../runtime/core/sessions/virtual-gui.js'
 import {
   collectTraceFiles,
   parseJsonlText,
@@ -98,7 +98,6 @@ describe('Schema v2 levels, timings, redaction, and errorsOnly', () => {
         }),
       )
       addTraceWaitMs(5)
-      addTraceExecMs(14)
       recordTraceResponse({
         ok: false,
         verdict: 'fail',
@@ -113,7 +112,8 @@ describe('Schema v2 levels, timings, redaction, and errorsOnly', () => {
     expect(m.schema).toBe(2)
     expect(m.kind).toBe('call')
     expect(m.wait_ms).toBe(5)
-    expect(m.exec_ms).toBe(14)
+    // #88: exec_ms 是 ms 去掉等待后的执行段，两者相加恒等于 ms。
+    expect(m.exec_ms).toBe(Number(m.ms) - 5)
     expect(m.params_summary).toBeUndefined()
     expect(m.code_preview).toBeUndefined()
 
@@ -229,6 +229,49 @@ describe('Schema v2 levels, timings, redaction, and errorsOnly', () => {
       expect(res.ok).toBe(true)
     })
     expect(cap.waitMs).toBeGreaterThan(0)
+  })
+
+  it('derives exec_ms from the measured latency so a slow call never reports 0/0', () => {
+    const cap = makeCapture({ t0: Date.now() - 120 })
+    runWithTrace(cap, () => {
+      recordTraceRequestBody(JSON.stringify({ code: 'x = 1' }))
+      recordTraceResponse({ ok: true })
+    })
+    const rec = buildV2TraceRecord(cap, 'diagnostic').record as {
+      ms: number
+      wait_ms: number
+      exec_ms: number
+    }
+    expect(rec.ms).toBeGreaterThanOrEqual(120)
+    expect(rec.wait_ms).toBe(0)
+    expect(rec.exec_ms).toBe(rec.ms)
+    expect(rec.wait_ms + rec.exec_ms).toBe(rec.ms)
+  })
+
+  it('records the addon handshake wait into wait_ms instead of losing it', async () => {
+    const cap = makeCapture({ route: '/lease', method: 'POST', t0: Date.now() })
+    const ready = await runWithTrace(cap, () => waitForAddonInstance(() => [], 'vgui-none', 120))
+    expect(ready).toBe(false)
+    expect(cap.waitMs).toBeGreaterThanOrEqual(100)
+    const rec = buildV2TraceRecord(cap, 'diagnostic').record as {
+      ms: number
+      wait_ms: number
+      exec_ms: number
+    }
+    expect(rec.wait_ms).toBeGreaterThanOrEqual(100)
+    expect(rec.exec_ms).toBeLessThan(rec.ms)
+    expect(rec.wait_ms + rec.exec_ms).toBe(rec.ms)
+  })
+
+  it('clamps a recorded wait to the call duration so the split never goes negative', () => {
+    const cap = makeCapture({ t0: Date.now() - 10, waitMs: 900 })
+    const rec = buildV2TraceRecord(cap, 'metrics').record as {
+      ms: number
+      wait_ms: number
+      exec_ms: number
+    }
+    expect(rec.wait_ms).toBe(rec.ms)
+    expect(rec.exec_ms).toBe(0)
   })
 })
 

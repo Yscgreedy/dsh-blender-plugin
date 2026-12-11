@@ -159,14 +159,19 @@ export function buildV2TraceRecord(
   const baseMode = level === 'metrics' ? '1' : 'verbose'
   const base = buildTraceRecord(cap, baseMode, now)
   const caller = cap.caller
+  // #88: 等待与执行是 ms 的二分，不是两个独立累加器。旧口径只有 py 锁会写 wait_ms、
+  // 只有 addon send 会写 exec_ms，于是 blender_session 的 30s addon 握手既不算等待也
+  // 不算执行，两个字段一起恒为 0。现在 wait_ms 只记已归因的阻塞等待（并夹在 ms 内），
+  // 执行段一律取差 —— 任何调用都满足 wait_ms + exec_ms === ms。
+  const waitMs = Math.min(base.ms, Math.max(0, Math.round(cap.waitMs ?? 0)))
   const record: Record<string, unknown> = {
     schema: 2,
     kind: 'call',
     ...base,
     agent: caller?.agentId ?? 'anonymous',
     method: cap.method,
-    wait_ms: cap.waitMs ?? 0,
-    exec_ms: cap.execMs ?? 0,
+    wait_ms: waitMs,
+    exec_ms: base.ms - waitMs,
   }
   if (cap.imageMeta) record.image = cap.imageMeta
   const blobs: TraceBlobInput[] = []
@@ -228,6 +233,32 @@ export function buildJobTransitionEvent(input: {
     to: input.to,
     reason: input.reason,
     ok: input.to !== 'failed',
+  }
+}
+
+/**
+ * 会话/子代理生命周期事件（#88）。
+ *
+ * 与 `buildAddonEvent` 同一口径（`kind=event` + `event` 名字），但没有 addon 实例：
+ * 它回答的是“这个 trace 会话目录是什么时候、由谁建起来的”，所以 `session_open`
+ * 在会话第一次出现在 Gateway 时就落盘，不依赖有没有后台作业。
+ */
+export function buildLifecycleEvent(input: {
+  rootSessionId: string
+  workspace: string | null
+  event: string
+  detail: Record<string, unknown>
+  at?: number
+}): Record<string, unknown> {
+  return {
+    schema: 2,
+    ts: new Date(input.at ?? Date.now()).toISOString(),
+    kind: 'event',
+    root_session: input.rootSessionId,
+    workspace: input.workspace,
+    event: input.event,
+    detail: input.detail,
+    ok: true,
   }
 }
 

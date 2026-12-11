@@ -17,6 +17,7 @@ import { createRouter } from '../http/router.js'
 import { createTraceRecorder, sanitizeSessionId } from '../http/trace.js'
 import { createSessionTreeTracker } from '../http/trace-tree.js'
 import { createTraceDirectoryWriter } from '../http/trace-writer.js'
+import { createSessionEventDispatch } from '../http/trace-session-events.js'
 import { buildAddonEvent, buildJobTransitionEvent, shouldKeepRecord } from '../http/trace-v2.js'
 import { isRecord } from '../foundation/json.js'
 import {
@@ -91,6 +92,11 @@ function installTrace(
   rt: ReturnType<typeof createTraceRuntime>,
 ): TraceSink {
   const { cfgRef, treeTracker, dirWriter, slot } = rt
+  // #88: 会话第一次出现在 Gateway 时就把目录、meta.json 与 events.jsonl 立起来，
+  // 而不是等第一条 job_transition / addon 事件 —— 没有后台作业的会话也要有完整布局。
+  const sessionEvents = createSessionEventDispatch({
+    write: (target, entry) => dirWriter.writeRecord(target, entry),
+  })
   E.traceControl = makeTraceControl(slot, cfgRef, CFG.workDirWsl, treeTracker)
   if (opts.trace !== undefined) {
     return {
@@ -112,7 +118,9 @@ function installTrace(
         workspace: res.workspace,
       })
       if (policy.level === 'off') return null
-      return { ...res, policy }
+      const target = { ...res, policy }
+      sessionEvents.note(target)
+      return target
     },
     recordTo(target, entry, blobs): Promise<void> {
       const sessionDir =

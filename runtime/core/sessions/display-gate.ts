@@ -5,6 +5,7 @@
 // wait_ms for the human's decision. Approving in the session panel resolves that
 // same call (consent_source=approved_request) instead of asking the agent to call
 // start a second time.
+import { addTraceWaitMs, currentTrace } from '../../http/trace.js'
 import { consentFailure, consumeConsentToken } from './consent.js'
 import { resolveConsentPolicy } from './consent-policy.js'
 import {
@@ -294,7 +295,11 @@ export async function startVirtualGuiGate(
   // receipt still names 'used' / 'invalid' instead of parking a stale call.
   const waitMs = consent === 'missing' ? consentWaitMs(input.waitMs) : 0
   if (waitMs > 0) {
+    // 批准是面板那条请求 resolve 的，续体上下文不是本调用的 capture —— 开始时抓。
+    const cap = currentTrace()
+    const waitStarted = Date.now()
     const decided = await waitForConsentDecision(request.requestId, waitMs)
+    addTraceWaitMs(Date.now() - waitStarted, cap)
     if (decided === 'approved' || decided === 'consumed') {
       if (takeApprovedToken(input.caller)) return allowed('approved_request')
     }
