@@ -513,7 +513,11 @@ export class JobQueue {
   private events(job: JobRecord, from: JobState | null, to: JobState, reason: string): void {
     const at = this.now()
     job.events.push({ at, from, to, slot: job.slot, pid: job.pid, reason })
-    try { this.onTransition?.({ job, from, to, reason, at }) } catch { /* fail-open */ }
+    try {
+      this.onTransition?.({ job, from, to, reason, at })
+    } catch {
+      /* fail-open */
+    }
   }
 
   private authorize(caller: CallerIdentity, job: JobRecord, action: JobManageAction): void {
@@ -536,7 +540,6 @@ export class JobQueue {
   /**
    * 读路径的作业视图（Q-3）：排队中的作业若**还没有** decision，就用 scheduler 的
    * explainWaiting 当场算一次 —— 同一条策略，绝不在这里复制一份分支。
-   *
    * 为什么需要：recordWaiting() 只给队首记原因，第二行之后在 status/list 里是
    * decision=null，调用方看不出"我在等什么"。派生值不落盘、不进事件链：读一次不改状态，
    * 也不会把队列拍成"每次 status 都变一次"。

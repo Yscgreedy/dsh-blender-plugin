@@ -41,7 +41,7 @@ interface MetaState {
 
 interface WriterState {
   maxFileBytes: number
-  blobSeq: number
+  blobSeqByDir: Map<string, number>
   queues: Map<string, Promise<void>>
   metaQueues: Map<string, Promise<void>>
   fileSizes: Map<string, number>
@@ -114,6 +114,24 @@ function syncMeta(
   return nextQueue
 }
 
+async function nextBlobSeq(state: WriterState, blobsDir: string): Promise<number> {
+  let cur = state.blobSeqByDir.get(blobsDir)
+  if (cur === undefined) {
+    cur = 0
+    try {
+      for (const name of await fs.readdir(blobsDir)) {
+        const m = /^(\d+)_/.exec(name)
+        if (m) cur = Math.max(cur, Number(m[1]))
+      }
+    } catch {
+      /* new dir */
+    }
+  }
+  const next = cur + 1
+  state.blobSeqByDir.set(blobsDir, next)
+  return next
+}
+
 async function externalizeBlobs(
   state: WriterState,
   target: TraceWriteTarget,
@@ -124,11 +142,17 @@ async function externalizeBlobs(
   await ensureDir(state, blobsDir)
   const out = { ...entry }
   for (const b of target.blobs) {
-    state.blobSeq += 1
-    const seq = String(state.blobSeq).padStart(6, '0')
+    const seq = String(await nextBlobSeq(state, blobsDir)).padStart(6, '0')
     const name = `${seq}_${b.field}.${b.ext}`
     const full = path.join(blobsDir, name)
-    await fs.writeFile(full, b.content, 'utf8')
+    try {
+      await fs.writeFile(full, b.content, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+      state.readyDirs.delete(blobsDir)
+      await ensureDir(state, blobsDir)
+      await fs.writeFile(full, b.content, 'utf8')
+    }
     const sha256 = crypto.createHash('sha256').update(b.content, 'utf8').digest('hex').slice(0, 16)
     out[b.field] = {
       blob: `blobs/${name}`,
@@ -158,8 +182,16 @@ async function appendEntry(
       /* fail-open */
     }
   }
-  await fs.appendFile(file, line, 'utf8')
-  state.fileSizes.set(file, size + bytes)
+  try {
+    await fs.appendFile(file, line, 'utf8')
+    state.fileSizes.set(file, size + bytes)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+    state.readyDirs.delete(target.sessionDir)
+    await ensureDir(state, target.sessionDir)
+    await fs.appendFile(file, line, 'utf8')
+    state.fileSizes.set(file, bytes)
+  }
   const ts = typeof entry.ts === 'string' && entry.ts ? entry.ts : new Date().toISOString()
   await syncMeta(state, target.sessionDir, target.meta, ts)
 }
@@ -173,7 +205,7 @@ export function createTraceDirectoryWriter(
       : TRACE_MAX_FILE_BYTES
   const state: WriterState = {
     maxFileBytes,
-    blobSeq: 0,
+    blobSeqByDir: new Map<string, number>(),
     queues: new Map<string, Promise<void>>(),
     metaQueues: new Map<string, Promise<void>>(),
     fileSizes: new Map<string, number>(),

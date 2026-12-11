@@ -5,6 +5,7 @@
 // only the wait/retry policy and the timeout envelope shape.
 
 import { setTimeout as sleep } from 'node:timers/promises'
+import { addTraceWaitMs } from '../../http/trace.js'
 import type { CallerIdentity, SessionRecord, SessionResult } from './types.js'
 import { PY_WAIT_MAX_MS, callerKey, callerView, fail } from './types.js'
 
@@ -21,11 +22,16 @@ export async function waitForPyLock(
   const requested = Number(waitMs)
   const budget =
     Number.isFinite(requested) && requested > 0 ? Math.min(PY_WAIT_MAX_MS, requested) : 0
-  const deadline = Date.now() + budget
+  const t0 = Date.now()
+  const deadline = t0 + budget
+  let waited = false
   for (;;) {
     const r = attempt()
-    if ('sessionId' in r) return r
-    if (r.code !== 'py_busy' || Date.now() >= deadline) return r
+    if ('sessionId' in r || r.code !== 'py_busy' || Date.now() >= deadline) {
+      if (waited) addTraceWaitMs(Date.now() - t0)
+      return r
+    }
+    waited = true
     await sleep(Math.min(250, Math.max(1, deadline - Date.now())))
   }
 }

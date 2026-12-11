@@ -136,7 +136,8 @@ function renderTraceSection(h, trace, view) {
           'data-trace-errors-only': tab,
           'aria-pressed': curErr ? 'true' : 'false',
           onClick: function () {
-            onTrace({ scope: tab, errorsOnly: !curErr })
+            var nextErr = tab === 'global' ? !curErr : curErr ? null : true
+            onTrace({ scope: tab, errorsOnly: nextErr })
           },
           style: curErr ? PANEL_STYLE.activeBtn || PANEL_STYLE.btn : PANEL_STYLE.btn,
         },

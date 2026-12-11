@@ -73,6 +73,7 @@ function resolveRoot(
 ): { rootSessionId: string; orphan: boolean } {
   if (caller.rootSessionId) {
     maps.sessionToRoot.set(caller.dshSessionId, caller.rootSessionId)
+    maps.agentToRoot.set(agentKey(caller.hostId, caller.agentId), caller.rootSessionId)
     return { rootSessionId: caller.rootSessionId, orphan: false }
   }
   if (caller.role === 'main') {
@@ -82,7 +83,10 @@ function resolveRoot(
     return { rootSessionId: root, orphan: false }
   }
   const sub = resolveSubagentRoot(maps, caller, registry)
-  if (!sub.orphan) maps.sessionToRoot.set(caller.dshSessionId, sub.rootSessionId)
+  if (!sub.orphan) {
+    maps.sessionToRoot.set(caller.dshSessionId, sub.rootSessionId)
+    maps.agentToRoot.set(agentKey(caller.hostId, caller.agentId), sub.rootSessionId)
+  }
   return sub
 }
 

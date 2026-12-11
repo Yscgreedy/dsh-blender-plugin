@@ -330,4 +330,33 @@ describe('3 workspaces x 3 sessions x 3 subagents tree routing and directory wri
     const files = fs.readdirSync(sessionDir).sort()
     expect(files).toEqual(['main.1.jsonl', 'main.jsonl', 'meta.json'])
   })
+
+  it('resolves grandchild subagent via parentAgentId to the same root session', () => {
+    const tracker = createSessionTreeTracker()
+    tracker.resolve({
+      hostId: 'h1',
+      dshSessionId: 'root-1',
+      agentId: 'main-a',
+      role: 'main',
+      workspace: 'D:/works/proj',
+    })
+    const child = tracker.resolve({
+      hostId: 'h1',
+      dshSessionId: 'sub-1',
+      agentId: 'sub-a',
+      role: 'subagent',
+      parentSessionId: 'root-1',
+    })
+    const grandchild = tracker.resolve({
+      hostId: 'h1',
+      dshSessionId: 'sub-2',
+      agentId: 'sub-b',
+      role: 'subagent',
+      parentAgentId: 'sub-a',
+    })
+    expect(child.rootSessionId).toBe('root-1')
+    expect(grandchild.rootSessionId).toBe('root-1')
+    expect(grandchild.orphan).toBe(false)
+    expect(grandchild.workspace).toBe('D:/works/proj')
+  })
 })

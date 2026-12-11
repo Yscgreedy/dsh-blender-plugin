@@ -18,7 +18,7 @@ import { createRouter } from '../http/router.js'
 import { createTraceRecorder, sanitizeSessionId } from '../http/trace.js'
 import { createSessionTreeTracker } from '../http/trace-tree.js'
 import { createTraceDirectoryWriter } from '../http/trace-writer.js'
-import { buildAddonEvent, buildJobTransitionEvent } from '../http/trace-v2.js'
+import { buildAddonEvent, buildJobTransitionEvent, shouldKeepRecord } from '../http/trace-v2.js'
 import { isRecord } from '../foundation/json.js'
 import {
   defaultTraceConfigFile,
@@ -77,11 +77,10 @@ function createTraceRuntime(opts: GatewayAppOptions) {
     const workspace = treeTracker.workspaceForSession(rawSessionId)
     const policy = resolveTracePolicy(cfgRef.current, { rootSessionId, workspace })
     if (policy.level === 'off') return
+    const entry = makeEntry(rootSessionId, workspace)
+    if (!shouldKeepRecord(entry, policy.errorsOnly)) return
     const sessionDir = policy.sessionDir || `${policy.dir}/${sanitizeSessionId(rootSessionId)}`
-    void dirWriter.writeRecord(
-      { sessionDir, fileName: 'events.jsonl' },
-      makeEntry(rootSessionId, workspace),
-    )
+    void dirWriter.writeRecord({ sessionDir, fileName: 'events.jsonl' }, entry)
   }
 
   return { cfgRef, treeTracker, dirWriter, slot, emitSessionEvent }
@@ -198,8 +197,8 @@ function addonEventSink(
       })
     }
     if (event.type === 'connection_closed' && registryRef.current) {
-      registryRef.current.handleInstanceGone(inst)
       emitInstanceAddonEvent(registryRef.current, rt, inst, 'connection_closed', {})
+      registryRef.current.handleInstanceGone(inst)
     }
     if (event.type === 'event' && event.name === 'human_edit' && registryRef.current) {
       const edits = [

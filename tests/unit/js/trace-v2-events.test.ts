@@ -20,6 +20,8 @@ import {
 } from '../../../runtime/http/trace-v2.js'
 import { createTraceDirectoryWriter } from '../../../runtime/http/trace-writer.js'
 import { JobQueue } from '../../../runtime/core/queue/manager.js'
+import { waitForPyLock } from '../../../runtime/core/sessions/py-lock.js'
+import { fail } from '../../../runtime/core/sessions/types.js'
 import {
   collectTraceFiles,
   parseJsonlText,
@@ -127,6 +129,7 @@ describe('Schema v2 levels, timings, redaction, and errorsOnly', () => {
     expect(f.blobs.length).toBe(0)
     expect(String(f.record.req_payload)).toContain('[REDACTED]')
     expect(String(f.record.req_payload)).not.toContain('secret_abc')
+    expect(JSON.parse(String(f.record.req_payload)).token).toBe('[REDACTED]')
     expect(String(f.record.resp_payload)).toContain('human_modified')
   })
 
@@ -172,6 +175,60 @@ describe('Schema v2 levels, timings, redaction, and errorsOnly', () => {
     expect(Number(ref.bytes)).toBeGreaterThan(4096)
     expect(String(ref.sha256)).toMatch(/^[0-9a-f]{16}$/)
     expect(fs.existsSync(path.join(sessionDir, String(ref.blob)))).toBe(true)
+  })
+
+  it('resumes blob numbering across writer restarts and recovers after dir deletion', async () => {
+    const dir = makeTmp()
+    const sessionDir = path.join(dir, 'sess-restart')
+    const w1 = createTraceDirectoryWriter()
+    await w1.writeRecord(
+      {
+        sessionDir,
+        fileName: 'main.jsonl',
+        blobs: [{ field: 'req_payload', content: '{"n":1}', ext: 'json' }],
+      },
+      { n: 1 },
+    )
+    await w1.flush()
+
+    const w2 = createTraceDirectoryWriter()
+    await w2.writeRecord(
+      {
+        sessionDir,
+        fileName: 'main.jsonl',
+        blobs: [{ field: 'req_payload', content: '{"n":2}', ext: 'json' }],
+      },
+      { n: 2 },
+    )
+    await w2.flush()
+    const blobs = fs.readdirSync(path.join(sessionDir, 'blobs')).sort()
+    expect(blobs).toEqual(['000001_req_payload.json', '000002_req_payload.json'])
+    expect(fs.readFileSync(path.join(sessionDir, 'blobs', blobs[0]), 'utf8')).toBe('{"n":1}')
+
+    fs.rmSync(sessionDir, { recursive: true, force: true })
+    await w2.writeRecord({ sessionDir, fileName: 'main.jsonl' }, { n: 3 })
+    await w2.flush()
+    const recovered = parseJsonlText(
+      fs.readFileSync(path.join(sessionDir, 'main.jsonl'), 'utf8'),
+    ).records
+    expect(recovered.length).toBe(1)
+    expect(recovered[0].n).toBe(3)
+  })
+
+  it('records wait_ms into active TraceCapture when waitForPyLock retries py_busy', async () => {
+    const cap = makeCapture()
+    let tries = 0
+    await runWithTrace(cap, async () => {
+      const res = await waitForPyLock(() => {
+        tries += 1
+        if (tries === 1) {
+          return fail('py_busy', 'session', 'busy', 'wait')
+        }
+        return { ok: true, sessionId: 's1' }
+      }, 300)
+      expect(res.ok).toBe(true)
+    })
+    expect(cap.waitMs).toBeGreaterThan(0)
   })
 })
 
@@ -240,10 +297,12 @@ describe('binary routes, noisy poll suppression, JobQueue transitions, and addon
     const events = parseJsonlText(
       fs.readFileSync(path.join(sessionDir, 'events.jsonl'), 'utf8'),
     ).records
-    const transitions = events.filter((e) => e.kind === 'job_transition')
+    const transitions = events.filter((e: Record<string, unknown>) => e.kind === 'job_transition')
     expect(transitions.length).toBeGreaterThanOrEqual(2)
-    expect(transitions.some((e) => e.to === 'completed')).toBe(true)
-    expect(events.some((e) => e.kind === 'event' && e.event === 'human_edit')).toBe(true)
+    expect(transitions.some((e: Record<string, unknown>) => e.to === 'completed')).toBe(true)
+    expect(
+      events.some((e: Record<string, unknown>) => e.kind === 'event' && e.event === 'human_edit'),
+    ).toBe(true)
   })
 
   it('recursively collects session directory jsonl files, skips blobs/, and summarizes v2 metrics', async () => {
@@ -297,12 +356,12 @@ describe('binary routes, noisy poll suppression, JobQueue transitions, and addon
     )
 
     const files = collectTraceFiles([root])
-    expect(files.map((f) => path.basename(f)).sort()).toEqual([
+    expect(files.map((f: string) => path.basename(f)).sort()).toEqual([
       'events.jsonl',
       'main.jsonl',
       'sub_sub1.jsonl',
     ])
-    const records = files.flatMap((f) => parseJsonlText(fs.readFileSync(f, 'utf8')).records)
+    const records = files.flatMap((f: string) => parseJsonlText(fs.readFileSync(f, 'utf8')).records)
     const summary = summarizeTraceRecords(records)
     expect(summary.workspaces).toBe(1)
     expect(summary.rootSessions).toBe(1)

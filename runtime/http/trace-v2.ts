@@ -24,13 +24,15 @@ const SECRET_KEEP_WS: readonly RegExp[] = [
   /\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b/g,
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
-  /(?:api[_-]?key|token|secret|password)['"]?\s*[:=]\s*['"]?[^\s'",;}{]+/gi,
 ]
+
+const SECRET_KV_KEEP_WS =
+  /((?:api[_-]?key|token|secret|password)['"]?\s*[:=]\s*['"]?)[^\s'",;}{]+/gi
 
 function redactKeepNewlines(input: string): string {
   let out = String(input)
   for (const re of SECRET_KEEP_WS) out = out.replace(re, '[REDACTED]')
-  return out
+  return out.replace(SECRET_KV_KEEP_WS, '$1[REDACTED]')
 }
 
 function sha256Hex(text: string, len = 16): string {

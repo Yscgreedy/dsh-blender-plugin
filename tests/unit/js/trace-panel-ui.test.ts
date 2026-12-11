@@ -155,6 +155,19 @@ describe('trace 3-tab switch in the panel (UI)', () => {
     ])
     const activeLvl = levels.filter((b) => b.props['aria-pressed'] === 'true')
     expect(activeLvl.map((b) => b.props['data-trace-level'])).toEqual(['diagnostic'])
+
+    const calls: any[] = []
+    const { tree: tree2 } = renderTree(self, payload, {
+      traceTab: 'session',
+      onTrace: (p: any) => calls.push(p),
+    })
+    let errBtn: any = null
+    walk(tree2, (n) => {
+      if (n.type === 'button' && n.props['data-trace-errors-only'] === 'session') errBtn = n
+    })
+    expect(errBtn).toBeTruthy()
+    errBtn.props.onClick()
+    expect(calls).toEqual([{ scope: 'session', errorsOnly: null }])
   })
 
   it('renders workspace dir input and disables workspace controls when workspace is missing', () => {
