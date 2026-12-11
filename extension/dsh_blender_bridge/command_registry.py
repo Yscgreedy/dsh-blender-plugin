@@ -263,7 +263,10 @@ def flush_agent_command_effects():
     from .recorders.write_guard import flush_agent_depsgraph
 
     flush_agent_depsgraph()
-    get_activity_tracker().sync_after_agent()
+    tracker = get_activity_tracker()
+    # #87: the batch the command already computed is the agent's, not the human's.
+    tracker.consume_agent_effects()
+    tracker.sync_after_agent()
 
 
 def check_pre_write_gate(write_guard, cmd_type, report_cb=None):

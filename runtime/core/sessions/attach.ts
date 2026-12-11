@@ -109,6 +109,32 @@ export function claimExisting(
   return { ok: true, session }
 }
 
+/**
+ * Move ownership of a live GUI session to a same-host main agent (#87).
+ *
+ * `release(force=true)` already let the human's own main agent reclaim a window
+ * whose previous ACP conversation ended, but `claim` had no such door: a new
+ * round that found the old owner still heartbeating got `session_in_use` and had
+ * to release first (field report: the release was skipped or mistyped and the
+ * window stayed unusable). This is the same rule, applied in place instead of
+ * teardown: only a same-host **main** agent takes over, and the previous
+ * conversation's presence, grants and Python lease do not follow it — they were
+ * scoped to a caller that is gone. Human edit records stay: an unreported human
+ * edit is still unreported for the new owner, so it must re-read first.
+ *
+ * @returns true when the ownership moved (the caller is now the owner).
+ */
+export function forceTakeover(session: SessionRecord, c: CallerIdentity): boolean {
+  if (!session.owner || ownerMatches(session.owner, c)) return false
+  if (c.role !== 'main' || !sameHost(session.owner, c)) return false
+  session.agents.clear()
+  session.grants.clear()
+  session.activePy = null
+  session.owner = null
+  session.status = 'ready'
+  return true
+}
+
 export function pickInstance(
   instances: InstanceRef[],
   opts: { instanceId?: string },
