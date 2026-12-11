@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -111,12 +111,58 @@ describe('WinHiddenDesktopProvider start', () => {
       '--parent-pid',
       String(process.pid),
     ])
-    expect(calls[0].args.slice(-3)).toEqual(['--', '--python', 'probe.py'])
+    // The add-on boot script is injected first, then the caller's own args.
+    expect(calls[0].args.slice(-5)).toEqual([
+      '--',
+      '--python',
+      expect.stringMatching(/\.py$/),
+      '--python',
+      'probe.py',
+    ])
     expect(calls[0].options.windowsHide).toBe(true)
     expect(calls[0].options.env).toMatchObject({ DSHBB_SESSION_KIND: 'virtual-gui' })
     expect(lines.some((line) => line.includes('dsh-vgui-e2e-1-999'))).toBe(true)
     expect(provider.output(instance)?.stdout).toContain('blender relayed line')
     expect((await provider.health(instance)).ok).toBe(true)
+  })
+
+  it('starts Blender with the boot script that enables the bridge extension (issue #86)', async () => {
+    const child = new FakeChild()
+    const { provider, calls } = helperProvider(child)
+    const started = provider.start({ sessionId: 's1', blenderArgs: ['--factory-startup'] })
+    await nextTick()
+    child.stdout.write(readyLine() + '\n')
+    await started
+    const args = calls[0].args as string[]
+    const sep = args.indexOf('--')
+    expect(sep).toBeGreaterThan(0)
+    // The boot script runs first, so the add-on is enabled before the callers args.
+    expect(args.slice(sep + 1, sep + 3)).toEqual(['--python', expect.any(String)])
+    expect(args.slice(sep + 3)).toEqual(['--factory-startup'])
+    const script = args[sep + 2]
+    expect(script.endsWith('.py')).toBe(true)
+    expect(readFileSync(script, 'utf8')).toContain('DSH launch boot')
+  })
+
+  it('accepts an explicit boot script and disables it with null', async () => {
+    const explicit = tempFile('boot.py', '# explicit boot\n')
+    const first = new FakeChild()
+    const withScript = helperProvider(first, { bootScript: explicit })
+    const one = withScript.provider.start({ sessionId: 's1' })
+    await nextTick()
+    first.stdout.write(readyLine() + '\n')
+    await one
+    const argsOne = withScript.calls[0].args as string[]
+    expect(argsOne.slice(argsOne.indexOf('--') + 1)).toEqual(['--python', explicit])
+
+    const second = new FakeChild()
+    const without = helperProvider(second, { bootScript: null })
+    const two = without.provider.start({ sessionId: 's2', blenderArgs: ['--python', 'probe.py'] })
+    await nextTick()
+    second.stdout.write(readyLine() + '\n')
+    await two
+    const argsTwo = without.calls[0].args as string[]
+    expect(argsTwo.slice(argsTwo.indexOf('--') + 1)).toEqual(['--python', 'probe.py'])
   })
 
   it('rejects a helper error event with its stage, code, and win32 evidence', async () => {
@@ -190,6 +236,22 @@ describe('WinHiddenDesktopProvider pre-spawn gates', () => {
       stage: 'config',
     })
     expect(calls).toHaveLength(0)
+  })
+
+  it('points at a supported Blender line when the executable is missing (issue #86)', async () => {
+    const calls: SpawnCall[] = []
+    const child = new FakeChild()
+    const provider = new WinHiddenDesktopProvider({
+      helperPath: tempFile('dsh-blender-hidden-desktop.exe'),
+      blenderExe: join(tempDir('dsh-missing-blender-'), 'blender.exe'),
+      spawnImpl: fakeSpawn(child, calls),
+    })
+    const error: unknown = await provider.start({ sessionId: 's1' }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(DisplayProviderError)
+    const displayed = error as DisplayProviderError
+    expect(displayed.code).toBe('blender_exe_missing')
+    expect(displayed.fix).toContain('Blender 4.2+')
+    expect(displayed.fix).not.toContain('4.2.10 LTS')
   })
 
   it('reports provider capabilities from the shared prerequisite table', () => {

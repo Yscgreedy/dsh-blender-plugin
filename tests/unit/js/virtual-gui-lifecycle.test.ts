@@ -11,6 +11,7 @@ import { startVirtualGuiGate, userGuiClaim } from '../../../runtime/core/session
 import type {
   DisplayHealth,
   DisplayInstance,
+  DisplayOutputTail,
   DisplayProvider,
   DisplayStartRequest,
 } from '../../../runtime/display/types.js'
@@ -403,5 +404,105 @@ describe('S-4 user-gui no longer blocks a same-host virtual-gui', () => {
     expect(free.claim).toBe('unowned')
     expect(free.blocking).toBe(false)
     expect((free.options as string[]).length).toBeGreaterThanOrEqual(2)
+  })
+})
+/**
+ * Issue #86: a helper that exits seconds after "ready" must not cost the caller
+ * the full 30 s handshake budget, and the failure must carry the relayed tail.
+ */
+describe('virtual-gui fail-fast (issue #86)', () => {
+  const DLL_INIT_FAILED = -1073741502
+
+  function deadProvider(
+    exitCode: number | null,
+    detail = 'hidden-desktop helper exited with code ' + exitCode,
+  ) {
+    const stopped: DisplayInstance[] = []
+    const provider: DisplayProvider = {
+      kind: 'fake-dead',
+      capabilities: readyCap,
+      async start(): Promise<DisplayInstance> {
+        return { id: 'display_9', display: 'dsh-vgui-dead', pid: 4242, provider: 'fake-dead' }
+      },
+      async stop(instance): Promise<void> {
+        stopped.push(instance)
+      },
+      async health(): Promise<DisplayHealth> {
+        return { ok: false, detail }
+      },
+      output(): DisplayOutputTail {
+        return {
+          stdout: ['{"event":"ready","helper":4242,"blender":777}', 'DSH_LAUNCH {"ok": false}'],
+          stderr: ['[dsh-helper] integrity helper=0x2000 image=0x1000 desired=0x1000'],
+          exitCode,
+          startedAt: Date.now() - 3000,
+        }
+      },
+    }
+    return { provider, stopped }
+  }
+
+  it('gives up as soon as the provider reports the instance dead', async () => {
+    const { provider, stopped } = deadProvider(DLL_INIT_FAILED)
+    const reg = makeRegistry({ provider, wait: () => new Promise<boolean>(() => {}) })
+    const startedAt = Date.now()
+    const result = await startWithConsent(reg)
+    const elapsed = Date.now() - startedAt
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.stage).toBe('handshake')
+    expect(result.code).toBe('provider_exited')
+    expect(result.evidence.instanceId).toMatch(/^vgui-/)
+    expect(result.evidence.exitCode).toBe(DLL_INIT_FAILED)
+    expect(result.evidence.stdout_tail).toContain('DSH_LAUNCH {"ok": false}')
+    expect(String(result.evidence.stderr_tail)).toContain('integrity helper=0x2000')
+    expect(String(result.evidence.provider_detail)).toContain('exited with code')
+    // Fail-fast: nowhere near VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS.
+    expect(elapsed).toBeLessThan(3000)
+    expect(stopped).toHaveLength(1)
+    expect(reg.listFor(MAIN)).toEqual([])
+  })
+
+  it('names the Windows exit code behind a dead hidden-desktop launch', async () => {
+    const { provider } = deadProvider(DLL_INIT_FAILED)
+    const reg = makeRegistry({ provider, wait: () => new Promise<boolean>(() => {}) })
+    const result = await startWithConsent(reg)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.root_cause).toContain('0xC0000142')
+  })
+
+  it('keeps the timeout code but still reports the provider tail', async () => {
+    const stopped: DisplayInstance[] = []
+    const provider: DisplayProvider = {
+      kind: 'fake-slow',
+      capabilities: readyCap,
+      async start(): Promise<DisplayInstance> {
+        return { id: 'display_8', display: 'dsh-vgui-slow', pid: 5252, provider: 'fake-slow' }
+      },
+      async stop(instance): Promise<void> {
+        stopped.push(instance)
+      },
+      async health(): Promise<DisplayHealth> {
+        return { ok: true, detail: 'running' }
+      },
+      output() {
+        return {
+          stdout: ['{"event":"ready","helper":4242,"blender":777}'],
+          stderr: ['addon not enabled'],
+          exitCode: null,
+          startedAt: Date.now() - 500,
+        }
+      },
+    }
+    const reg = makeRegistry({ provider, wait: async () => false })
+    const result = await startWithConsent(reg)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.code).toBe('addon_handshake_timeout')
+    expect(result.evidence.exitCode).toBeNull()
+    expect(result.evidence.stdout_tail).toContain('{"event":"ready","helper":4242,"blender":777}')
+    expect(result.evidence.stderr_tail).toContain('addon not enabled')
+    expect(stopped).toHaveLength(1)
   })
 })

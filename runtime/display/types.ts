@@ -60,6 +60,19 @@ export interface DisplayHealth {
   detail: string
 }
 
+/**
+ * Relayed child output a provider kept for the instance (issue #86).
+ *
+ * A provider-launched Blender can disappear seconds after "ready"; once it is
+ * gone, this tail is the only record of why. It is diagnostics, never a verdict.
+ */
+export interface DisplayOutputTail {
+  stdout: string[]
+  stderr: string[]
+  exitCode: number | null
+  startedAt: number
+}
+
 /** The only interface a platform provider may expose. No force/skip-check path. */
 export interface DisplayProvider {
   kind: string
@@ -67,4 +80,11 @@ export interface DisplayProvider {
   start(request: DisplayStartRequest): Promise<DisplayInstance>
   stop(instance: DisplayInstance): Promise<void>
   health(instance: DisplayInstance): Promise<DisplayHealth>
+  /**
+   * Relayed stdout/stderr tail plus exit code; null once the handle is unowned.
+   *
+   * Optional: a provider that keeps no relay (or a test double) simply leaves the
+   * handshake failure without a tail instead of pretending it has one.
+   */
+  output?(instance: DisplayInstance): DisplayOutputTail | null
 }
