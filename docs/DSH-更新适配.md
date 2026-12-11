@@ -1,9 +1,9 @@
 # DSH 更新适配（当前插件 v3.3.1）
 
-> 触发场景：DSH 升级（`npm i -g @deepseek-ai/dsh@<版本>`）之后，本插件的 6 个工具是否还在、行为是否变了。
+> 触发场景：DSH 升级（`npm i -g @deepseek-ai/dsh@<版本>`）之后，本插件的 7 个工具是否还在、行为是否变了。
 > 结论依据：2026-09-23 对宿主 0.1.6-alpha.1 ↔ 0.1.7-alpha.2 的逐包 diff + 版本矩阵实测（**历史快照**）。
 >
-> **当前口径（2026-11-21）**：插件 **v3.3.1** · **6 个模型工具** · plan catalog **39 family / 283 op** ·
+> **当前口径（2026-11-21）**：插件 **v3.3.1** · **7 个模型工具** · plan catalog **39 family / 283 op** ·
 > addon **v2.0.0 / protocol 12**；验收仍以 `doctor` 回 `kind=ok` 为准。DSH 升级适配结论（§0–§4）不变，
 > 具体工具数 / 目录数以当前仓库与 `blender_op(op="catalog")` 为准。
 
@@ -30,8 +30,8 @@
 
 ```bash
 cd ~/DSH/dsh-blender-plugin
-npm run test:dsh-api                    # ② 工具契约：6 工具 + 6 timeoutMs + 0 报错 + 前缀 [v3.3.1]
-npm run test:dsh-api -- --version 0.1.7-alpha.2   # ③ 升级前预演：把待升级版本的 dsh-tools 拉下来先测
+npx vitest run tests/integration/js/dsh-api-compat.test.ts   # ② 工具契约：7 工具 + peer 兼容 + 0 报错
+npm run test:integration                                     # ③ 完整集成契约回归（含路由/租约/宿主兼容）
 ```
 
 会话里再点一次 `blender_session(action="doctor")`：
@@ -89,7 +89,7 @@ dsh --profile web --dump-config | grep -A3 dsh-blender-plugin
 | R6 | 0.1.7 把官方 HMR 行 `cordis-plugin-hmr` 换成 `@deepseek-ai/dsh-hmr`、`dsh-settings-file` → `dsh-settings` | 本插件不依赖这些 id；injector 已删除 —— 代价是不再有第三方"运行时热注入"，改配置需重启（官方 HMR 行在 0.1.7 才启用） |
 | R7 | 曾把裸名 `cordis`/`schemastery` 写进 `peerDependencies`（npm 上是另一条谱系），宿主用的是 `@deepseek-ai/*` | **已解决（2026-11-28）**：只声明四个 `@deepseek-ai/*` peer（`cordis`/`schemastery` 标 optional，`dsh-llm`/`dsh-tools` 保持原样），裸名已从 `package.json` 与 `package-lock.json` 的根 `peerDependencies`/`peerDependenciesMeta` 删除；源码只 `import type @deepseek-ai/*`，registry 安装（`pnpm add`）不会再拉进第二份实现 |
 | R8 | 图片回传失败被 `catch` 吞掉，纯文本结果无告警 | **已修**（当前 v3.3.1 仍成立：`{ref}`/`{why}` + `⚠ 图片未回传：<原因>`） |
-| R9 | 6 个工具 + 超长中文描述全量进 prompt；新版 dsh-tools 已有 `deferLoading` | **优化项**：上游若默认延迟加载，需评估"描述即文档"策略 |
+| R9 | 7 个工具 + 超长中文描述全量进 prompt；新版 dsh-tools 已有 `deferLoading` | **优化项**：上游若默认延迟加载，需评估"描述即文档"策略 |
 
 ## 4. 装配方式：bundle 式（2026-09-23 已切换 + 迁移记录）
 
@@ -125,7 +125,7 @@ dsh --profile web --dump-config | grep -A3 "dsh-blender-plugin\|dsh-coc-dice\|ds
 
 ## 5. 每次 DSH 升级的固定动作（抄这段）
 
-1. 升级前：`npm run test:dsh-api -- --version <目标版本>` → PASS 再升。
+1. 升级前：在目标环境跑 `npx vitest run tests/integration/js/dsh-api-compat.test.ts`（或指定 `DSH_HOST_PKGS` 指向待升级宿主包）→ PASS 再升。
 2. 升级时：**别用裸 `npm i -g @deepseek-ai/dsh`** —— `latest` 可能比现装版本**旧**（2026-09-23 历史快照曾出现）。
    升级前先用 `npm view @deepseek-ai/dsh dist-tags`（或项目文档的推荐版本）核对，再用显式版本 / `@alpha` 安装。
 3. 升级后：§2 三步 + `dsh --profile web --dump-config | grep -c super-injector`（应为 0）
