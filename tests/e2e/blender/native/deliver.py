@@ -65,7 +65,7 @@ def test_deliver(ctx):
     h = J(api["help"]())
     check("help 给了典型调用且带版本", h.get("version") == 1 and "export" in str(h.get("typical")), h.get("typical"))
     check("非法 fmt 报错并列出允许值",
-          J(api["export"](outdir, None, COLL, "bad", "ply")).get("allowed") == ["obj", "stl"],
+          J(api["export"](outdir, None, COLL, "bad", "ply")).get("allowed") == ["obj", "stl", "glb"],
           J(api["export"](outdir, None, COLL, "bad", "ply")))
     check("负 target_half_extent 被拒", J(api["export"](outdir, None, COLL, "bad2", "obj", True, 0.0)).get("ok") is False,
           J(api["export"](outdir, None, COLL, "bad2", "obj", True, 0.0)).get("error"))
