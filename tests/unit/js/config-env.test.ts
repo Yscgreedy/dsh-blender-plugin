@@ -214,7 +214,7 @@ function resolvedConfig(extra: Record<string, string> = {}) {
       virtualGuiMax: number
       virtualGuiMaxSource: string
     }
-    trace: { mode: string; source: string }
+    trace: { configFile: string; source: string }
     env: Record<string, string | null>
   }
 }
@@ -231,42 +231,23 @@ describe('runtime/config.ts resolved through the env schema', () => {
     expect(out.features.virtualGui).toBe('')
     expect(out.features.source).toBe('default')
     expect(out.features.virtualGuiMaxSource).toBe('default')
-    expect(out.trace).toEqual({ mode: 'off', source: 'default' })
+    expect(out.trace.source).toBe('trace-config')
+    expect(out.trace.configFile).toMatch(/dsh-blender\.trace\.json$/)
     expect(out.env).toEqual({
       DSH_BLENDER_WORKDIR: null,
       DSH_BLENDER_EXE: null,
       DSH_BLENDER_HTTP_PORT: null,
       DSH_BLENDER_ADDON_PROTOCOL: null,
       DSH_BLENDER_CONFIG: path.join(FAKE_HOME, 'does-not-exist.json'),
-      DSH_BLENDER_TRACE: null,
     })
   })
 
-  it('resolves DSH_BLENDER_TRACE to mode 1 / verbose when configured', () => {
-    const out1 = resolvedConfig({ DSH_BLENDER_TRACE: '1' })
-    expect(out1.trace).toEqual({ mode: '1', source: 'env:DSH_BLENDER_TRACE' })
-    const outV = resolvedConfig({ DSH_BLENDER_TRACE: 'verbose' })
-    expect(outV.trace).toEqual({ mode: 'verbose', source: 'env:DSH_BLENDER_TRACE' })
-  })
-
-  // 2026-12-05 现场：DSH 宿主的 loadLayeredEnv 把整个 `DSH_` 前缀当 bootstrap-only，
-  // 在 ~/.dsh/.env 写 DSH_BLENDER_TRACE=1 会让宿主启动期抛错。所以 trace 必须有
-  // 「配置文件」这条路 —— 否则打开它的唯一入口正好是唯一会炸的那条。
-  it('reads trace from the plugin config file when no env override is present', () => {
-    const file = path.join(FAKE_HOME, 'trace-config.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
-    const out = resolvedConfig({ DSH_BLENDER_CONFIG: file })
-    expect(out.trace).toEqual({ mode: '1', source: 'file:' + file + ':trace' })
-    // 诊断口径：env 快照仍是 null，说明生效的是配置文件而不是 .env
-    expect(out.env.DSH_BLENDER_TRACE).toBeNull()
-  })
-
-  it('accepts the object form {"trace":{"mode":"verbose"}} and lets env win', () => {
-    const file = path.join(FAKE_HOME, 'trace-config-obj.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: { mode: 'verbose' } }), 'utf8')
-    const out = resolvedConfig({ DSH_BLENDER_CONFIG: file })
-    expect(out.trace).toEqual({ mode: 'verbose', source: 'file:' + file + ':trace' })
-    const overridden = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'off' })
-    expect(overridden.trace).toEqual({ mode: 'off', source: 'env:DSH_BLENDER_TRACE' })
+  it('removes DSH_BLENDER_TRACE from ENV_SCHEMA and ignores env/file trace overrides (#78)', () => {
+    expect('DSH_BLENDER_TRACE' in ENV_SCHEMA).toBe(false)
+    const file = path.join(FAKE_HOME, 'trace-config-ignored.json')
+    fs.writeFileSync(file, JSON.stringify({ trace: 'verbose' }), 'utf8')
+    const out = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' })
+    expect(out.trace.source).toBe('trace-config')
+    expect(out.env).not.toHaveProperty('DSH_BLENDER_TRACE')
   })
 })

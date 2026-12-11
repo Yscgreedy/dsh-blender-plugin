@@ -43,6 +43,9 @@ export interface CallerIdentity {
   dshSessionId: string
   agentId: string
   parentAgentId?: string
+  parentSessionId?: string
+  rootSessionId?: string
+  workspace?: string
   role?: 'main' | 'subagent'
   callId?: string
   turnId?: string

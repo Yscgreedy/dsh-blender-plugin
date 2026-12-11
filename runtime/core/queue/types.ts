@@ -21,6 +21,14 @@ export const JOB_STATES: readonly JobState[] = [
 ]
 export const TERMINAL_STATES: readonly JobState[] = ['completed', 'failed', 'canceled']
 
+export type JobTransitionListener = (ev: {
+  job: JobRecord
+  from: JobState | null
+  to: JobState
+  reason: string
+  at: number
+}) => void
+
 export interface JobEvent {
   at: number
   from: JobState | null

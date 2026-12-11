@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { objArg } from './ports.js'
 import type { FrameRouteDeps } from './ports.js'
 import { errorMessage, errorField } from '../../foundation/json.js'
+import { recordTraceBinaryResponse } from '../trace.js'
 // HTTP 路由 /frame：单帧 PNG
 export function createFrameRoutes(E: FrameRouteDeps) {
   const { engine, json, pushRtt, stats } = E
@@ -20,7 +21,9 @@ export function createFrameRoutes(E: FrameRouteDeps) {
         stats.lastError = null
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' })
         const png = out.png
-        res.end(typeof png === 'string' || Buffer.isBuffer(png) ? png : undefined)
+        const pngBuf = typeof png === 'string' || Buffer.isBuffer(png) ? png : undefined
+        recordTraceBinaryResponse({ bytes: pngBuf ? Buffer.byteLength(pngBuf) : 0 })
+        res.end(pngBuf)
       } catch (e) {
         stats.lastError = errorMessage(e)
         json(res, 502, {

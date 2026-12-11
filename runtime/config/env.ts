@@ -22,7 +22,9 @@
  *   ① **启动环境导出**（cmd `set X=… && dsh.exe` / PowerShell `$env:X=…` / bash `export X=…`）；
  *   ② 声明了 `fileKey` 的键走**插件配置文件**（`~/.dsh/dsh-blender.config.json`）。
  * 判据：凡是「运行期可改、不决定进程怎么启动」的开关都必须给 fileKey —— 否则它唯一的入口
- * 就是启动环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路（trace 就是这么炸的）。
+ * 就是启动环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路。
+ * Trace（调用统计）自 #78 起已彻底移出环境变量与 `dsh-blender.config.json`，统一收口到
+ * `~/.dsh/dsh-blender.trace.json` 并由面板管理。
  */
 
 /** 一条环境变量的声明。表里每个字段都要能被单测对拍，不许写「仅供参考」的字段。 */
@@ -115,12 +117,6 @@ export const ENV_SCHEMA = {
   DSH_BLENDER_LEASE_TTL_MS: {
     fileKey: 'leaseTtlMs',
     fallback: '600000',
-    owner: 'config',
-    docGap: null,
-  },
-  DSH_BLENDER_TRACE: {
-    fileKey: 'trace',
-    fallback: null,
     owner: 'config',
     docGap: null,
   },

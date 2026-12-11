@@ -325,6 +325,31 @@ boxes; it never writes scene data, selection, the camera, or the frame, and it d
 user's view. Session presence queries read the same rows from the Gateway, so a read-only query
 and the viewport overlay cannot disagree.
 
+### Multi-workspace trace and session-tree recording
+
+Observability across concurrent workspaces, sessions, and subagents is split into three seams:
+
+- **Three-layer policy (`runtime/core/sessions/trace-policy.ts`).** Trace settings persist atomically
+  (with `.bak` backup) in `~/.dsh/dsh-blender.trace.json` under `Session tree -> Workspace -> Global`
+  precedence. Switching a scope back to `inherit` deletes that layer's override, and `sessions` entries
+  prune at 30 days / 200 entries. The legacy `DSH_BLENDER_TRACE` environment variable and the `trace`
+  key in `dsh-blender.config.json` are retired; panel edits take effect immediately without restarting
+  the Gateway.
+- **Workspace and session-tree attribution (`src/host/exec-context.ts`, `runtime/http/caller.ts`,
+  `runtime/http/trace-tree.ts`).** The host forwards URL-encoded `x-dsh-workspace` and parent/root
+  session headers. `SessionTreeTracker` resolves main agents, subagents (including multi-hop
+  grandchildren via `parentSessionId`, `parentAgentId`, or active grant lookup), and unlinked orphans
+  (`orphan: true`) to one `rootSessionId` and normalized workspace key.
+- **Directory layout and Schema v2 (`runtime/http/trace-writer.ts`, `runtime/http/trace-v2.ts`).**
+  Records write fail-open through per-file async queues under
+  `<workspace_trace_root>/<root_session_id>/{meta.json, main.jsonl, sub_<agent_id>.jsonl, events.jsonl}`
+  (no date prefix in filenames, 8 MiB rotation to `.1.jsonl`, automatic directory recovery on `ENOENT`).
+  Four levels (`off`, `metrics`, `diagnostic`, `full`) plus `errorsOnly` filtering control payload
+  depth, value-preserving secret redaction, `ms`/`wait_ms`/`exec_ms` timing breakdown, >4 KiB external
+  blobs with restart-safe sequence numbering, and `events.jsonl` recording for `JobQueue` transitions
+  and addon lifecycle events (`pause`, `human_edit`, `connection_closed`). Offline aggregation runs via
+  `scripts/trace-summary.mjs`.
+
 ## 4. Python domain library (runtime/py/)
 
 Python code is grouped by domain, not by a flat file list:
@@ -578,6 +603,7 @@ behavior-matrix coverage stays 100%. Future ratchets use the next canonical CI r
 | One write authority with a fail-closed registry | A host-attributed write does not slip through when the Gateway has no session registry; legacy no-caller clients keep the lease path. Which requests skip the gate is one table plus one interpreter in `runtime/http/write-skip.ts` (`shouldGateWrite`); routes ask, they do not spell the predicate, and the default is to gate |
 | One queue transport constructor | `src/tools/shared/queue-job.ts` owns the `/job` body (`surface=queue`, `op=submit`) and the gateway-unreachable receipt; the run lane and the local headless lane cannot drift apart, and a source-scan test keeps `/job` out of every other module |
 | Caller-scoped frame dedupe keys | `src/tools/shared/frame-key.ts` builds `channel:caller:parts`; a frame one agent already saw never makes another agent's receipt say "identical to the last one" while dropping the image |
+| Three-layer trace config and session-tree directory layout | Trace policy lives exclusively in `~/.dsh/dsh-blender.trace.json` (hot-reloaded from the panel, no env lock) and writes per-root-session trees (`main.jsonl`, `sub_*.jsonl`, `events.jsonl`, external blobs); legacy `DSH_BLENDER_TRACE` and config-file `trace` keys are retired |
 
 ## 10. How to change safely
 

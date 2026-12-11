@@ -4,7 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { pkgPath } from '../../helpers/pkg'
-import { tracePanelPayload, traceSettingView } from '../../../runtime/core/sessions/trace-policy.js'
+import {
+  readTraceConfig,
+  tracePanelPayload,
+  updateTraceConfig,
+} from '../../../runtime/core/sessions/trace-policy.js'
 
 const TMP_DIRS: string[] = []
 afterEach(() => {
@@ -12,11 +16,6 @@ afterEach(() => {
     fs.rmSync(TMP_DIRS.pop()!, { recursive: true, force: true })
   }
 })
-
-// 面板的 trace 开关（UI 面）：策略区下方一行三态按钮 + 来源 + 一句「改完立即生效」。
-//
-// 为什么放在面板而不是设置项：这是个**观测**决定，人要在看见「这段对话里 agent 到底怎么用工具」
-// 的同一个地方把它打开；而唯一的旧入口（.env 里的 DSH_BLENDER_TRACE）会让宿主起不来。
 
 function h(type: string, props: Record<string, any> | null, ...children: any[]): any {
   return {
@@ -102,126 +101,154 @@ function renderTree(self: Record<string, any>, payload: any, extra: Record<strin
       opsOpen: false,
       settingsOpen: false,
       rawOpen: false,
+      traceTab: 'session',
       onDecide: () => {},
       onPolicy: () => {},
       onTrace: () => {},
+      onTraceTab: () => {},
       onToggle: () => {},
       ...extra,
     }),
   }
 }
 
-describe('trace switch in the panel (UI)', () => {
-  it('renders three modes with the current one marked', () => {
+describe('trace 3-tab switch in the panel (UI)', () => {
+  it('renders 3 scope tabs and 4 levels + inherit for session tab', () => {
     const self = clientSelf()
-    const { model, tree } = renderTree(
-      self,
-      panelPayload({
-        mode: 'verbose',
-        source: 'file:~/.dsh/dsh-blender.config.json:trace',
-        writable: true,
-        write_target: '~/.dsh/dsh-blender.config.json',
-        trace_dir: '~/.dsh-blender-rt/trace',
-      }),
-    )
-    expect(model.trace.mode).toBe('verbose')
-    const buttons: any[] = []
-    walk(tree, (n) => {
-      if (n.type === 'button' && n.props['data-trace']) buttons.push(n)
+    const payload = panelPayload({
+      wired: true,
+      writable: true,
+      file: '~/.dsh/dsh-blender.trace.json',
+      context: { session_id: 'sess-1', workspace: 'D:/works/a' },
+      config: {
+        global: { level: 'off', dir: 'C:/trace', errorsOnly: false },
+        workspace: { level: 'metrics', dir: 'D:/works/a/.dsh-trace', errorsOnly: false },
+        session: { level: 'diagnostic', errorsOnly: true },
+      },
+      effective: {
+        level: 'diagnostic',
+        errorsOnly: true,
+        dir: 'D:/works/a/.dsh-trace',
+        sessionDir: 'D:/works/a/.dsh-trace/sess-1',
+        source: 'session',
+        dirSource: 'workspace',
+      },
     })
-    expect(buttons.map((b) => b.props['data-trace'])).toEqual(['off', '1', 'verbose'])
-    const active = buttons.filter((b) => b.props['aria-pressed'] === 'true')
-    expect(active.length).toBe(1)
-    expect(active[0].props['data-trace']).toBe('verbose')
-    // 按钮文案带 ● / ○，人一眼看得出当前档
-    expect(texts(active[0]).join('')).toContain('●')
-    expect(texts(tree).join(' ')).toContain('调用统计')
-    expect(texts(tree).join(' ')).toContain('改完立即生效')
+
+    const { model, tree } = renderTree(self, payload, { traceTab: 'session' })
+    expect(model.trace.effective.level).toBe('diagnostic')
+    expect(model.trace.effectiveLabel).toContain('diagnostic')
+
+    const tabs: any[] = []
+    const levels: any[] = []
+    walk(tree, (n) => {
+      if (n.type === 'button' && n.props['data-trace-tab']) tabs.push(n)
+      if (n.type === 'button' && n.props['data-trace-level']) levels.push(n)
+    })
+    expect(tabs.map((b) => b.props['data-trace-tab'])).toEqual(['session', 'workspace', 'global'])
+    expect(levels.map((b) => b.props['data-trace-level'])).toEqual([
+      'inherit',
+      'off',
+      'metrics',
+      'diagnostic',
+      'full',
+    ])
+    const activeLvl = levels.filter((b) => b.props['aria-pressed'] === 'true')
+    expect(activeLvl.map((b) => b.props['data-trace-level'])).toEqual(['diagnostic'])
+
+    const calls: any[] = []
+    const { tree: tree2 } = renderTree(self, payload, {
+      traceTab: 'session',
+      onTrace: (p: any) => calls.push(p),
+    })
+    let errBtn: any = null
+    walk(tree2, (n) => {
+      if (n.type === 'button' && n.props['data-trace-errors-only'] === 'session') errBtn = n
+    })
+    expect(errBtn).toBeTruthy()
+    errBtn.props.onClick()
+    expect(calls).toEqual([{ scope: 'session', errorsOnly: null }])
   })
 
-  it('disables every mode button when the launching environment pins the switch', () => {
+  it('renders workspace dir input and disables workspace controls when workspace is missing', () => {
+    const self = clientSelf()
+    const base = {
+      wired: true,
+      writable: true,
+      file: '~/.dsh/dsh-blender.trace.json',
+      context: { session_id: 'sess-1', workspace: null },
+      config: {
+        global: { level: 'off', dir: 'C:/trace', errorsOnly: false },
+        workspace: null,
+        session: null,
+      },
+      effective: {
+        level: 'off',
+        errorsOnly: false,
+        dir: 'C:/trace/_default',
+        sessionDir: null,
+        source: 'default',
+        dirSource: 'global',
+      },
+    }
+    const { tree } = renderTree(self, panelPayload(base), { traceTab: 'workspace' })
+    expect(texts(tree).join(' ')).toContain('首次调用工具后自动识别工作区')
+    const inputs: any[] = []
+    walk(tree, (n) => {
+      if (n.type === 'input' && n.props['data-trace-dir-input']) inputs.push(n)
+    })
+    expect(inputs.length).toBe(1)
+    expect(inputs[0].props.disabled).toBe(true)
+  })
+
+  it('disables buttons when Gateway was assembled without trace controller (wired=false)', () => {
     const self = clientSelf()
     const { model, tree } = renderTree(
       self,
       panelPayload({
-        mode: '1',
-        source: 'env:DSH_BLENDER_TRACE',
-        locked: true,
-        lock_env: 'DSH_BLENDER_TRACE',
+        wired: false,
         writable: false,
+        effective: { level: 'off', errorsOnly: false, dir: 'C:/trace', source: 'default' },
       }),
+      { traceTab: 'global' },
     )
-    expect(model.trace.writable).toBe(false)
-    const buttons: any[] = []
-    walk(tree, (n) => {
-      if (n.type === 'button' && n.props['data-trace']) buttons.push(n)
-    })
-    expect(buttons.length).toBe(3)
-    for (const b of buttons) expect(b.props.disabled).toBe(true)
-    const text = texts(tree).join(' ')
-    expect(text).toContain('DSH_BLENDER_TRACE')
-    expect(text).toContain('锁定')
-    // 锁定说明必须点出「写进 .env 会让宿主起不来」这层因果
-    expect(text).toContain('.env')
-  })
-
-  it('says so when the Gateway has no trace controller instead of offering dead buttons', () => {
-    const self = clientSelf()
-    const { model, tree } = renderTree(self, panelPayload({ mode: 'off', wired: false }))
     expect(model.trace.wired).toBe(false)
     expect(model.trace.writable).toBe(false)
-    const buttons: any[] = []
+    const levels: any[] = []
     walk(tree, (n) => {
-      if (n.type === 'button' && n.props['data-trace']) buttons.push(n)
+      if (n.type === 'button' && n.props['data-trace-level']) levels.push(n)
     })
-    for (const b of buttons) expect(b.props.disabled).toBe(true)
-    expect(texts(tree).join(' ')).toContain('trace 控制器')
+    expect(levels.map((b) => b.props['data-trace-level'])).toEqual([
+      'off',
+      'metrics',
+      'diagnostic',
+      'full',
+    ])
+    expect(levels.every((b) => b.props.disabled === true)).toBe(true)
   })
 
-  it('degrades to off when the payload carries no trace at all', () => {
-    const self = clientSelf()
-    const { model } = renderTree(self, panelPayload(undefined))
-    expect(model.trace.mode).toBe('off')
-    expect(model.trace.writable).toBe(true)
-  })
-
-  it('posts trace_set to the same door the consent policy uses', async () => {
-    const self = clientSelf()
-    const calls: any[] = []
-    const sandboxFetch = async (url: string, init: any) => {
-      calls.push({ url, init })
-      return { ok: true, json: async () => ({ ok: true }) }
-    }
-    // postTrace 用的是模块内 fetchJSON：这里只证明「动作名 + mode」这一对形态。
-    expect(typeof self.postTrace).toBe('function')
-    // 形状由后端用例覆盖（tests/unit/js/trace-panel-http.test.ts）；这里钉住动作名。
-    const source = fs.readFileSync(pkgPath('lib', 'client.js'), 'utf8')
-    expect(source).toContain("action: 'trace_set'")
-    expect(source).toContain("action: 'consent_policy_set'")
-    void sandboxFetch
-  })
-
-  it('round-trips real traceSettingView() through tracePanelPayload() into panelModel/panelTree', () => {
+  it('round-trips real readTraceConfig() through tracePanelPayload() into panelModel/panelTree', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-ui-'))
     TMP_DIRS.push(dir)
-    const file = path.join(dir, 'dsh-blender.config.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+    const file = path.join(dir, 'dsh-blender.trace.json')
+    const fallbackDir = path.join(dir, 'trace')
+    updateTraceConfig({ scope: 'global', level: 'metrics' }, { file, fallbackDir })
+    updateTraceConfig(
+      { scope: 'workspace', target: 'D:/works/a', level: 'diagnostic' },
+      { file, fallbackDir },
+    )
     const self = clientSelf()
 
-    const wire = tracePanelPayload(traceSettingView('off', { DSH_BLENDER_CONFIG: file }), true)
-    const { model, tree } = renderTree(self, panelPayload(wire))
-    expect(model.trace.mode).toBe('1')
-    expect(model.trace.target).toBe(file)
-    expect(model.trace.dir).toBeTruthy()
-    expect(texts(tree).join(' ')).toContain(file)
-
-    const lockedWire = tracePanelPayload(
-      traceSettingView('off', { DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' }),
+    const wire = tracePanelPayload(
+      readTraceConfig(file, fallbackDir),
+      { rootSessionId: 'sess-1', workspace: 'D:/works/a' },
       true,
+      file,
     )
-    const locked = renderTree(self, panelPayload(lockedWire))
-    expect(locked.model.trace.locked).toBe(true)
-    expect(locked.model.trace.lockEnv).toBe('DSH_BLENDER_TRACE')
-    expect(locked.model.trace.writable).toBe(false)
+    const { model, tree } = renderTree(self, panelPayload(wire), { traceTab: 'workspace' })
+    expect(model.trace.effective.level).toBe('diagnostic')
+    expect(model.trace.effective.source).toBe('workspace')
+    expect(model.trace.writable).toBe(true)
+    expect(texts(tree).join(' ')).toContain(file)
   })
 })

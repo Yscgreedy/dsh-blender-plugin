@@ -25,7 +25,7 @@ import { SessionLifecycle } from './session-lifecycle.js'
 import { SessionViews } from './session-views.js'
 import { WriteAuthority } from './write-authority.js'
 import { callerKey, callerView, fail, isMain, ownerMatches, sessionView } from './types.js'
-import { findCallerSession, unownedSessions } from './lookup.js'
+import { findCallerSession, findGrantorSession, unownedSessions } from './lookup.js'
 import { VirtualGuiLifecycle, waitForAddonInstance } from './virtual-gui.js'
 import type { ProviderSelector } from './virtual-gui.js'
 import type {
@@ -166,6 +166,10 @@ export class SessionRegistry {
     // 否则 list 报 0 个会话、attach/claim/stop 全落回"另有人拥有"，只能杀进程。
     const free = unownedSessions(this.sessions, this.listInstances())
     return free.length === 1 ? (free[0] as SessionRecord) : null
+  }
+
+  findGrantorSessionId(c: CallerIdentity): string | null {
+    return findGrantorSession(this.sessions, c)
   }
 
   list(): Record<string, unknown>[] {

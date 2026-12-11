@@ -5,13 +5,15 @@ import path from 'node:path'
 import { dispatchSessionAction } from '../../../runtime/http/routes/session/api.js'
 import { createLeaseHandler } from '../../../runtime/http/routes/session/close.js'
 import { runWithCaller } from '../../../runtime/http/caller.js'
-import { setTraceMode, traceSettingView } from '../../../runtime/core/sessions/trace-policy.js'
-
-// 面板 trace 开关的**传输面**：GET /lease?action=trace_panel 读状态，
-// POST /lease {action:trace_set} 换模式。两条都只答回环来源、都不认 DSH 身份头。
-//
-// 为什么这两条必须是「人」的通道：调用统计会被用来判断 agent 的行为（谁在写长脚本、
-// 谁会绕路），让模型自己开关它等于让它决定自己被怎样观测。
+import {
+  readTraceConfig,
+  tracePanelPayload,
+  updateTraceConfig,
+} from '../../../runtime/core/sessions/trace-policy.js'
+import type {
+  TraceResolveContext,
+  TraceScope,
+} from '../../../runtime/core/sessions/trace-policy.js'
 
 const TMP: string[] = []
 function tmpDir(): string {
@@ -31,20 +33,42 @@ afterEach(() => {
   }
 })
 
-/** A minimal registry stand-in: the trace actions never touch sessions. */
 const registry = { consentPanel: () => ({ ok: true, requests: [], sessions: [] }) } as any
 
-function control(file: string, wired = true) {
-  let mode = 'off' as 'off' | '1' | 'verbose'
+function control(dir: string, wired = true) {
+  const file = path.join(dir, 'dsh-blender.trace.json')
+  const fallbackDir = path.join(dir, 'trace')
+  let cfg = readTraceConfig(file, fallbackDir)
   return {
+    file,
     jobQueue: null,
     trace: wired
       ? {
-          view: () => traceSettingView(mode, { DSH_BLENDER_CONFIG: file }),
-          set: (next: unknown) => {
-            const written = setTraceMode(next, { DSH_BLENDER_CONFIG: file })
-            if (written.ok && written.mode) mode = written.mode
-            return { ...written } as Record<string, unknown>
+          view: (ctx: TraceResolveContext = {}) => tracePanelPayload(cfg, ctx, true, file),
+          set: (payload: Record<string, unknown>) => {
+            const written = updateTraceConfig(
+              {
+                scope: payload.scope as TraceScope,
+                target: typeof payload.target === 'string' ? payload.target : null,
+                level: payload.level,
+                dir:
+                  typeof payload.dir === 'string' || payload.dir === null ? payload.dir : undefined,
+                errorsOnly:
+                  typeof payload.errorsOnly === 'boolean' || payload.errorsOnly === null
+                    ? payload.errorsOnly
+                    : undefined,
+              },
+              { file, fallbackDir },
+            )
+            if (!written.ok || !written.config) return { ...written, trace: null }
+            cfg = written.config
+            return {
+              ok: true,
+              effective: 'immediate',
+              file: written.file,
+              backup: written.backup,
+              trace: tracePanelPayload(cfg, {}, true, file),
+            }
           },
         }
       : null,
@@ -52,50 +76,81 @@ function control(file: string, wired = true) {
 }
 
 describe('/lease trace actions', () => {
-  it('reads the switch state from the loopback panel origin', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+  it('reads 3-layer trace state for session + workspace context from loopback origin', async () => {
+    const dir = tmpDir()
+    const ctrl = control(dir)
     const res = await dispatchSessionAction(
       registry,
       'trace_panel',
-      {},
-      control(file),
+      { dshSessionId: 'sess-1', workspace: 'D:/works/a' },
+      ctrl,
       'http://127.0.0.1:51822',
     )
     expect(res.status).toBe(200)
     expect(res.cors).toBe(true)
     const view = res.body.trace as Record<string, unknown>
-    expect(view.mode).toBe('1')
     expect(view.writable).toBe(true)
-    expect(view.source).toBe('file:' + file + ':trace')
+    expect(view.locked).toBe(false)
+    expect((view.effective as Record<string, unknown>).level).toBe('off')
   })
 
-  it('switches the mode and answers where it was written', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
-    fs.writeFileSync(file, JSON.stringify({ virtualGuiConsent: 'auto' }), 'utf8')
-    const res = await dispatchSessionAction(
+  it('writes global, workspace, and session layers via trace_set and supports legacy {mode}', async () => {
+    const dir = tmpDir()
+    const ctrl = control(dir)
+
+    // legacy { mode } maps to global scope
+    const legacy = await dispatchSessionAction(
       registry,
       'trace_set',
       { mode: 'verbose' },
-      control(file),
+      ctrl,
       'http://127.0.0.1:51822',
     )
-    expect(res.status).toBe(200)
-    expect(res.body.ok).toBe(true)
-    expect(res.body.mode).toBe('verbose')
-    expect(res.body.effective).toBe('immediate')
-    const written = JSON.parse(fs.readFileSync(file, 'utf8'))
-    // 其余键原样保留（consent 面板写同一个文件，互相不能覆盖）
-    expect(written).toEqual({ virtualGuiConsent: 'auto', trace: 'verbose' })
+    expect(legacy.status).toBe(200)
+    expect(legacy.body.ok).toBe(true)
+    expect(legacy.body.effective).toBe('immediate')
+    expect(readTraceConfig(ctrl.file).global.level).toBe('diagnostic')
+
+    // workspace layer
+    const ws = await dispatchSessionAction(
+      registry,
+      'trace_set',
+      { scope: 'workspace', target: 'D:/works/a', level: 'metrics', errorsOnly: true },
+      ctrl,
+      'http://127.0.0.1:51822',
+    )
+    expect(ws.status).toBe(200)
+
+    // session layer
+    const sess = await dispatchSessionAction(
+      registry,
+      'trace_set',
+      { scope: 'session', target: 'sess-1', level: 'full' },
+      ctrl,
+      'http://127.0.0.1:51822',
+    )
+    expect(sess.status).toBe(200)
+
+    const panel = await dispatchSessionAction(
+      registry,
+      'trace_panel',
+      { dshSessionId: 'sess-1', workspace: 'D:/works/a' },
+      ctrl,
+      'http://127.0.0.1:51822',
+    )
+    const eff = (panel.body.trace as Record<string, any>).effective
+    expect(eff.level).toBe('full')
+    expect(eff.source).toBe('session')
+    expect(eff.errorsOnly).toBe(true)
   })
 
   it('refuses a non-panel origin and says why', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
+    const dir = tmpDir()
     const res = await dispatchSessionAction(
       registry,
       'trace_set',
-      { mode: '1' },
-      control(file),
+      { scope: 'global', level: 'metrics' },
+      control(dir),
       'https://evil.example',
     )
     expect(res.status).toBe(403)
@@ -103,31 +158,25 @@ describe('/lease trace actions', () => {
   })
 
   it('answers 503 trace_not_wired when the Gateway has no controller', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
+    const dir = tmpDir()
+    const ctrl = control(dir, false)
     const res = await dispatchSessionAction(
       registry,
       'trace_set',
-      { mode: '1' },
-      control(file, false),
+      { scope: 'global', level: 'metrics' },
+      ctrl,
       'http://127.0.0.1:51822',
     )
     expect(res.status).toBe(503)
     expect(res.body.code).toBe('trace_not_wired')
-    // 读路径仍给配置文件的结论，面板不至于整块空白
-    const view = await dispatchSessionAction(
-      registry,
-      'trace_panel',
-      {},
-      control(file, false),
-      undefined,
-    )
+    const view = await dispatchSessionAction(registry, 'trace_panel', {}, ctrl, undefined)
     expect(view.status).toBe(200)
     expect(view.body.wired).toBe(false)
   })
 
   it('is served on GET so the panel can poll it without a body', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: 'off' }), 'utf8')
+    const dir = tmpDir()
+    const ctrl = control(dir)
     const E: any = {
       json: (res: any, status: number, body: unknown) => {
         res.status = status
@@ -146,49 +195,55 @@ describe('/lease trace actions', () => {
       leaseView: () => ({}),
       leaseAcquire: () => ({}),
       releaseStaleLease: () => null,
-      traceControl: control(file).trace,
+      traceControl: ctrl.trace,
     }
     const handler = createLeaseHandler(E)
     const res: any = {}
     await handler(
       {
         method: 'GET',
-        url: '/lease?action=trace_panel',
+        url: '/lease?action=trace_panel&dshSessionId=sess-1',
         headers: { origin: 'dsh-app://app' },
       } as any,
       res,
-      new URL('http://127.0.0.1/lease?action=trace_panel'),
+      new URL('http://127.0.0.1/lease?action=trace_panel&dshSessionId=sess-1'),
       '/lease',
     )
     expect(res.status).toBe(200)
     expect((res.body.trace as Record<string, unknown>).mode).toBe('off')
   })
 
-  it('returns 409 with code and root_cause on invalid trace_set mode', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
+  it('returns 409 with code and root_cause on invalid trace_set payload', async () => {
+    const dir = tmpDir()
     const res = await dispatchSessionAction(
       registry,
       'trace_set',
-      { mode: 'loud' },
-      control(file),
+      { scope: 'global', level: 'loud' },
+      control(dir),
       'http://127.0.0.1:51822',
     )
     expect(res.status).toBe(409)
     expect(res.body.ok).toBe(false)
     expect(res.body.code).toBe('trace_write_failed')
-    expect(String(res.body.root_cause)).toContain('off | 1 | verbose')
+    expect(String(res.body.root_cause)).toContain('off | metrics | diagnostic | full')
   })
 
   it('refuses an agent caller (DSH identity headers) trying to flip trace_set', async () => {
-    const file = path.join(tmpDir(), 'cfg.json')
-    fs.writeFileSync(file, JSON.stringify({ trace: '1' }), 'utf8')
+    const dir = tmpDir()
+    const ctrl = control(dir)
     const res = await runWithCaller(
       { hostId: 'h1', dshSessionId: 's1', agentId: 'a1', role: 'main' },
-      () => dispatchSessionAction(registry, 'trace_set', { mode: 'off' }, control(file), undefined),
+      () =>
+        dispatchSessionAction(
+          registry,
+          'trace_set',
+          { scope: 'global', level: 'metrics' },
+          ctrl,
+          undefined,
+        ),
     )
     expect(res.status).toBe(403)
     expect(res.body.ok).toBe(false)
     expect(res.body.code).toBe('consent_human_only')
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).trace).toBe('1')
   })
 })

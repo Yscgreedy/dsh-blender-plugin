@@ -45,16 +45,20 @@ async function postPolicy(mode) {
 }
 
 /**
- * trace 开关的写路径：POST /lease {action:trace_set, mode}。
+ * trace 开关的写路径：POST /lease {action:trace_set, scope, target?, level?, dir?, errorsOnly?}。
  *
- * 与 consent_policy_set 同一条门（只答回环来源、不认身份头），只写配置文件里的
- * `trace` 一个键；后端顺手把活着的 recorder 换掉，所以下一次调用就按新模式记录。
+ * 与 consent_policy_set 同一条门（只答回环来源、不认身份头），写入 ~/.dsh/dsh-blender.trace.json
+ * 并立即热生效。
  */
-async function postTrace(mode) {
+async function postTrace(patch) {
+  var body =
+    patch && typeof patch === 'object'
+      ? Object.assign({ action: 'trace_set' }, patch)
+      : { action: 'trace_set', mode: String(patch || '') }
   return fetchJSON(policyUrl(), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'trace_set', mode: String(mode || '') }),
+    body: JSON.stringify(body),
   })
 }
 
