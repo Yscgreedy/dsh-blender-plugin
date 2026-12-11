@@ -16,6 +16,7 @@ def _asm_planned_body(ctx):
             "use_case": _asm_export_use_case_slim(ctx.get("use_case")),
             "export_options": dict(ctx.get("export_opts") or {}),
             "gate": ctx["gate_slim"], "merge": ctx["merge_slim"], "md5": {}, "manifest_md5": None,
+            "scene_policy": (ctx.get("merge_slim") or {}).get("scene_policy") or ctx.get("scene_policy"),
             "warnings": warnings, "verify": bool(ctx["flags"]["verify"]),
             "verdict_line": "asm_export（dry_run，只读）：计划 %d 件 → %s；不建目录/不导出/不写账本"
                             % (len(names), "/".join(ctx["fmts"])),
@@ -48,6 +49,8 @@ def _asm_final_body(ctx):
             "export_options": dict(ctx.get("export_opts") or {}),
             "files": ctx["files"], "counts": dict(ctx["summary"]["counts"], files=len(ctx["ok_formats"])),
             "objects": list(names)[:200], "gate": ctx["gate_slim"], "merge": ctx["merge_slim"],
+            "scene_policy": (ctx.get("merge_slim") or {}).get("scene_policy") or ctx.get("scene_policy"),
+            "scene_cleanup": ctx.get("scene_cleanup"),
             "md5": ctx["md5map"], "manifest_md5": ctx["mid"],
             "exports": {k: _asm_export_slim(v) for k, v in ctx["exports"].items()},
             "warnings": ctx["warnings"], "verify": bool(ctx["flags"]["verify"]), "ledger": ctx["ledger_rec"],

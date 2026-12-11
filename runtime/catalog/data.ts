@@ -486,11 +486,11 @@ export const PLAN_CATALOG: PlanFamily[] = [
     requires_session: true,
     write_scope: 'exclusive',
     prefix: 'deliver_',
-    when: '交付导出：单位盒归一化 + 多组 OBJ/MTL + manifest(md5)',
+    when: '交付导出：单位盒归一化 + OBJ(+MTL)/STL/GLB + manifest(md5)',
     not: '中间产物（直接 blender_run 里 export 就行）；**别手写导出** —— deliver_export→verify（manifest md5）',
     sk: 'blender_op(op="deliver_export", args={objects:["COL_Geo"]}) → "deliver_verify"',
     ops: ['export', 'verify', 'help'],
-    key: '要 GLB/FBX 用 blender_inspect export_scene（addon v1.7 起）',
+    key: 'GLB 走 deliver_export(fmt="glb")（自带写出的 glTF 2.0 单文件，坐标 Z-up 原样写出、无动画/贴图；不污染场景）；FBX 用 blender_inspect export_scene；require_gate=true 时 gate_spec 可给 dict 或 .json/.py 路径',
   },
   {
     f: 'motion',

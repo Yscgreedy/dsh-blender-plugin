@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Implementation package for deliver.py; public facade keeps the original module path."""
-from . import common, materials, export, verify, api
+from . import common, materials, glb, export, verify, api
 
 __all__ = []
-for _module in (common, materials, export, verify, api,):
+for _module in (common, materials, glb, export, verify, api,):
     for _name, _value in vars(_module).items():
         if _name.startswith("__"):
             continue

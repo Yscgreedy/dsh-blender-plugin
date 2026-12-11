@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """img_digest 阶段：ROI 统计 / 原生裁剪 / 标注总图 / 附件挑选（行为与拆分前一致）。"""
 from ..common import *  # noqa: F401,F403
-from ..common import _save
+from ..common import _img_work_dir, _save
 from ..analysis import PALETTE, _norm_roi, _rnd
 from ..cache import _draw_box, _draw_circle, _draw_line
 
@@ -79,9 +79,9 @@ def _overlay_digest(arr, bbox, features, lines, scale, scale_bar=True, grid=True
 
 
 def _digest_dir(p, out_dir):
-    base = os.path.dirname(str(p)) or "."
+    """输出目录：显式 out_dir 优先；否则落工作区（**绝不写进只读源图同级目录**，Issue #89）。"""
     stem = os.path.splitext(os.path.basename(str(p)))[0] or "img"
-    d = out_dir if out_dir else os.path.join(base, stem + "_digest")
+    d = out_dir if out_dir else os.path.join(_img_work_dir(), "img_digest", stem + "_digest")
     return str(d), stem
 
 
@@ -151,6 +151,7 @@ def _digest_rois(rois, m, W, H):
 def _digest_visual(ctx, rois, out_dir, scale_bar):
     """裁剪图册 + 标注总图；返回 (crops, overlay, overlay_path)。"""
     ddir, stem = _digest_dir(ctx["p"], out_dir)
+    ctx["digest_dir"] = ddir
     try:
         crops = _write_digest_crops(ctx["arr"], ctx["bbox"], ctx["features"], rois, ddir, stem,
                                     ctx["crop_max_px"])

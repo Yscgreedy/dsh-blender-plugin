@@ -317,7 +317,8 @@ def _asm_merge_slim(rec):
     if not isinstance(rec, dict):
         return None
     out = {k: rec.get(k) for k in ("ok", "verdict", "dry_run", "manifest_md5", "sealed",
-                                   "objects_total", "object_warnings", "error")}
+                                   "objects_total", "object_warnings", "error",
+                                   "scene_policy", "scene_reuse")}
     out["order"] = (rec.get("order") or [])[:80]
     out["outputs"] = rec.get("outputs")
     out["snapshot"] = rec.get("snapshot")

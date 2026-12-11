@@ -142,7 +142,8 @@ def _asm_merge_stage(ctx):
     ctx["merge_out_blend"] = merge_out_blend
     if not flags["merge"]:
         return None, None
-    merge_call = dict(manifest=ctx["m"], out_blend=merge_out_blend, dry_run=bool(dry_run))
+    merge_call = dict(manifest=ctx["m"], out_blend=merge_out_blend, dry_run=bool(dry_run),
+                      scene_policy=ctx.get("scene_policy") or "reuse")
     raw_merge = asm_merge(**merge_call)
     merge_rec = json.loads(raw_merge) if isinstance(raw_merge, str) else raw_merge
     if not isinstance(merge_rec, dict) or not merge_rec.get("ok"):

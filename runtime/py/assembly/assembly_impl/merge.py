@@ -38,6 +38,35 @@ def _plan_part_names(pid, requested, prefix_fmt):
     return {orig: (pre + orig) for orig in requested}
 
 
+def _asm_scene_parts(coll_name="ASM_MERGED"):
+    """当前场景里**已经建好的部件**：{对象名: 对象}，排除 ASM_MERGED 里上次合并的产物。
+
+    用途：merge=true 前先看看零件是不是已经在场景里了 —— 已存在就不该再 append 一份
+    `<partid>__<原名>` 的副本（Issue #89 / Case 07：Lamp_Base + Lamp_Base__Lamp_Base 两份，
+    导出 8 objects / 1760 tris，而实际只有 4 件 880 tris）。
+    """
+    skip = set()
+    coll = bpy.data.collections.get(coll_name)
+    if coll is not None:
+        try:
+            skip = set(str(o.name) for o in coll.objects)
+        except Exception:
+            skip = set()
+    out = {}
+    try:
+        scene_objs = list(bpy.context.scene.objects)
+    except Exception:
+        return out
+    for ob in scene_objs:
+        try:
+            if ob.type != "MESH" or str(ob.name) in skip:
+                continue
+        except Exception:
+            continue
+        out[str(ob.name)] = ob
+    return out
+
+
 def _merge_cleanup(objects, coll_name="ASM_MERGED"):
     removed = []
     for ob in objects:
@@ -171,8 +200,20 @@ def _asm_merge_p1(st):
                     snap_notes.append({"interface": it.get("id"), "state": "unresolved", "delta_mm": _r(delta_mm, 4),
                                        "why": "接口帧偏差 %.3f mm > snap_tol_mm %.3f → 不硬拧（unresolved）"
                                               % (delta_mm, float(snap_tol_mm))})
+        scene_policy = str(st.get("scene_policy") or "reuse").strip().lower()
+        if scene_policy not in ("reuse", "append"):
+            return _err("scene_policy 只支持 reuse|append，收到 %r" % (st.get("scene_policy"),),
+                        allowed=["reuse", "append"],
+                        hint="reuse（默认）复用场景里已有的同名部件；append 保持旧行为（总是 append 一份 <partid>__ 副本）")
+        existing = _asm_scene_parts() if scene_policy == "reuse" else {}
+        for p in plan:
+            p["scene_hits"] = [n for n in p["requested"] if n in existing]
+            for n in p["scene_hits"]:
+                p["target_names"][n] = n
+        scene_reuse = [{"part": p["part"], "objects": p["scene_hits"]} for p in plan if p["scene_hits"]]
         plan_out = [{"part": p["part"], "file": p["file"], "objects": p["requested"],
                      "objects_missing": p["missing"], "target_names": p["target_names"],
+                     "reuse_from_scene": p["scene_hits"],
                      "transform": {"policy": policy,
                                    "loc_mm": (p["manifest_transform"] or {}).get("loc_mm")
                                    if isinstance(p["manifest_transform"], dict) else [0, 0, 0]}}
@@ -194,10 +235,12 @@ def _asm_merge_p2(st):
                  "manifest_md5": mdig, "out_blend": _path(out_blend) if out_blend else None,
                  "order": [p["part"] for p in plan], "parts": plan_out,
                  "objects_total": objs_total, "object_warnings": warn_objects,
+                 "scene_policy": st.get("scene_policy") or "reuse",
+                 "scene_reuse": st.get("scene_reuse") or [],
                  "interfaces": {"count": len(m.get("interfaces") or []), "snap": snap_notes},
                  "outputs": {"out_blend": _path(out_blend) if out_blend else None, "written": False},
                  "gate": "skipped_dry_run",
-                 "note": "dry_run：只回计划（append 顺序/目标对象名/变换），不 append、不写盘、不跑 gate"}
+                 "note": "dry_run：只回计划（append 顺序/目标对象名/变换/场景复用），不 append、不写盘、不跑 gate"}
             return _j(_receipt(d, t0))
         if not out_blend:
             return _err("dry_run=false 必须给 out_blend（合并结果要落盘）")
@@ -221,6 +264,57 @@ def _asm_merge_p2(st):
     finally:
         st.update((k, v) for k, v in locals().items() if k != "st")
 
+def _merge_append_parts(plan, mdig, coll, merged, added_objs, warn_objects):
+    """按计划 append 零件：场景里已有的部件**复用**（不 append 第二份），其余按 <partid>__ 改名。
+
+    复用件的 manifest transform 不施加（它已经在场景里摆好了）——回执里
+    merged[].reused_from_scene=true、transform_applied=false，不静默。
+    """
+    for item in plan:
+        hits = item.get("scene_hits") or []
+        reused = [n for n in item["requested"] if n in hits]
+        pending = [n for n in item["requested"] if n not in hits]
+        for nm in reused:
+            rob = bpy.data.objects.get(str(nm))
+            if rob is None or rob.type != "MESH":
+                raise RuntimeError("part %s 要复用的场景对象 %s 不在（或不是 mesh）" % (item["part"], nm))
+            merged.append({"part": item["part"], "object": str(nm), "source_object": str(nm),
+                           "file": item["file"], "reused_from_scene": True,
+                           "transform_applied": False})
+            warn_objects.append({"part": item["part"], "reused_from_scene": str(nm),
+                                 "why": "场景里已有同名部件 ⇒ 直接复用，manifest 的 transform 没有施加到它上面"})
+        if not pending:
+            continue
+        with bpy.data.libraries.load(item["file"], link=False) as (_data_from, data_to):
+            data_to.objects = list(pending)
+        got = [o for o in (getattr(data_to, "objects", None) or []) if o is not None]
+        if not got:
+            raise RuntimeError("part %s append 回来 0 个对象" % item["part"])
+        for idx, ob in enumerate(got):
+            orig = pending[idx] if idx < len(pending) else str(ob.name)
+            target = item["target_names"].get(orig) or "%s%s" % (item["part"] + "__", orig)
+            try:
+                ob.name = target
+            except Exception:
+                pass
+            try:
+                ob["asm.part"] = item["part"]
+                ob["asm.manifest_md5"] = str(mdig)
+                if item.get("owner"):
+                    ob["dsh.owner"] = str(item["owner"])
+            except Exception:
+                pass
+            ob.matrix_world = item["matrix"] @ ob.matrix_world
+            try:
+                coll.objects.link(ob)
+            except Exception:
+                pass
+            added_objs.append(ob)
+            merged.append({"part": item["part"], "object": str(ob.name),
+                           "source_object": str(orig), "file": item["file"],
+                           "reused_from_scene": False, "transform_applied": True})
+
+
 def _asm_merge_p3(st):
     added_objs, coll, gate, gate_spec, include_hidden = (
         st.get("added_objs"), st.get("coll"), st["gate"], st["gate_spec"], st["include_hidden"])
@@ -233,34 +327,7 @@ def _asm_merge_p3(st):
     blend_md5, d_out, data_to, gate_digest, gate_rec, got, gspec, idx, item, names, normals, ob, orig, p_out, raw, rec_path, receipt, removed, target = (st.get("blend_md5"), st.get("d_out"), st.get("data_to"), st.get("gate_digest"), st.get("gate_rec"), st.get("got"), st.get("gspec"), st.get("idx"), st.get("item"), st.get("names"), st.get("normals"), st.get("ob"), st.get("orig"), st.get("p_out"), st.get("raw"), st.get("rec_path"), st.get("receipt"), st.get("removed"), st.get("target"))
     try:
         try:
-            for item in plan:
-                with bpy.data.libraries.load(item["file"], link=False) as (data_from, data_to):
-                    data_to.objects = list(item["requested"])
-                got = [o for o in (getattr(data_to, "objects", None) or []) if o is not None]
-                if not got:
-                    raise RuntimeError("part %s append 回来 0 个对象" % item["part"])
-                for idx, ob in enumerate(got):
-                    orig = item["requested"][idx] if idx < len(item["requested"]) else str(ob.name)
-                    target = item["target_names"].get(orig) or "%s%s" % (item["part"] + "__", orig)
-                    try:
-                        ob.name = target
-                    except Exception:
-                        pass
-                    try:
-                        ob["asm.part"] = item["part"]
-                        ob["asm.manifest_md5"] = str(mdig)
-                        if item.get("owner"):
-                            ob["dsh.owner"] = str(item["owner"])
-                    except Exception:
-                        pass
-                    ob.matrix_world = item["matrix"] @ ob.matrix_world
-                    try:
-                        coll.objects.link(ob)
-                    except Exception:
-                        pass
-                    added_objs.append(ob)
-                    merged.append({"part": item["part"], "object": str(ob.name),
-                                   "source_object": str(orig), "file": item["file"]})
+            _merge_append_parts(plan, mdig, coll, merged, added_objs, warn_objects)
             bpy.context.view_layer.update()
             normals = _recalc_normals(added_objs) if recalc_normals else {"skipped": True}
             gate_rec = None
@@ -282,6 +349,7 @@ def _asm_merge_p3(st):
             d_out = os.path.dirname(p_out)
             if d_out and not os.path.isdir(d_out):
                 os.makedirs(d_out, exist_ok=True)
+            _merge_cleanup([])      # 全部复用场景部件时别把空 ASM_MERGED 留在 .blend 里
             bpy.ops.wm.save_as_mainfile(filepath=p_out, copy=True)
             blend_md5 = _sha256_file(p_out)
             rec_path = (p_out[:-6] + ".merge_receipt.json") if p_out.lower().endswith(".blend") \
@@ -295,6 +363,8 @@ def _asm_merge_p3(st):
                                   "file_md5": next((x.get("file_md5") for x in parts
                                                     if str(x.get("id")) == p["part"]), None)} for p in plan],
                        "order": [p["part"] for p in plan], "objects": merged,
+                       "scene_policy": st.get("scene_policy") or "reuse",
+                       "scene_reuse": st.get("scene_reuse") or [],
                        "transforms": plan_out, "interfaces": {"snap": snap_notes},
                        "normals": normals, "gate": gate_rec, "gate_md5": gate_digest,
                        "snapshot": snap, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -310,6 +380,8 @@ def _asm_merge_p3(st):
             return _j(_receipt({"ok": True, "verdict": "pass", "dry_run": False, "stage": "done",
                                 "manifest_md5": mdig, "merged": merged,
                                 "objects_total": len(merged), "order": [p["part"] for p in plan],
+                                "scene_policy": st.get("scene_policy") or "reuse",
+                                "scene_reuse": st.get("scene_reuse") or [],
                                 "transform_policy": policy, "interfaces": {"snap": snap_notes},
                                 "normals": normals, "gate": gate_rec, "snapshot": snap,
                                 "object_warnings": warn_objects,
@@ -331,10 +403,13 @@ def _asm_merge_p3(st):
 def asm_merge(manifest=None, out_blend=None, dry_run=True, transform_policy="manifest",
               snap_tol_mm=2.0, recalc_normals=True, snapshot=True, gate=True,
               gate_spec=None, strict=True, verify_files=True, verify_md5=True,
-              name_prefix=None, include_hidden=False):
+              name_prefix=None, include_hidden=False, scene_policy="reuse"):
     """N 路合并：按 part id 字典序 append → 改名 → 变换 → recalc normals → 自动 gate → 写盘+回执。
 
     dry_run=true（默认）只回计划，不 append / 不写盘 / 不跑 gate；gate 不过不保存。
+    scene_policy（默认 reuse）：场景里已经有同名部件时**复用它**（回执 merged[].reused_from_scene=true，
+    该件的 manifest transform 不施加），不再 append 出 `<partid>__<原名>` 的重复对象（#89）；
+    scene_policy="append" 保持旧行为（总是 append 一份副本）。
     """
     st = dict(locals())
     for _fn_ in (_asm_merge_p1, _asm_merge_p2, _asm_merge_p3):
