@@ -75,14 +75,6 @@ const WRONG_TOOL: Record<string, WrongToolTarget> = {
     tool: 'blender_see',
     hint: '截图/看视口用 blender_see（viewport 视角）',
   },
-  send_selection_to_dsh: {
-    tool: 'none',
-    hint: '这是 Blender N 面板按钮的 host 内部传输，模型面没有对应命令；选中用 get_selection',
-  },
-  send_collection_to_dsh: {
-    tool: 'none',
-    hint: '这是 Blender N 面板按钮的 host 内部传输，模型面没有对应命令；集合用 get_collections',
-  },
 }
 
 function wrongTool(name: string, target: WrongToolTarget, detail?: string): ToolFailure {

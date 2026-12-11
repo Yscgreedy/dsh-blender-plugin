@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "Function-level budget registry (two-level exception model): every 80-120 line function is registered with a real classification, reason, class owner and future reviewBy; unregistered, unclassified, expired and stale entries fail. Functions over 120 lines always fail. Path-level file-budget exceptions live in config/exceptions.json.",
-  "generatedAt": "2026-11-30T08:04:59.544Z",
+  "generatedAt": "2026-12-10T14:34:39.462Z",
   "functions": [
     {
       "file": "extension/dsh_blender_bridge/commands/core/describe.py",
@@ -15,7 +15,7 @@
     {
       "file": "extension/dsh_blender_bridge/commands/core/screenshot.py",
       "name": "get_viewport_screenshot",
-      "lines": 92,
+      "lines": 99,
       "classification": "integration-io",
       "reason": "Viewport screenshot adapter: context/area juggling plus image encoding for the host.",
       "owner": "addon",
@@ -123,7 +123,7 @@
     {
       "file": "runtime/core/queue/spawn-executor.ts",
       "name": "start",
-      "lines": 103,
+      "lines": 106,
       "classification": "orchestration",
       "reason": "Job start orchestration: resolve exe (runtime re-probe), build prelude/script files, spawn the child, then record job state and provenance in one readable sequence.",
       "owner": "runtime",
@@ -213,7 +213,7 @@
     {
       "file": "runtime/gateway/app.ts",
       "name": "createGatewayApp",
-      "lines": 118,
+      "lines": 115,
       "classification": "dispatch-table",
       "reason": "Gateway app factory: the route-dependency table (29 routes worth of deps) plus transport/engine assembly and the close exit.",
       "owner": "runtime",
@@ -222,7 +222,7 @@
     {
       "file": "runtime/http/routes/session/api.ts",
       "name": "runSessionAction",
-      "lines": 98,
+      "lines": 117,
       "classification": "dispatch-table",
       "reason": "Session action dispatcher: one case per wire action (attach, grant, presence, human-edit readback, consent, virtual-gui start).",
       "owner": "runtime",
@@ -312,7 +312,7 @@
     {
       "file": "runtime/py/assembly/assembly_impl/repair.py",
       "name": "_apply_repair_action",
-      "lines": 97,
+      "lines": 100,
       "classification": "linear-pipeline",
       "reason": "Repair action executor: per-action branch with bpy mutation and per-action record.",
       "owner": "runtime",
@@ -861,7 +861,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_post",
-      "lines": 88,
+      "lines": 90,
       "classification": "linear-pipeline",
       "reason": "QC view render post phase: entries and engine restoration prep.",
       "owner": "runtime",
@@ -954,15 +954,6 @@
       "lines": 85,
       "classification": "formatting",
       "reason": "TUI command-string formatter: one branch per command shape and argument.",
-      "owner": "host",
-      "reviewBy": "2027-06-30"
-    },
-    {
-      "file": "src/tui/selection.ts",
-      "name": "subSelectionText",
-      "lines": 81,
-      "classification": "formatting",
-      "reason": "TUI selection label formatter covering every selection kind.",
       "owner": "host",
       "reviewBy": "2027-06-30"
     }

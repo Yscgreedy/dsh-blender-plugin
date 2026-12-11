@@ -216,7 +216,6 @@ def draw_observe_header(self, context) -> None:
         return
     row.alert = True
     row.label(text="安全观察中", icon="HIDE_OFF")
-    row.operator("dshbb.send_selection_to_dsh", text="发送选中给 AI", icon="EXPORT")
     row.operator("dshbb.observe_takeover", text="暂停 AI 并接管", icon="PAUSE")
     row.operator("dshbb.toggle_observe_mode", text="退出观察", icon="X")
 

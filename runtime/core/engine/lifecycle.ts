@@ -21,7 +21,6 @@ export const MAIN_THREAD_CMDS = new Set<string>([
   'bpy_api_lookup',
   'get_activity_state',
   'get_selection',
-  'send_selection_to_dsh',
 ])
 
 export function createEngineMetrics(): EngineMetrics {

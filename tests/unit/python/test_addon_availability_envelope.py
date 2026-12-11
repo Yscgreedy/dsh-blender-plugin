@@ -52,9 +52,9 @@ def test_unknown_command_is_an_addon_failure():
     _assert_envelope(out, "addon", "unknown_command")
     assert out["message"] == "Unknown command type: definitely_not_a_command"
     assert out["root_cause"] == out["message"]
-    # the command counts stay 25 registered / 26 wire; the envelope reports them
-    assert out["evidence"]["registered"] == 25
-    assert out["evidence"]["wire"] == 26
+    # the command counts stay 23 registered / 24 wire; the envelope reports them
+    assert out["evidence"]["registered"] == 23
+    assert out["evidence"]["wire"] == 24
     assert out["evidence"]["command"] == "definitely_not_a_command"
 
 

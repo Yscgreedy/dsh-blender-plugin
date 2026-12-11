@@ -99,13 +99,13 @@ describe('live HTTP route contract', () => {
     } catch (e) {}
   })
 
-  it('advertises exactly the 29 supported routes at startup', () => {
+  it('advertises exactly the 26 supported routes at startup', () => {
     const line = stdout.split('\n').find((entry) => entry.includes('(routes: '))
     expect(line).toBeTruthy()
     const routes = line!.split('(routes: ')[1].replace(/\)$/, '').trim().split(/\s+/)
-    expect(routes).toHaveLength(29)
+    expect(routes).toHaveLength(26)
     expect(routes).toContain('/health')
-    expect(routes).toContain('/host/selection/consume')
+    expect(routes).toContain('/host/state')
     expect(routes).not.toContain('/stream.mjpg')
   })
 
@@ -190,35 +190,7 @@ describe('live HTTP route contract', () => {
     expect(released.lease.active).toBe(false)
   })
 
-  it('stores, lists, and consumes a native selection event', async () => {
-    const put = await fetch('http://127.0.0.1:' + port + '/host/selection', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        selection: { names: ['Cube', 'Camera'], count: 2 },
-        scene: { name: 'Scene' },
-      }),
-    })
-    expect(put.status).toBe(200)
-    const stored = (await put.json()) as any
-    expect(stored.ok).toBe(true)
-    expect(stored.seq).toBeGreaterThan(0)
-
-    const latest = (await (
-      await fetch('http://127.0.0.1:' + port + '/host/selection/latest')
-    ).json()) as any
-    expect(latest.ok).toBe(true)
-    expect(latest.selection.names).toEqual(['Cube', 'Camera'])
-
-    const consumed = (await (
-      await fetch('http://127.0.0.1:' + port + '/host/selection/consume', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ seq: stored.seq }),
-      })
-    ).json()) as any
-    expect(consumed.ok).toBe(true)
-
+  it('returns 404 without CORS on unknown /host routes', async () => {
     const unknown = await fetch('http://127.0.0.1:' + port + '/host/nope')
     expect(unknown.status).toBe(404)
     expect(unknown.headers.get('access-control-allow-origin')).toBeNull()

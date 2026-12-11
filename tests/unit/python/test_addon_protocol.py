@@ -15,8 +15,8 @@ compat = importlib.import_module("extension.dsh_blender_bridge.compat")
 BASE_COMMANDS = [
     "get_scene_info", "get_world_state_snapshot", "get_addon_info", "get_object_info",
     "get_viewport_screenshot", "execute_code", "describe_node_type", "bpy_api_lookup",
-    "get_activity_state", "get_selection", "send_selection_to_dsh",
-    "get_collections", "send_collection_to_dsh",
+    "get_activity_state", "get_selection",
+    "get_collections",
     "get_polyhaven_status", "get_hyper3d_status", "get_sketchfab_status", "get_polypizza_status",
     "get_hunyuan3d_status",
 ]
@@ -37,12 +37,12 @@ GATED_GROUPS = {
 }
 
 
-def test_registry_has_exactly_25_ordered_unique_commands():
-    assert len(registry.COMMAND_NAMES) == 25
-    assert len(set(registry.COMMAND_NAMES)) == 25
+def test_registry_has_exactly_23_ordered_unique_commands():
+    assert len(registry.COMMAND_NAMES) == 23
+    assert len(set(registry.COMMAND_NAMES)) == 23
     assert list(registry.COMMAND_NAMES) == ALL_COMMANDS
     assert "ping" not in registry.COMMAND_NAMES
-    assert sum(len(names) for _group, names in registry.COMMAND_GROUPS) == 25
+    assert sum(len(names) for _group, names in registry.COMMAND_GROUPS) == 23
 
 
 def test_command_groups_are_base_plus_five_gates():
@@ -70,7 +70,6 @@ def test_pause_safe_commands_are_exactly_the_read_only_whitelist():
     assert protocol.is_pause_safe_command("describe_node_type") is True
     assert protocol.is_pause_safe_command("bpy_api_lookup") is True
     assert protocol.is_pause_safe_command("execute_code") is False
-    assert protocol.is_pause_safe_command("send_selection_to_dsh") is False
     assert protocol.is_pause_safe_command(None) is False
     assert protocol.is_pause_safe_command("") is False
 

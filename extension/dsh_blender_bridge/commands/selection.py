@@ -2,12 +2,10 @@
 
 import bpy
 import time
-import requests
 import os
 
-from ..selection.caps import SELECTION_COLLECTION_ROWS, SELECTION_PAYLOAD_NAMES, SELECTION_PAYLOAD_OBJECTS
+from ..selection.caps import SELECTION_COLLECTION_ROWS, SELECTION_PAYLOAD_OBJECTS
 from ..selection.payload import read_sub_selection
-from ..config import dshbb_backend_url
 from ..recorders.activity import get_activity_tracker
 
 def _scene_meta():
@@ -135,50 +133,6 @@ def build_selection_payload(include_current_command=True):
     }
 
 
-def build_collection_payload(collection_name, include_current_command=True):
-    """Build a payload that sends one *collection* (instead of individual objects).
-
-    返回 None 表示集合不存在。大装配体场景下，发"集合 + 成员数"比发几百个对象名更有用；
-    成员名单仍带前 200 个，客户端文本只展示前若干个。
-    """
-    name = str(collection_name or "").strip()
-    if not name:
-        return None
-    try:
-        collection = bpy.data.collections.get(name)
-    except Exception:
-        collection = None
-    if collection is None:
-        return None
-    try:
-        members = list(collection.objects)
-    except Exception:
-        members = []
-    names = [obj.name for obj in members[:SELECTION_PAYLOAD_NAMES]]
-    try:
-        mode = str(bpy.context.mode)
-    except Exception:
-        mode = "UNKNOWN"
-    return {
-        "v": 1,
-        "source": "blender-addon",
-        "sent_at": int(round(time.time() * 1000)),
-        "selection": {
-            "kind": "collection",
-            "collection": name,
-            "count": len(members),
-            "names": names,
-            "truncated": len(members) > len(names),
-            "active": None,
-            "mode": mode,
-            "objects": _scene_objects_within(members),
-            "collections": [{"name": name, "count": len(members)}],
-        },
-        "scene": _scene_meta(),
-        "activity": get_activity_tracker().snapshot(include_current_command=include_current_command),
-    }
-
-
 def build_collections_payload(limit=200):
     """List scene collections with object counts for the N panel / model query."""
     try:
@@ -211,76 +165,6 @@ def build_collections_payload(limit=200):
             "collections": rows[:limit], "scene": _scene_meta()}
 
 
-def _post_selection_payload(payload, timeout=3.0):
-    """POST one selection payload to the DSH backend (never raises)."""
-    url = dshbb_backend_url() + "/host/selection"
-    result = {"ok": False, "backend_url": url, "payload": payload}
-    try:
-        response = requests.post(url, json=payload, timeout=float(timeout))
-        result["status_code"] = int(response.status_code)
-        try:
-            body = response.json()
-        except Exception:
-            body = None
-        if isinstance(body, dict):
-            result["server"] = body
-            if body.get("seq") is not None:
-                result["seq"] = body.get("seq")
-            if body.get("received_at") is not None:
-                result["received_at"] = body.get("received_at")
-            result["ok"] = bool(response.status_code == 200 and body.get("ok") is True)
-            if not result["ok"]:
-                result["error"] = str(body.get("error") or ("HTTP %s" % response.status_code))
-        else:
-            result["error"] = "HTTP %s（响应不是 JSON）" % response.status_code
-        return result
-    except Exception as exc:
-        result["error"] = str(exc)
-        result["hint"] = ("Gateway 未运行或端口不同：确认 DSH 插件已加载且 127.0.0.1:39877 在监听；"
-                          "可用 DSH_BLENDER_BACKEND_URL 或场景属性 dshbb_backend_url 覆盖")
-        return result
-
-
-def send_selection_to_dsh(timeout=3.0):
-    """POST the current native selection to the DSH backend (used by the N-panel button)."""
-    return _post_selection_payload(build_selection_payload(), timeout)
-
-
-def send_collection_to_dsh(collection_name=None, timeout=3.0):
-    """POST one collection (the whole set) to the DSH backend."""
-    name = collection_name
-    if not name:
-        try:
-            target = getattr(bpy.context.scene, "dshbb_collection_target", None)
-            name = getattr(target, "name", None) if target else None
-        except Exception:
-            name = None
-    payload = build_collection_payload(name)
-    if payload is None:
-        return {"ok": False, "error": "collection_not_found", "collection": name,
-                "hint": "先在 N 面板「集合」下拉里选一个集合，或传 collection 名字"}
-    return _post_selection_payload(payload, timeout)
-
-
-_selection_send_state = {}
-
-
-def record_selection_send(result):
-    global _selection_send_state
-    selection = (result.get("payload") or {}).get("selection") or {}
-    _selection_send_state = {
-        "ok": bool(result.get("ok")),
-        "seq": result.get("seq"),
-        "error": result.get("error"),
-        "backend_url": result.get("backend_url"),
-        "at": time.time(),
-        "count": int(selection.get("count") or 0),
-        "kind": str(selection.get("kind") or "objects"),
-        "collection": selection.get("collection"),
-    }
-    return result
-
-
 class SelectionCommands:
     def get_selection(self):
         """v1.8：当前 Blender 原生选中（名字/类型/活动对象/模式/场景），供模型或面板查询。"""
@@ -296,26 +180,10 @@ class SelectionCommands:
             print(f"Error getting selection: {str(e)}")
             return {"error": str(e)}
 
-    def send_selection_to_dsh(self, timeout: float = 3.0):
-        """v1.8：把当前原生选中 POST 给 DSH 后端（N 面板按钮 / 模型调用同一实现）。"""
-        try:
-            return record_selection_send(send_selection_to_dsh(timeout=timeout))
-        except Exception as e:
-            print(f"Error sending selection to DSH: {str(e)}")
-            return {"ok": False, "error": str(e)}
-
     def get_collections(self, limit: int = 200):
-        """v1.8：列场景集合（名字 / 对象数 / 其中被选中的数量），大装配体先选集合再发送。"""
+        """v1.8：列场景集合（名字 / 对象数 / 其中被选中的数量）。"""
         try:
             return build_collections_payload(limit=limit)
         except Exception as e:
             print(f"Error listing collections: {str(e)}")
             return {"error": str(e)}
-
-    def send_collection_to_dsh(self, collection=None, timeout: float = 3.0):
-        """v1.8：把一个集合整体 POST 给 DSH（集合名缺省取 N 面板下拉的 dshbb_collection_target）。"""
-        try:
-            return record_selection_send(send_collection_to_dsh(collection_name=collection, timeout=timeout))
-        except Exception as e:
-            print(f"Error sending collection to DSH: {str(e)}")
-            return {"ok": False, "error": str(e)}

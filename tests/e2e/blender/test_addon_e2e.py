@@ -77,7 +77,7 @@ def test_extension_installs_and_enables_the_package(blender_run):
     assert enabled["module"] == "bl_ext.user_default.dsh_blender_bridge"
     assert enabled["addon_version"] == [2, 0, 0]
     assert enabled["protocol"] == 12
-    assert enabled["commands"] == 25
+    assert enabled["commands"] == 23
     # The inbound listener port property is gone: the add-on dials the Gateway.
     assert enabled["scene_prop"] is False
     assert enabled["enabled_pair"] == [True, True], enabled
@@ -92,9 +92,9 @@ def test_get_addon_info_contract(blender_run):
     assert info["name"] == "DSH Blender Bridge"
     assert info["addon_version"] == [2, 0, 0]
     assert info["protocol_version"] == 12
-    # 25 registered commands: the handshake capabilities derive from
+    # 23 registered commands: the handshake capabilities derive from
     # command_registry.COMMAND_NAMES (D6) rather than a hardcoded 16-name list.
-    assert len(info["capabilities"]) == 25
+    assert len(info["capabilities"]) == 23
     assert info["blender_version"].startswith(("4.2.", "5."))
 
 
@@ -107,26 +107,8 @@ def test_execute_code_runs_a_real_bpy_command(blender_run):
     assert "MESH" in detail["cube_types"]
 
 
-def test_selection_is_posted_to_the_backend(blender_run):
+def test_selection_query_in_live_blender(blender_run):
     detail = harness.check(blender_run, "selection_send")["detail"]
-    response = detail["response"]
-    assert response["status"] == "success"
-    posted = response["result"]
-    assert posted["ok"] is True
-    assert posted["seq"] == 1
-    assert posted["backend_url"].startswith("http://127.0.0.1:")
-    assert len(detail["posted"]) == 1
-    record = detail["posted"][0]
-    assert record["path"] == "/host/selection"
-    payload = record["json"]
-    assert payload["v"] == 1
-    assert payload["source"] == "blender-addon"
-    assert payload["selection"]["kind"] == "objects"
-    assert payload["selection"]["count"] >= 1
-    assert "Cube" in payload["selection"]["names"]
-    assert payload["scene"]["name"] == "Scene"
-    assert payload["activity"]["source"] == "addon"
-
     query = detail["selection_query"]
     assert query["status"] == "success"
     assert query["result"]["count"] >= 1

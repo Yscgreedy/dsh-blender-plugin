@@ -10,9 +10,7 @@ import importlib
 import json
 import os
 import sys
-import threading
 import traceback
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import addon_utils
 import bpy
@@ -100,43 +98,15 @@ def main():
         return {"response": response, "objects": objects,
                 "cube_types": [obj.type for obj in bpy.data.objects]}
 
-    # 5. Send the native selection to an in-process fake DSH backend.
+    # 5. Query the native selection via get_selection.
     @check("selection_send")
     def _selection():
-        received = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                payload = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                received.append({"path": self.path, "json": json.loads(payload.decode("utf-8"))})
-                body = json.dumps({"ok": True, "seq": 1, "received_at": "t10"}).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *args):
-                pass
-
-        httpd = HTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        try:
-            bpy.context.scene.dshbb_backend_url = "http://127.0.0.1:%d" % httpd.server_port
-            bpy.ops.object.select_all(action="SELECT")
-            if bpy.context.object is not None:
-                bpy.context.view_layer.objects.active = bpy.context.object
-            response = server.execute_command({"type": "send_selection_to_dsh", "params": {}})
-            query = server.execute_command({"type": "get_selection", "params": {}})
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
-            bpy.context.scene.dshbb_backend_url = ""
+        bpy.ops.object.select_all(action="SELECT")
+        if bpy.context.object is not None:
+            bpy.context.view_layer.objects.active = bpy.context.object
+        query = server.execute_command({"type": "get_selection", "params": {}})
         return {
-            "response": response,
             "selection_query": query,
-            "posted": received,
         }
 
     # 6. Pause gate: writes rejected, reads still served.

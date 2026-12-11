@@ -21,8 +21,8 @@ command_registry = importlib.import_module("extension.dsh_blender_bridge.command
 BASE_COMMANDS = [
     "get_scene_info", "get_world_state_snapshot", "get_addon_info", "get_object_info",
     "get_viewport_screenshot", "execute_code", "describe_node_type", "bpy_api_lookup",
-    "get_activity_state", "get_selection", "send_selection_to_dsh",
-    "get_collections", "send_collection_to_dsh",
+    "get_activity_state", "get_selection",
+    "get_collections",
     "get_polyhaven_status", "get_hyper3d_status", "get_sketchfab_status", "get_polypizza_status",
     "get_hunyuan3d_status",
 ]
@@ -53,12 +53,12 @@ def test_real_get_addon_info_contract():
     assert info["protocol_version"] == 12
     assert info["blender_version"] == "4.2.10"
     # the handshake derives capabilities from the registry, so it is the full
-    # registered command set (25) instead of the old hardcoded 16-name subset.
+    # registered command set (23) instead of the old hardcoded 16-name subset.
     assert info["capabilities"] == sorted(command_registry.COMMAND_NAMES)
-    assert len(info["capabilities"]) == 25
+    assert len(info["capabilities"]) == 23
 
 
-def test_all_25_contract_commands_dispatch(monkeypatch):
+def test_all_23_contract_commands_dispatch(monkeypatch):
     server = _server(monkeypatch)
     _patch_dispatch_targets(server)
     for name in ("dshbb_use_polyhaven", "dshbb_use_hyper3d", "dshbb_use_sketchfab",
@@ -73,7 +73,7 @@ def test_all_25_contract_commands_dispatch(monkeypatch):
         else:
             assert response["result"] == {"handled": name}, name
 
-    assert len(ALL_COMMANDS) == len(command_registry.COMMAND_NAMES) == 25
+    assert len(ALL_COMMANDS) == len(command_registry.COMMAND_NAMES) == 23
 
 
 def test_unknown_command_and_handler_exception_shapes(monkeypatch):
@@ -118,7 +118,6 @@ def test_pause_gate_blocks_writes_but_allows_reads_and_ping(monkeypatch):
             "handled": "get_scene_info",
         }
         assert server.execute_command({"type": "get_polyhaven_status", "params": {}})["status"] == "success"
-        assert server.execute_command({"type": "send_selection_to_dsh", "params": {}})["error"] == "AI_PAUSED"
     finally:
         bpy.context.scene.dshbb_ai_paused = False
 

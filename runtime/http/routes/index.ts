@@ -47,9 +47,6 @@ export const CONTRACT_ROUTES = [
   '/host/jobs',
   '/host/jobs/log',
   '/host/state',
-  '/host/selection',
-  '/host/selection/latest',
-  '/host/selection/consume',
 ]
 
 export function createRoutes(E: HttpRouteDeps): RouteDef[] {

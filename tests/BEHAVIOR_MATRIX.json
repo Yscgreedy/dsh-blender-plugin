@@ -1,7 +1,7 @@
 {
   "schema": "dsh-behavior-matrix/1",
-  "generatedAt": "2026-12-06T04:12:31.126Z",
-  "node": "v24.14.0",
+  "generatedAt": "2026-12-10T14:39:46.700Z",
+  "node": "v26.15.0",
   "pluginVersion": "3.3.1",
   "generatedBy": "node scripts/check-behavior-matrix.mjs --generate",
   "generators": {
@@ -83,7 +83,7 @@
         "tool": "blender_see",
         "aspect": "success",
         "status": "PASS",
-        "evidence": "SEE viewport · 1024x576 · 0ms · 70B · hash 3766854d · 场景与用户视口均未改动"
+        "evidence": "SEE viewport · 1024x576 · 2ms · 70B · hash 3766854d · 场景与用户视口均未改动"
       },
       {
         "tool": "blender_job",
@@ -143,19 +143,19 @@
         "tool": "blender_session",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: 后端不可用（127.0.0.1:52788）"
+        "evidence": "resolve: 后端不可用（127.0.0.1:62971）"
       },
       {
         "tool": "blender_tx",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: 后端不可用（127.0.0.1:52790）"
+        "evidence": "resolve: 后端不可用（127.0.0.1:62973）"
       },
       {
         "tool": "blender_op",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:52792）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:62975）"
       },
       {
         "tool": "blender_py",
@@ -173,13 +173,13 @@
         "tool": "blender_job",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:52798）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:62981）"
       },
       {
         "tool": "blender_inspect",
         "aspect": "backendUnreachable",
         "status": "PASS",
-        "evidence": "resolve: Gateway 不可用（127.0.0.1:52800）"
+        "evidence": "resolve: Gateway 不可用（127.0.0.1:62983）"
       },
       {
         "tool": "blender_session",
@@ -356,7 +356,7 @@
     ]
   },
   "routes": {
-    "count": 29,
+    "count": 26,
     "contractRoutes": [
       "/health",
       "/status",
@@ -383,10 +383,7 @@
       "/host/scene-items",
       "/host/jobs",
       "/host/jobs/log",
-      "/host/state",
-      "/host/selection",
-      "/host/selection/latest",
-      "/host/selection/consume"
+      "/host/state"
     ],
     "aspects": [
       {
@@ -415,12 +412,12 @@
         "description": "/host/* 的 Origin 白名单与预检（非 host 路由按契约无 CORS）"
       }
     ],
-    "cells": 145,
+    "cells": 130,
     "summary": {
-      "total": 145,
-      "pass": 119,
-      "notApplicable": 26,
-      "invalidRequests": 29,
+      "total": 130,
+      "pass": 107,
+      "notApplicable": 23,
+      "invalidRequests": 26,
       "invalidRequestsProducing500": 0
     },
     "rows": [
@@ -428,7 +425,7 @@
         "route": "/health",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true lease.active=false backend.pid=55520"
+        "evidence": "200 application/json · ok=true lease.active=false backend.pid=21992"
       },
       {
         "route": "/status",
@@ -440,7 +437,7 @@
         "route": "/doctor",
         "aspect": "normal",
         "status": "PASS",
-        "evidence": "200 application/json · ok=true config.http=127.0.0.1:52810"
+        "evidence": "200 application/json · ok=true config.http=127.0.0.1:62992"
       },
       {
         "route": "/launch",
@@ -579,24 +576,6 @@
         "aspect": "normal",
         "status": "PASS",
         "evidence": "200 application/json · ok=true channel/jobs 存在（纯内存视图）"
-      },
-      {
-        "route": "/host/selection",
-        "aspect": "normal",
-        "status": "PASS",
-        "evidence": "200 application/json · ok=true seq=1"
-      },
-      {
-        "route": "/host/selection/latest",
-        "aspect": "normal",
-        "status": "PASS",
-        "evidence": "200 application/json · ok=true seq=2 unconsumed=true"
-      },
-      {
-        "route": "/host/selection/consume",
-        "aspect": "normal",
-        "status": "PASS",
-        "evidence": "200 application/json · ok=true consumed_seq=3"
       },
       {
         "route": "/health",
@@ -753,24 +732,6 @@
         "aspect": "invalidInput",
         "status": "PASS",
         "evidence": "正常 GET→200；DELETE→404 hostJson（非 500）；补探状态=200"
-      },
-      {
-        "route": "/host/selection",
-        "aspect": "invalidInput",
-        "status": "PASS",
-        "evidence": "malformed JSON→400 json invalid_payload；GET→404（非 500）；补探状态=404"
-      },
-      {
-        "route": "/host/selection/latest",
-        "aspect": "invalidInput",
-        "status": "PASS",
-        "evidence": "正常 GET→200；DELETE→404（非 500）；补探状态=200"
-      },
-      {
-        "route": "/host/selection/consume",
-        "aspect": "invalidInput",
-        "status": "PASS",
-        "evidence": "非法 seq→400 json invalid_seq；malformed JSON→400（非 500）；补探状态=404"
       },
       {
         "route": "/status",
@@ -933,27 +894,6 @@
         "reason": "已移除路由，恒 410"
       },
       {
-        "route": "/host/selection",
-        "aspect": "errorMapping",
-        "status": "N/A",
-        "evidence": "无 engine 调用点，错误路径不适用",
-        "reason": "纯内存 selectionStore.put，无 engine 依赖"
-      },
-      {
-        "route": "/host/selection/latest",
-        "aspect": "errorMapping",
-        "status": "N/A",
-        "evidence": "无 engine 调用点，错误路径不适用",
-        "reason": "纯内存 selectionStore.snapshot，无 engine 依赖"
-      },
-      {
-        "route": "/host/selection/consume",
-        "aspect": "errorMapping",
-        "status": "N/A",
-        "evidence": "无 engine 调用点，错误路径不适用",
-        "reason": "纯内存 selectionStore.consume，无 engine 依赖"
-      },
-      {
         "route": "/health",
         "aspect": "lease",
         "status": "PASS",
@@ -1110,24 +1050,6 @@
         "evidence": "租约被他人持有仍放行→200（application/json; charset=utf-8）"
       },
       {
-        "route": "/host/selection",
-        "aspect": "lease",
-        "status": "PASS",
-        "evidence": "租约被他人持有仍放行→200（application/json; charset=utf-8）"
-      },
-      {
-        "route": "/host/selection/latest",
-        "aspect": "lease",
-        "status": "PASS",
-        "evidence": "租约被他人持有仍放行→200（application/json; charset=utf-8）"
-      },
-      {
-        "route": "/host/selection/consume",
-        "aspect": "lease",
-        "status": "PASS",
-        "evidence": "租约被他人持有仍放行→200（application/json; charset=utf-8）"
-      },
-      {
         "route": "/health",
         "aspect": "cors",
         "status": "PASS",
@@ -1165,24 +1087,6 @@
       },
       {
         "route": "/host/state",
-        "aspect": "cors",
-        "status": "PASS",
-        "evidence": "OPTIONS→204 + ACAO 白名单；GET 本机 origin 回显；evil origin 无 ACAO"
-      },
-      {
-        "route": "/host/selection",
-        "aspect": "cors",
-        "status": "PASS",
-        "evidence": "OPTIONS→204 + ACAO 白名单；GET 本机 origin 回显；evil origin 无 ACAO"
-      },
-      {
-        "route": "/host/selection/latest",
-        "aspect": "cors",
-        "status": "PASS",
-        "evidence": "OPTIONS→204 + ACAO 白名单；GET 本机 origin 回显；evil origin 无 ACAO"
-      },
-      {
-        "route": "/host/selection/consume",
         "aspect": "cors",
         "status": "PASS",
         "evidence": "OPTIONS→204 + ACAO 白名单；GET 本机 origin 回显；evil origin 无 ACAO"
@@ -1323,9 +1227,9 @@
     ]
   },
   "commands": {
-    "registered": 25,
-    "wire": 26,
-    "catalog": 25,
+    "registered": 23,
+    "wire": 24,
+    "catalog": 23,
     "wireCommands": [
       "bpy_api_lookup",
       "describe_node_type",
@@ -1350,9 +1254,7 @@
       "poll_rodin_job_status",
       "search_polyhaven_assets",
       "search_polypizza_models",
-      "search_sketchfab_models",
-      "send_collection_to_dsh",
-      "send_selection_to_dsh"
+      "search_sketchfab_models"
     ],
     "catalogOnly": [],
     "registryOnly": [],
@@ -1470,18 +1372,6 @@
       },
       {
         "index": 11,
-        "command": "send_selection_to_dsh",
-        "params": {
-          "timeout": 1
-        },
-        "gate": null,
-        "pause_safe": false,
-        "catalog": "catalog",
-        "handler": "extension.dsh_blender_bridge.commands.selection.SelectionCommands.send_selection_to_dsh",
-        "envelope": "flat success {status:success,result} / error {status:error,message}"
-      },
-      {
-        "index": 12,
         "command": "get_collections",
         "params": {
           "limit": 5
@@ -1493,20 +1383,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 13,
-        "command": "send_collection_to_dsh",
-        "params": {
-          "collection": "SetA",
-          "timeout": 1
-        },
-        "gate": null,
-        "pause_safe": false,
-        "catalog": "catalog",
-        "handler": "extension.dsh_blender_bridge.commands.selection.SelectionCommands.send_collection_to_dsh",
-        "envelope": "flat success {status:success,result} / error {status:error,message}"
-      },
-      {
-        "index": 14,
+        "index": 12,
         "command": "get_polyhaven_status",
         "params": {},
         "gate": null,
@@ -1516,7 +1393,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 15,
+        "index": 13,
         "command": "get_hyper3d_status",
         "params": {},
         "gate": null,
@@ -1526,7 +1403,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 16,
+        "index": 14,
         "command": "get_sketchfab_status",
         "params": {},
         "gate": null,
@@ -1536,7 +1413,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 17,
+        "index": 15,
         "command": "get_polypizza_status",
         "params": {},
         "gate": null,
@@ -1546,7 +1423,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 18,
+        "index": 16,
         "command": "get_hunyuan3d_status",
         "params": {},
         "gate": null,
@@ -1556,7 +1433,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 19,
+        "index": 17,
         "command": "get_polyhaven_categories",
         "params": {
           "asset_type": "models"
@@ -1568,7 +1445,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 20,
+        "index": 18,
         "command": "search_polyhaven_assets",
         "params": {
           "asset_type": "models"
@@ -1580,7 +1457,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 21,
+        "index": 19,
         "command": "poll_rodin_job_status",
         "params": {
           "subscription_key": "sub-1"
@@ -1592,7 +1469,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 22,
+        "index": 20,
         "command": "search_sketchfab_models",
         "params": {
           "query": "chair"
@@ -1604,7 +1481,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 23,
+        "index": 21,
         "command": "get_sketchfab_model_preview",
         "params": {
           "uid": "uid-1"
@@ -1616,7 +1493,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 24,
+        "index": 22,
         "command": "search_polypizza_models",
         "params": {
           "query": "chair"
@@ -1628,7 +1505,7 @@
         "envelope": "flat success {status:success,result} / error {status:error,message}"
       },
       {
-        "index": 25,
+        "index": 23,
         "command": "poll_hunyuan_job_status",
         "params": {
           "job_id": "job-1"
@@ -1642,8 +1519,8 @@
     ]
   },
   "behaviorMatrix": {
-    "total": 380,
-    "covered": 378,
+    "total": 375,
+    "covered": 373,
     "planned": 0,
     "exempt": 2
   }

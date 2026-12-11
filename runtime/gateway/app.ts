@@ -3,7 +3,6 @@
 import http from 'node:http'
 import type { Server } from 'node:http'
 import { createEngine, engineProvenance } from '../engine.js'
-import { createSelectionStore } from '../selectionstore.js'
 import { CFG, describeConfig } from '../config.js'
 import { HOST, stats, pushRtt, rttView, reqCounts, bump } from '../http/config.js'
 import { json, streamJson, readBody, hostJson, hostErrText } from '../http/response.js'
@@ -376,7 +375,6 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
   const addonClient = new GatewayAddonClient(addonGateway)
   installPresencePublisher(addonClient)
   const engine = createEngine({ addonClient: addonClient as unknown as AddonClient })
-  const selectionStore = createSelectionStore()
   const sessionRegistry = new SessionRegistry(
     () =>
       (gatewayInstances(addonClient) || []).map((x) => ({
@@ -423,7 +421,6 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
     addon: addonClient,
     gatewayOwner: () => app.owner,
     engine,
-    selectionStore,
     PORT: port,
     HOST: host,
     stats,

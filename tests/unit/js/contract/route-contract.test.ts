@@ -43,17 +43,15 @@ const REQUIRED = [
   '/cmd',
   '/act',
   '/host/scene-items',
-  '/host/selection/latest',
-  '/host/selection/consume',
   '/host/state',
   '/host/jobs',
   '/host/jobs/log',
 ]
 
 describe('backend route contract', () => {
-  it('keeps the stable HTTP route set (29 paths)', () => {
-    expect(CONTRACT_ROUTES).toHaveLength(29)
-    expect(new Set(CONTRACT_ROUTES).size).toBe(29)
+  it('keeps the stable HTTP route set (26 paths)', () => {
+    expect(CONTRACT_ROUTES).toHaveLength(26)
+    expect(new Set(CONTRACT_ROUTES).size).toBe(26)
     for (const required of REQUIRED) expect(CONTRACT_ROUTES, required).toContain(required)
     expect(CONTRACT_ROUTES).toContain('/frame')
     expect(CONTRACT_ROUTES).toContain('/frame.png')

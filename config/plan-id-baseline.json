@@ -1,11 +1,11 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-12-06T01:15:56.300Z",
+  "generatedAt": "2026-12-10T14:39:47.648Z",
   "mode": "warn",
   "totals": {
-    "all": 1784,
-    "exempt": 1784,
+    "all": 1777,
+    "exempt": 1777,
     "residual": 0
   },
   "byPrefix": {},
@@ -77,8 +77,8 @@
       "residual": 0
     },
     "docs/宿主集成-接口契约-v2.3增补.md": {
-      "count": 52,
-      "exempt": 52,
+      "count": 50,
+      "exempt": 50,
       "residual": 0
     },
     "docs/待办收益审计-2026-11-30.md": {
@@ -327,8 +327,8 @@
       "residual": 0
     },
     "tests/BEHAVIOR_MATRIX.md": {
-      "count": 315,
-      "exempt": 315,
+      "count": 310,
+      "exempt": 310,
       "residual": 0
     },
     "tests/MIGRATION.md": {

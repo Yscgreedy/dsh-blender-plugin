@@ -18,9 +18,9 @@ mixins / recorders lazily to keep this module free of import cycles.
 
 from typing import NamedTuple, Optional
 
-# Registered commands = 25. Wire commands = these 25 + ping (26).
-REGISTERED_COMMAND_COUNT = 25
-WIRE_COMMAND_COUNT = 26
+# Registered commands = 23. Wire commands = these 23 + ping (24).
+REGISTERED_COMMAND_COUNT = 23
+WIRE_COMMAND_COUNT = 24
 
 GROUP_ORDER = ("base", "polyhaven", "hyper3d", "sketchfab", "polypizza", "hunyuan")
 
@@ -81,9 +81,7 @@ REGISTERED_COMMANDS = (
     _command("bpy_api_lookup", ("query",)),
     _command("get_activity_state"),
     _command("get_selection"),
-    _command("send_selection_to_dsh", ("timeout",)),
     _command("get_collections", ("limit",)),
-    _command("send_collection_to_dsh", ("collection", "timeout")),
     _command("get_polyhaven_status"),
     _command("get_hyper3d_status"),
     _command("get_sketchfab_status"),

@@ -129,7 +129,6 @@ describe('optional client services', () => {
     expect(mod.inject).toEqual(['slots'])
     const source = fs.readFileSync(BUNDLE, 'utf8')
     expect(source).toContain('conversation.input.dock')
-    expect(source).toContain('blender-selection-bridge')
     expect(source).toContain('blender-session-chip')
     expect(source).toContain('sidebar.right.pane.tab')
     expect(source).toContain('sidebar.right.pane.tab.title')
@@ -140,20 +139,12 @@ describe('optional client services', () => {
     expect(source).not.toContain("id: 'blender-session-panel'")
   })
 
-  it('registers the bridge and the one-line chip without any optional service', () => {
+  it('registers the one-line chip without any optional service', () => {
     const mod = loadModule()
     const host = makeHost()
     expect(() => mod.apply(host.ctx)).not.toThrow()
-    expect(host.docks).toHaveLength(2)
-    const bridge = host.docks.find((d) => d.options.id === 'blender-selection-bridge')
+    expect(host.docks).toHaveLength(1)
     const chip = host.docks.find((d) => d.options.id === 'blender-session-chip')
-    expect(bridge.options).toMatchObject({
-      name: 'conversation.input.dock',
-      id: 'blender-selection-bridge',
-      order: 90,
-    })
-    expect(bridge.options.inject).toBeTypeOf('function')
-    expect(bridge.component).toBeTruthy()
     expect(chip.options).toMatchObject({
       name: 'conversation.input.dock',
       id: 'blender-session-chip',
@@ -212,11 +203,11 @@ describe('optional client services', () => {
     const host = makeHost()
     mod.apply(host.ctx)
     mod.apply(host.ctx)
-    expect(host.docks).toHaveLength(2)
+    expect(host.docks).toHaveLength(1)
     const reset = host.effects.find((effect) => String(effect.name).includes('reset apply guard'))
     expect(reset).toBeTruthy()
     reset!.callback()()
     mod.apply(host.ctx)
-    expect(host.docks).toHaveLength(4)
+    expect(host.docks).toHaveLength(2)
   })
 })

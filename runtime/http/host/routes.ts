@@ -1,7 +1,6 @@
 // /host 路由处理器
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { stats } from '../config.js'
-import { hostCorsHeaders, readBody } from '../response.js'
+import { hostCorsHeaders } from '../response.js'
 import { trimJob, clampIntParam } from '../jobs.js'
 import { handleSceneItems, hostStateView } from './scene-items.js'
 import type { HostRoutesDeps } from './index.js'
@@ -75,34 +74,6 @@ async function handleHostJobsLog(
   )
 }
 
-async function readJsonPayload(req: IncomingMessage): Promise<unknown> {
-  const raw = await readBody(req)
-  try {
-    return JSON.parse(raw)
-  } catch (e) {
-    return null
-  }
-}
-
-async function handleSelectionPost(
-  E: HostRoutesDeps,
-  req: IncomingMessage,
-  res: ServerResponse,
-  origin: unknown,
-): Promise<void> {
-  const { selectionStore, hostJson } = E
-  const payload = await readJsonPayload(req)
-  const t0 = Date.now()
-  const stored = selectionStore.put(payload)
-  if (!stored.ok) {
-    hostJson(res, 400, { ok: false, error: stored.error || 'invalid_payload' }, origin)
-    return
-  }
-  stats.selections = (stats.selections || 0) + 1
-  stats.lastSelectionMs = Date.now() - t0
-  hostJson(res, 200, stored, origin)
-}
-
 export async function handleHost(
   E: HostRoutesDeps,
   req: IncomingMessage,
@@ -110,7 +81,7 @@ export async function handleHost(
   url: URL,
   p: string,
 ): Promise<void> {
-  const { selectionStore, hostJson } = E
+  const { hostJson } = E
   const origin: unknown = req.headers.origin || null
   // §1.1 CORS 预检：204 空体
   if (req.method === 'OPTIONS') {
@@ -135,22 +106,6 @@ export async function handleHost(
   // v2.6.1：通道 / 租约 / 渲染 / 作业 / AI 暂停一次给全（零 Blender 往返）
   if (req.method === 'GET' && p === '/host/state') {
     hostJson(res, 200, hostStateView(E), origin)
-    return
-  }
-  if (req.method === 'POST' && p === '/host/selection') {
-    await handleSelectionPost(E, req, res, origin)
-    return
-  }
-  if (req.method === 'GET' && p === '/host/selection/latest') {
-    hostJson(res, 200, selectionStore.snapshot(), origin)
-    return
-  }
-  if (req.method === 'POST' && p === '/host/selection/consume') {
-    const payload = await readJsonPayload(req)
-    const payloadRec: Record<string, unknown> =
-      payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
-    const consumed = selectionStore.consume(payloadRec.seq, payloadRec)
-    hostJson(res, consumed.ok ? 200 : 400, consumed, origin)
     return
   }
   hostJson(res, 404, { ok: false, error: 'not found', path: p }, origin)
