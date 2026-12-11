@@ -55,3 +55,20 @@ def test_judge_keeps_fail_when_ref_mask_is_valid():
     )
     assert verdict == "fail"
     assert len(reasons) >= 1
+
+
+def test_otsu_midpoint_tiebreak_avoids_false_degeneration_on_clean_white_bg():
+    import numpy as np
+    from runtime.py.render.qc_impl import align as qc_align
+    from runtime.py.render.visualreport_impl import image as vr_img
+
+    # Clean dark square (0.18) on pure white (1.0), matching E2E visualreport.square_img
+    img = np.ones((160, 160, 3), dtype=np.float32)
+    img[35:125, 35:125, :] = 0.18
+
+    _, vr_info = vr_img._mask_auto_own(img)
+    _, qc_info = qc_align.qc_mask_auto(img)
+    assert vr_info["thr"] > 0.30
+    assert qc_info["thr"] > 0.30
+    assert vr_proc._otsu_degenerated(vr_info, vr_info) is False
+    assert vr_proc._otsu_degenerated(qc_info, qc_info) is False

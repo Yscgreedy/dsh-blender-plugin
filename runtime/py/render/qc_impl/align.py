@@ -91,7 +91,9 @@ def _otsu(vals, bins=64):
     mu0 = s0 / np.maximum(w0, 1e-9)
     mu1 = (st - s0) / np.maximum(w1, 1e-9)
     var = w0 * w1 * (mu0 - mu1) ** 2
-    k = int(np.nanargmax(var))
+    mx = float(np.nanmax(var))
+    ties = np.nonzero(var >= mx - 1e-12)[0]
+    k = int(ties[len(ties) // 2]) if len(ties) else int(np.nanargmax(var))
     return float((edges[k] + edges[k + 1]) / 2.0)
 
 
@@ -371,4 +373,3 @@ def qc_metrics(ref_mask, ren_mask, iou=None, inter=None, union=None):
             "missing_px": missing, "extra_px": extra,
             "missing_frac": round(missing / max(1, sa), 4), "extra_frac": round(extra / max(1, sb), 4),
             "boundary": _boundary_dist(a, b)}
-
