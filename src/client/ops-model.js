@@ -44,12 +44,24 @@ var CONNECTION_TONE_LABELS = {
  * 连接区标题下的一排状态胶囊，每条是 [色调, 文字, key]；读到了快照才给。
  * `lastOkAgeMs` 是「上一次成功命令多久以前」—— 空闲时会一直涨，不是心跳，不拿它判通道好坏。
  */
+/** 仅在没有更晚的成功命令时才把 lastError 当成「当前出错」，避免连上后红灯一直挂着。 */
+function hasActiveChannelError(chan) {
+  if (!chan || !chan.lastError) return false
+  var okAge = chan.lastOkAgeMs
+  var errAge = chan.lastErrorAgeMs
+  if (okAge !== null && okAge !== undefined && errAge !== null && errAge !== undefined) {
+    if (Number(okAge) < Number(errAge)) return false
+  }
+  return true
+}
+
 function connectionStates(chan, lease, render, tone) {
   var chanOk = chan.lastOkAgeMs !== null && chan.lastOkAgeMs !== undefined
+  var chanErr = hasActiveChannelError(chan)
   return [
     [
-      chan.lastError ? 'err' : chanOk ? 'ok' : 'idle',
-      chan.lastError ? '通道出错' : channelLabel({ lastOkAgeMs: chan.lastOkAgeMs }),
+      chanErr ? 'err' : chanOk ? 'ok' : 'idle',
+      chanErr ? '通道出错' : channelLabel({ lastOkAgeMs: chan.lastOkAgeMs }),
       'channel',
     ],
     [chan.aiPaused === true && 'warn', 'AI 已暂停', 'ai-paused'],
@@ -106,7 +118,8 @@ function panelOpsModel(ops, now) {
   var errors = Array.isArray(o.errors) ? o.errors : []
   var problems = []
   for (var e = 0; e < errors.length && problems.length < 3; e++) problems.push(String(errors[e]))
-  if (chan.lastError) problems.push('通道最后错误：' + String(chan.lastError).slice(0, 160))
+  if (hasActiveChannelError(chan))
+    problems.push('通道最后错误：' + String(chan.lastError).slice(0, 160))
   if (chan.diagnosis) problems.push('诊断：' + String(chan.diagnosis))
 
   var rawJobs = Array.isArray(jb.jobs) ? jb.jobs : []
@@ -146,11 +159,16 @@ function panelOpsModel(ops, now) {
         : []
     var diagnosis = doc.diagnosis && typeof doc.diagnosis === 'object' ? doc.diagnosis : null
     var workDir = cfg.workDir && typeof cfg.workDir === 'object' ? cfg.workDir : {}
+    var blenderVersion = blender.version ? String(blender.version) : ''
+    var blenderExe = blender.exe ? String(blender.exe) : ''
+    var blenderLine = [blenderVersion, blenderExe && shortPath(blenderExe)]
+      .filter(Boolean)
+      .join(' · ')
     var pairs = [
       ['HTTP', String(cfg.http || '')],
       ['Gateway', String(cfg.gateway || '')],
       ['工作目录', String(workDir.win || workDir.wsl || '')],
-      ['Blender', cfg.blenderExe ? shortPath(String(cfg.blenderExe)) : ''],
+      ['Blender', blenderLine ? '' : cfg.blenderExe ? shortPath(String(cfg.blenderExe)) : ''],
       ['配置文件', cfg.configFile ? shortPath(String(cfg.configFile)) : '（默认）'],
       ['租约 TTL', cfg.leaseTtlMs ? msLabel(Number(cfg.leaseTtlMs)) : ''],
       ['平台', String(cfg.platform || '') + (cfg.distro ? '/' + String(cfg.distro) : '')],
@@ -168,8 +186,6 @@ function panelOpsModel(ops, now) {
         ? null
         : Number(addon.ready_instances)
     var instanceId = addon.instanceId ? String(addon.instanceId) : ''
-    var blenderVersion = blender.version ? String(blender.version) : ''
-    var blenderExe = blender.exe ? String(blender.exe) : ''
     var ageLabel = diag.ts
       ? msLabel(Math.max(0, (Number(now) || Date.now()) - Number(diag.ts))) + '前'
       : ''
@@ -200,9 +216,7 @@ function panelOpsModel(ops, now) {
       ]
         .filter(Boolean)
         .join(' · '),
-      blenderLine: [blenderVersion, blenderExe && shortPath(blenderExe)]
-        .filter(Boolean)
-        .join(' · '),
+      blenderLine: blenderLine,
     }
   }
 
@@ -254,7 +268,7 @@ function panelOpsModel(ops, now) {
       inflight: Number(chan.inflight) || 0,
       lastCmd: String(chan.lastCmd || ''),
       aiPaused: chan.aiPaused === true,
-      channelError: String(chan.lastError || ''),
+      channelError: hasActiveChannelError(chan) ? String(chan.lastError) : '',
       leaseLabel: leaseLabel(lease),
       leaseActive: lease && lease.active === true,
       renderLabel: renderLabel(render),

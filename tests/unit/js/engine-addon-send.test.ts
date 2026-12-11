@@ -72,4 +72,31 @@ describe('installAddonSend', () => {
 
     expect(calls[0].opts).toBeUndefined()
   })
+
+  it('clears lastError and lastErrorAt when a subsequent call succeeds', async () => {
+    let fail = true
+    const addon: AddonClient = {
+      async ensure() {},
+      async send() {
+        if (fail) throw new Error('没有 Blender addon 连接到 Gateway')
+        return { ok: true }
+      },
+      close() {},
+    }
+    const metrics = createEngineMetrics()
+    installAddonSend(addon, metrics, ready)
+
+    await expect(addon.send('execute_code', {})).rejects.toThrow('没有 Blender addon')
+    expect(metrics.errors).toBe(1)
+    expect(metrics.lastError).toContain('没有 Blender addon')
+    expect(metrics.lastErrorAt).not.toBeNull()
+
+    fail = false
+    await addon.send('ping', {})
+    expect(metrics.errors).toBe(1)
+    expect(metrics.lastError).toBeNull()
+    expect(metrics.lastErrorAt).toBeNull()
+    expect(metrics.lastDiagnosis).toBeNull()
+    expect(metrics.lastOkAt).not.toBeNull()
+  })
 })

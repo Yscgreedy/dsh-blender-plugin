@@ -308,7 +308,15 @@ function panelTree(h, view) {
         ),
       )
     if (!model.pending.length && !model.rows.length)
-      children.push(h('div', { key: 'empty', style: PANEL_STYLE.meta }, '0 待批准 · 0 实例'))
+      children.push(
+        h(
+          'div',
+          { key: 'empty', style: PANEL_STYLE.meta },
+          model.readyInstances > 0
+            ? '0 待批准 · 0 已认领（' + model.readyInstances + ' 个 Blender 就绪，待 attach）'
+            : '0 待批准 · 0 实例',
+        ),
+      )
     for (var k = 0; k < model.rows.length; k++) {
       var row = model.rows[k]
       var inst = row.instanceId || row.id

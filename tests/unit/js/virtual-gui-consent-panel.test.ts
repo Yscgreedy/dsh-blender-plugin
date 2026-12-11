@@ -823,7 +823,10 @@ describe('session panel rendering (client half)', () => {
 
   it('0 待批准 · 0 实例：入口仍可达且显示零值', () => {
     const self = clientSelf()
-    const model = self.panelModel(panel(), Date.now())
+    const model = self.panelModel(
+      panel({ resources: { instances: 0, limit: 4, ready_instances: 0, connected: false } }),
+      Date.now(),
+    )
     const tree = self.panelTree(h, {
       model,
       error: '',
@@ -838,6 +841,27 @@ describe('session panel rendering (client half)', () => {
     expect(text).toContain('待批准 0 ｜ 认领 0')
     expect(text).toContain('0 待批准 · 0 实例')
     expect(text).toContain('Blender 会话')
+  })
+
+  it('ready_instances > 0 但尚无认领会话时，明确提示有 Blender 就绪待 attach', () => {
+    const self = clientSelf()
+    const model = self.panelModel(
+      panel({ resources: { instances: 0, limit: 4, ready_instances: 1, connected: true } }),
+      Date.now(),
+    )
+    const tree = self.panelTree(h, {
+      model,
+      error: '',
+      busy: '',
+      collapsed: false,
+      confirmAuto: '',
+      onDecide: () => {},
+      onPolicy: () => {},
+      onToggle: () => {},
+    })
+    const text = treeText(tree)
+    expect(text).toContain('0 待批准 · 0 已认领（1 个 Blender 就绪，待 attach）')
+    expect(text).not.toContain('0 待批准 · 0 实例')
   })
 
   it('auto 二次确认：确认态文案写清后果', () => {
