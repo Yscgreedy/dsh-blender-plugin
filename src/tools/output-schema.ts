@@ -39,10 +39,7 @@ const ERROR_SCHEMA: ValueSchemaSpec = {
   oneOf: [ERROR_OBJECT_SCHEMA, { type: 'string' }, NULL_SCHEMA],
 }
 
-const VERDICT_SCHEMA: ValueSchemaSpec = nullable({
-  type: 'string',
-  enum: ['pass', 'fail', 'degraded'],
-})
+const VERDICT_SCHEMA: ValueSchemaSpec = NULLABLE_STRING
 
 function receiptEnvelopeSchema(extraProperties: ParameterSchemaSpec): ValueSchemaSpec {
   return nullable({
@@ -54,7 +51,7 @@ function receiptEnvelopeSchema(extraProperties: ParameterSchemaSpec): ValueSchem
       ok: NULLABLE_BOOLEAN,
       summary: NULLABLE_STRING,
       data: NULLABLE_OBJECT,
-      warnings: OPEN_ARRAY,
+      warnings: nullable(OPEN_ARRAY),
       evidence: NULLABLE_OBJECT,
       error: ERROR_SCHEMA,
       ...extraProperties,

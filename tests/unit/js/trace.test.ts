@@ -9,6 +9,7 @@ import {
   buildTraceRecord,
   countCodeStats,
   createTraceRecorder,
+  extractRequestMeta,
   mapRouteToTool,
   parseTraceMode,
   redactText,
@@ -687,5 +688,44 @@ describe('scripts/trace-summary.mjs aggregation', () => {
       { top: 10, longLines: 60, longChars: 2500 },
     )
     expect(summary.escapeHatch.py).toBe(1)
+  })
+
+  it('extracts codeLines and codeChars from script_file for /job headless submissions', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trace-script-'))
+    try {
+      const pyFile = path.join(dir, 'build_chair.py')
+      const src = 'import bpy\n\ndef main():\n    return 1\n'
+      fs.writeFileSync(pyFile, src, 'utf8')
+
+      const meta = extractRequestMeta(
+        '/job',
+        JSON.stringify({
+          op: 'submit',
+          kind: 'headless',
+          params: { script_file: pyFile },
+        }),
+        null,
+        false,
+      )
+      expect(meta.lang).toBe('py')
+      expect(meta.codeLines).toBe(3)
+      expect(meta.codeChars).toBe(src.length)
+
+      const missingMeta = extractRequestMeta(
+        '/job',
+        JSON.stringify({
+          op: 'submit',
+          kind: 'headless',
+          params: { script_file: path.join(dir, 'missing.py') },
+        }),
+        null,
+        false,
+      )
+      expect(missingMeta.lang).toBeNull()
+      expect(missingMeta.codeLines).toBeNull()
+      expect(missingMeta.codeChars).toBeNull()
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

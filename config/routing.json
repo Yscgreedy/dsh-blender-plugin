@@ -264,7 +264,7 @@
       "api": "dsh_gate_api",
       "ensure": "ensureGate",
       "timeoutMs": 1800000,
-      "preload": "gate,audit"
+      "preload": "gate,audit,txn,deliver"
     },
     {
       "id": "ext-img",
