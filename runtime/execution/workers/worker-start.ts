@@ -65,7 +65,7 @@ function prepareBootFile(
   }
 }
 
-function buildWorkerArgs(
+export function buildWorkerArgs(
   port: number,
   gpuMode: string,
   engineMode: string,
@@ -77,6 +77,8 @@ function buildWorkerArgs(
   // the user startup file, it does not bypass the positional file argument.
   if (fileWin) args.push(fileWin)
   args.push(
+    '--python-exit-code',
+    '1',
     '--python',
     wslToWin(WORKER_PATH),
     '--',
@@ -93,9 +95,22 @@ function buildWorkerArgs(
   return args
 }
 
-function buildWorkerEnv(opts: Record<string, unknown>): NodeJS.ProcessEnv {
+export function resolveWorkerEngineMode(
+  opts: Record<string, unknown>,
+  fileWin: string | null,
+): string {
+  const raw = opts.engine === undefined || opts.engine === null ? '' : String(opts.engine).trim()
+  if (raw) return raw
+  return fileWin ? 'keep' : 'eevee'
+}
+
+export function buildWorkerEnv(opts: Record<string, unknown>): NodeJS.ProcessEnv {
+  const coreDirWin = path.dirname(wslToWin(WORKER_PATH))
+  const existingPyPath = String(process.env.PYTHONPATH || '').trim()
+  const pyPath = existingPyPath ? `${coreDirWin}${path.delimiter}${existingPyPath}` : coreDirWin
   const childEnv: NodeJS.ProcessEnv = Object.assign({}, process.env, {
     PYTHONIOENCODING: 'utf-8',
+    PYTHONPATH: pyPath,
     DSH_WORKER_FRAME_DIR: String(WIN_TMP),
   })
   if (opts.useUserConfig) {
@@ -192,7 +207,13 @@ function assertWorkerReady(
     const e: Error & { hint?: string } = new Error(
       'worker 未就绪：' + JSON.stringify(info).slice(0, 200),
     )
-    e.hint = 'worker stderr 尾部：' + String(w.stderrTail || '').slice(-500)
+    const stderrTail = String(w.stderrTail || '')
+      .trim()
+      .slice(-500)
+    const stdoutTail = String(w.stdoutTail || '')
+      .trim()
+      .slice(-500)
+    e.hint = stderrTail ? 'worker stderr 尾部：' + stderrTail : 'worker stdout 尾部：' + stdoutTail
     try {
       child.kill('SIGKILL')
     } catch (x) {}
@@ -281,12 +302,10 @@ async function launchWorker(
   }
   const port = Number(opts.port) || w.port
   const gpuMode = String(opts.gpu === undefined || opts.gpu === null ? 'auto' : opts.gpu)
-  const engineMode = String(
-    opts.engine === undefined || opts.engine === null ? 'eevee' : opts.engine,
-  )
-  const bootWin = prepareBootFile(ctx, w, opts)
   const fileWin =
     opts.file === undefined || opts.file === null ? null : String(opts.file).trim() || null
+  const engineMode = resolveWorkerEngineMode(opts, fileWin)
+  const bootWin = prepareBootFile(ctx, w, opts)
   const args = buildWorkerArgs(port, gpuMode, engineMode, bootWin, fileWin)
   const spawnOpts: SpawnOptions = {
     env: buildWorkerEnv(opts),

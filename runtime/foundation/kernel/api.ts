@@ -420,6 +420,8 @@ const ensureGate = async (d: KernelIoDeps) => {
     ensureFix,
     ensureHuman,
     ensureAssembly,
+    ensureTxn,
+    ensureDeliver,
   ]) {
     try {
       await f(d)

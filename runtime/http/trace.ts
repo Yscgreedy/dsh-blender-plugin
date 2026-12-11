@@ -8,6 +8,7 @@ import type { SessionRegistry } from '../core/sessions/registry.js'
 import type { ResolvedTracePolicy } from '../core/sessions/trace-policy.js'
 import type { CallerIdentity } from '../core/sessions/types.js'
 import { isRecord } from '../foundation/json.js'
+import { extractCodePayload } from './trace-code.js'
 
 export type TraceMode = 'off' | '1' | 'verbose'
 
@@ -237,30 +238,7 @@ function extractIrOps(payload: Record<string, unknown>): string[] | null {
   return null
 }
 
-function extractCodePayload(
-  route: string,
-  payload: Record<string, unknown>,
-): { text: string | null; lang: 'py' | 'js' | 'recipe' | null } {
-  const explicitLang = typeof payload.lang === 'string' ? payload.lang.trim().toLowerCase() : ''
-  if (payload.recipe !== undefined && payload.recipe !== null) {
-    const serialized =
-      typeof payload.recipe === 'string' ? payload.recipe : JSON.stringify(payload.recipe)
-    return { text: serialized, lang: 'recipe' }
-  }
-  const rawCode =
-    typeof payload.code === 'string'
-      ? payload.code
-      : typeof payload.script === 'string'
-        ? payload.script
-        : null
-  if (rawCode !== null) {
-    if (explicitLang === 'js') return { text: rawCode, lang: 'js' }
-    if (explicitLang === 'py') return { text: rawCode, lang: 'py' }
-    if (route === '/eval') return { text: rawCode, lang: 'js' }
-    return { text: rawCode, lang: 'py' }
-  }
-  return { text: null, lang: null }
-}
+// extractCodePayload lives in ./trace-code.ts to keep trace.ts within the 600-line budget.
 
 function inferTarget(
   route: string,
