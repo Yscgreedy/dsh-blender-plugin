@@ -1,4 +1,4 @@
-// addon command 目录表（25 条：21 条只读 + 4 条内部传输；ping 仅 wire）
+// addon command 目录表（23 条：21 条只读 + 2 条内部传输；ping 仅 wire）
 //
 // access=read: blender_inspect 可执行、可出现在 help 里。
 // access=internal: 只作为 blender_py / blender_see / host 动作的传输通道，
