@@ -210,9 +210,17 @@ export class SessionRegistry {
 
   claim(
     c: CallerIdentity,
-    opts: { instanceId?: string } = {},
+    opts: { instanceId?: string; force?: boolean } = {},
   ): SessionResult<{ session: Record<string, unknown>; viewer?: boolean; note?: string }> {
     return this.sessionLifecycle.claim(c, opts)
+  }
+
+  /** claim through the live-ping path (#87: `force` reaches the same takeover). */
+  async claimChecked(
+    c: CallerIdentity,
+    opts: { instanceId?: string; force?: boolean } = {},
+  ): Promise<SessionResult<{ session: Record<string, unknown> }>> {
+    return this.sessionLifecycle.claimChecked(c, opts)
   }
 
   async attachChecked(

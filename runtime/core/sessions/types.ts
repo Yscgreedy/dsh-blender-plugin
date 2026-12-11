@@ -401,9 +401,29 @@ export function ownerStaleMs(owner: Owner | null): number {
   return owner && owner.role === 'subagent' ? OWNER_STALE_SUBAGENT_MS : OWNER_TTL_MS
 }
 
-/** True when the owner heartbeat is old enough to be considered gone. */
+/**
+ * True when hostId encodes a local PID (`host-pid-<n>` or `plugin-pid-<n>`)
+ * and that process no longer exists (`ESRCH`). Non-PID hostIds stay false.
+ */
+export function hostPidDead(hostId: string | null | undefined): boolean {
+  const m = /^(?:host|plugin)-pid-(\d+)$/.exec(String(hostId || '').trim())
+  if (!m) return false
+  const pid = Number.parseInt(m[1], 10)
+  if (!Number.isFinite(pid) || pid <= 0) return false
+  if (pid === process.pid) return false
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    return code === 'ESRCH'
+  }
+}
+
+/** True when the owner process is gone or its heartbeat exceeded the liveness window. */
 export function ownerStale(owner: Owner | null, now = Date.now()): boolean {
   if (!owner) return false
+  if (hostPidDead(owner.hostId)) return true
   return now - Number(owner.heartbeatAt || 0) > ownerStaleMs(owner)
 }
 

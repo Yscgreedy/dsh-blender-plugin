@@ -20,11 +20,18 @@ import hashlib
 import io
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
 import time
 import traceback
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CORE_DIR not in sys.path:
+    sys.path.insert(0, _CORE_DIR)
+if "dsh_kernel_boot" not in sys.modules:
+    import kernel_boot as _kernel_boot
+    sys.modules["dsh_kernel_boot"] = _kernel_boot
 from dsh_kernel_boot import ensure_kernel, kernel_or_none
 
 WORKER_VERSION = 2
@@ -256,7 +263,17 @@ def _fit_bbox(kind):
     scene_meshes = [o for o in bpy.context.scene.objects
                     if o.type == "MESH" and not (o.hide_render or o.hide_viewport)]
     key = str(kind).strip().lower()
-    if key in ("true", "auto", "object", "selected"):
+    if isinstance(kind, (list, tuple)):
+        names = [str(n).strip() for n in kind if str(n).strip()]
+        if not names:
+            raise ValueError("fit 对象列表为空")
+        objs = []
+        for name in names:
+            ob = bpy.data.objects.get(name)
+            if ob is None:
+                raise ValueError("bpy.data.objects 里没有 %r" % name)
+            objs.append(ob)
+    elif key in ("true", "auto", "object", "selected"):
         objs = [o for o in bpy.context.selected_objects if o.type == "MESH"] or scene_meshes
     elif key == "scene":
         objs = scene_meshes
@@ -339,13 +356,27 @@ def _see_saved(sc):
             "camera": sc.camera}
 
 
+def _parse_vec3(val, field="vec3"):
+    """Parse [x, y, z] or 'x,y,z' / 'x y z' into a 3-float tuple."""
+    if isinstance(val, str):
+        parts = [p for p in re.split(r"[\s,]+", val.strip()) if p]
+    elif isinstance(val, (list, tuple)):
+        parts = list(val)
+    else:
+        raise ValueError("%s 必须是 3 元数组或坐标字符串" % field)
+    if len(parts) < 3:
+        raise ValueError("%s 需要至少 3 个数值" % field)
+    return (float(parts[0]), float(parts[1]), float(parts[2]))
+
+
 def _see_camera(bpy, sc, spec, Vector):
     """建临时相机并设机位/镜头/正交；删除由调用方的 finally 负责。"""
+    loc = _parse_vec3(spec["from"], "from")
+    look = _parse_vec3(spec["look_at"], "look_at")
     cd = bpy.data.cameras.new("__dsh_see_cam")
     cam = bpy.data.objects.new("__dsh_see_cam", cd)
     sc.collection.objects.link(cam)
-    cam.location = tuple(float(x) for x in spec["from"][:3])
-    look = tuple(float(x) for x in spec["look_at"][:3])
+    cam.location = loc
     if Vector is not None:
         cam.rotation_euler = (Vector(look) - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = float(spec.get("lens") or 50.0)
@@ -401,9 +432,10 @@ def _see_restore(bpy, sc, saved, cam):
     """删临时相机并还原渲染设置；两步各自兜底，还原失败不能盖掉渲染回执。"""
     try:
         if cam is not None:
+            cd = getattr(cam, "data", None)
             bpy.data.objects.remove(cam, do_unlink=True)
-            if cam.data is not None and cam.data.users == 0:
-                bpy.data.cameras.remove(cam.data)
+            if cd is not None and cd.users == 0:
+                bpy.data.cameras.remove(cd)
     except Exception:
         pass
     try:

@@ -6,6 +6,7 @@ from contextlib import suppress
 from bpy.app.handlers import persistent
 
 from ..selection.caps import SELECTION_PAYLOAD_NAMES
+from . import signals
 from .signals import (
     MAX_MEMBERS,
     clamp_names,
@@ -60,25 +61,6 @@ __all__ = [
 ]
 
 
-def _classify_idblock_kind(idblock):
-    """Classify an updated ID datablock into a tracked kind, or None."""
-    types_mod = getattr(bpy, "types", None)
-    if types_mod is None:
-        return None
-    mapping = (
-        ("Object", "object"),
-        ("Collection", "collection"),
-        ("Material", "material"),
-        ("NodeTree", "node_tree"),
-        ("World", "world"),
-    )
-    for attr, kind in mapping:
-        cls = getattr(types_mod, attr, None)
-        if cls is not None and isinstance(idblock, cls):
-            return kind
-    return None
-
-
 class ActivityTracker:
     """Unified human/agent activity + native selection snapshot (main thread only)."""
 
@@ -109,6 +91,7 @@ class ActivityTracker:
         self._view_cursor = 0
         self._observations = 0
         self._baselined = 0
+        self._agent_echo = None  # (signature, at) of the batch an agent command consumed
 
     def attach(self, recorder):
         self._recorder = recorder
@@ -301,13 +284,30 @@ class ActivityTracker:
         self._record_edit(key, kind, name, idblock, now, origin, evidence)
         return 0
 
+    def consume_agent_effects(self, depsgraph=None, now=None):
+        """Claim the depsgraph batch this agent command already computed (#87).
+
+        Runs while suppression is still held (`flush_agent_command_effects`): a read-only
+        command's geometry/shading echo is agent-window evidence, and its signature
+        recognises the duplicate delivery Blender makes after the command.
+        """
+        now = time.time() if now is None else float(now)
+        depsgraph = depsgraph or signals.pending_depsgraph()
+        signature = signals.batch_signature(signals.depsgraph_updates(depsgraph))
+        if not signature:
+            return 0
+        self.note_depsgraph(depsgraph, now)
+        self._agent_echo = (signature, now)
+        return len(signature)
+
     def note_depsgraph(self, depsgraph, now=None):
         """Record every depsgraph update with zero post-command blind window (#56)."""
         now = time.time() if now is None else float(now)
         origin = "agent_window" if self._suppressed() else "human"
-        try:
-            updates = list(depsgraph.updates)
-        except Exception:
+        updates = signals.depsgraph_updates(depsgraph)
+        # One shot (#87): the duplicate delivery of the consumed batch.
+        if self._agent_echo is not None and signals.echo_matches(self._agent_echo, updates, now):
+            self._agent_echo = None
             return
         previous_fp = self._scene_view_fp
         baseline = previous_fp is not None
@@ -328,7 +328,7 @@ class ActivityTracker:
                 idblock = update.id
             except Exception:
                 continue
-            kind = _classify_idblock_kind(idblock)
+            kind = signals.classify_idblock_kind(idblock)
             if kind is None:
                 continue
             name = str(getattr(idblock, "name", "") or "")
