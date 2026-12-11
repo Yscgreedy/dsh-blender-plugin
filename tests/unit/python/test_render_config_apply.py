@@ -117,3 +117,35 @@ def test_camera_true_keeps_scene_camera():
     )
     assert scene.camera.name == "Keep"
     _receipt(receipt)
+
+
+def test_output_receipt_names_the_actual_file_for_an_explicit_media_name():
+    """issue #90：显式 .png 是文件；回执用 frame_path 给出实际落盘文件（帧号插在扩展名前）。"""
+    render = fake_bpy.FakeRender()
+    receipt = CFG.apply_render_config(
+        _config(format="PNG", output="/out/final_cycles.png", frames=[3, 3]),
+        fake_bpy.FakeScene(render=render),
+        fake_bpy.FakeData(),
+        "4.2.0 LTS",
+        (4, 2, 0),
+        fake_bpy.prefs_for(gpu=False),
+    )
+    applied = _receipt(receipt)
+    assert render.filepath == "/out/final_cycles.png"
+    assert applied["output"] == "/out/final_cycles.png"
+    assert applied["output_frame"] == 3
+    assert applied["output_file"] == "/out/final_cycles0003.png"
+
+
+def test_output_receipt_uses_the_frame_number_of_a_directory_output():
+    receipt = CFG.apply_render_config(
+        _config(format="OPEN_EXR", output="/out/seq/", frames=[7, 9]),
+        fake_bpy.FakeScene(),
+        fake_bpy.FakeData(),
+        "4.2.0 LTS",
+        (4, 2, 0),
+        fake_bpy.prefs_for(gpu=False),
+    )
+    applied = _receipt(receipt)
+    assert applied["output_file"] == "/out/seq/0007.exr"
+    assert applied["output_frame"] == 7

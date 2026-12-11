@@ -168,3 +168,14 @@ def test_compute_device_type_none_binds_cpu():
     assert receipt["ok"] is True
     assert receipt["applied"]["scene_device"] == "CPU"
     assert receipt["applied"]["compute_device_type"] == "NONE"
+
+
+def test_malformed_frames_is_structural_invalid():
+    """issue #90：frames 参与 output_file 计算，非法结构必须在落地前 fail-closed。"""
+    scene = fake_bpy.FakeScene()
+    receipt = _apply(_config(frames=[1]), scene=scene)
+    assert receipt["ok"] is False
+    assert receipt["code"] == "render_config_apply_failed"
+    assert [f["field"] for f in receipt["failures"]] == ["frames"]
+    # 结构非法时一条参数都不落地。
+    assert scene.render.filepath == "/tmp/blender-default/"

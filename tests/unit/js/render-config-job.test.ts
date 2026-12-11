@@ -32,6 +32,7 @@ const main = (): CallerIdentity => ({
 })
 const PY = process.env.PYTHON || 'python'
 const EXEC_HELPER = pkgPath('tests', 'helpers', 'prelude_exec.py')
+const PROBE = pkgPath('tests', 'helpers', 'prelude_probe.py')
 
 interface FakeProcess {
   pid: number
@@ -178,6 +179,46 @@ describe('#19b render config failure is not a completed job', () => {
       expect(bad.error?.evidence).toMatchObject({ field: 'resolution' })
       const tempRoot = path.join(dir, 'tmp2')
       expect(fs.existsSync(tempRoot) ? fs.readdirSync(tempRoot) : []).toEqual([])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+/**
+ * issue #90：显式媒体文件名（final_cycles.png）不再被当目录补尾分隔符。
+ * 回执必须给出 **实际落盘文件**（Blender 的 render.frame_path，帧号/扩展名由它算），
+ * 而不是让调用方从日志里猜。
+ */
+describe('#90 render output is a file, and the receipt names it', () => {
+  it('显式 .png 原样落到 render.filepath，回执带 output / output_file / output_frame', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-90-output-'))
+    try {
+      const output = path.join(dir, 'renders', 'final_cycles.png')
+      const prelude = renderConfigPrelude(buildRenderConfig({ output, frames: [3, 3] }))
+      const preludePath = path.join(dir, 'prelude.py')
+      fs.writeFileSync(preludePath, prelude)
+      const specPath = path.join(dir, 'spec.json')
+      fs.writeFileSync(specPath, '{}')
+      const run = spawnSync(PY, [PROBE, preludePath, specPath], {
+        cwd: pkgPath(),
+        encoding: 'utf8',
+        timeout: 60000,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+      })
+      const line = (run.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop()
+      expect(line, run.stderr).toBeTruthy()
+      const probe = JSON.parse(line as string) as {
+        state: { filepath: string }
+        receipt: { output: string; output_file: string; output_frame: number }
+      }
+      const sep = (value: string): string => value.split(String.fromCharCode(92)).join('/')
+      // 落地方就是文件本身 —— 不是 "final_cycles.png/" 目录。
+      expect(sep(probe.state.filepath)).toBe(sep(output))
+      expect(sep(probe.receipt.output)).toBe(sep(output))
+      // 实际落盘文件：帧号插在扩展名前（Blender 的动画命名规则），由 frame_path 给出。
+      expect(sep(probe.receipt.output_file)).toBe(sep(output).replace(/\.png$/, '0003.png'))
+      expect(probe.receipt.output_frame).toBe(3)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

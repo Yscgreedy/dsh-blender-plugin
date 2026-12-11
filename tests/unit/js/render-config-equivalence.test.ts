@@ -48,6 +48,9 @@ interface LegacyCase {
   state: Record<string, unknown>
   receipt: Record<string, unknown> | null
   errorKind: string | null
+  /** issue #90 有意改写的用例：旧实现抓到的落盘路径（fixture 保留现场）。 */
+  legacyFilepath?: string
+  changedIn?: string
 }
 
 interface ProbeResult {
@@ -229,12 +232,16 @@ describe('#19 render prelude equivalence (legacy vs structured payload)', () => 
     })
   }
 
-  it('pins the legacy output naming (no # and no trailing slash must still gain one)', () => {
-    // Spec 轴上一轮抓到的回归：output 既无 # 也无尾斜杠时旧实现会补 path.sep。
-    // 这条在 fixture 里是 output-file-no-hash；这里再显式断言一次落盘路径逐字一致。
+  it('pins the output naming for an explicit media filename (issue #90)', () => {
+    // 旧实现：output 既无 # 也无尾斜杠 → 补 path.sep，把 final_cycles.png 当目录（#90 现场）。
+    // 现在：常见媒体扩展名按文件路径处理；fixture 的 legacyFilepath 保留了旧实现的抓取值。
     const item = fixtureCase('output-file-no-hash')
-    expect(String(item.state.filepath).split(String.fromCharCode(92)).join('/')).toBe(
+    expect(item.changedIn).toBe('issue-90')
+    expect(String(item.legacyFilepath).split(String.fromCharCode(92)).join('/')).toBe(
       '{{OUT}}/out/frame.png/',
+    )
+    expect(String(item.state.filepath).split(String.fromCharCode(92)).join('/')).toBe(
+      '{{OUT}}/out/frame.png',
     )
     expect(item.receipt).not.toBe(null)
   })

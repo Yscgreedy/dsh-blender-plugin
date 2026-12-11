@@ -4,7 +4,26 @@
 只在测试里使用：不 import bpy、不依赖 Blender。`build_bpy` 返回一个可以塞进
 `sys.modules["bpy"]` 的 module 对象；`snapshot` 把"落到 bpy 的设置集合"收成 dict。
 """
+import re
 import types
+
+# Blender 的图片格式 → 文件扩展名（frame_path 需要它拼出实际落盘文件名）。
+_FORMAT_EXTENSIONS = {
+    "PNG": "png",
+    "JPEG": "jpg",
+    "BMP": "bmp",
+    "TARGA": "tga",
+    "TARGA_RAW": "tga",
+    "TIFF": "tif",
+    "OPEN_EXR": "exr",
+    "OPEN_EXR_MULTILAYER": "exr",
+    "HDR": "hdr",
+    "WEBP": "webp",
+    "FFMPEG": "mp4",
+    "CINEON": "cin",
+    "DPX": "dpx",
+    "JPEG2000": "jp2",
+}
 
 
 class FakeImageSettings(object):
@@ -24,6 +43,25 @@ class FakeRender(object):
         self.image_settings = FakeImageSettings()
         self.filepath = "/tmp/blender-default/"
         self.fail_resolution = fail_resolution
+
+    def frame_path(self, frame=0, preview=False, view=""):
+        """Blender 的动画命名规则：帧号插在扩展名前；`#` 就地替换（宽度 = # 个数）。
+
+        真实 Blender 的 RenderSettings.frame_path 由 BKE_image_path_from_imformat 实现：
+        没有 `#` 时把帧号补在扩展名前（final_cycles.png → final_cycles0003.png），
+        有 `#` 时原位替换。这里只复刻回执断言需要的那两种形态。
+        """
+        number = int(frame) if frame else 1
+        path = self.filepath
+        if "#" in path:
+            return re.sub(r"#+", lambda match: ("%0*d" % (len(match.group(0)), number)), path)
+        ext = _FORMAT_EXTENSIONS.get(str(self.image_settings.file_format), "png")
+        if path.endswith(("/", "\\")):
+            return path + ("%04d.%s" % (number, ext))
+        stem, dot, suffix = path.rpartition(".")
+        if dot and stem and suffix.isalnum() and len(suffix) <= 5:
+            return stem + ("%04d" % number) + dot + suffix
+        return path + ("%04d.%s" % (number, ext))
 
     @property
     def engine(self):
