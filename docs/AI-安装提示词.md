@@ -50,7 +50,7 @@
 · 场景事务：blender_tx（checkpoint / rollback / mark / revert，破坏性一步之前先留回退点）；
 · 曲面算法（v2.6.2 新增）：surface_loft/sweep/patch → tessellate → validate → export；M3 fit / M5 blend+offset 为纯 numpy 近似（quality=approximate，回执带 residual/self_intersections）；
 · 参考图量具 / 装配 / 白模与转台/refsheet / visualreport / shapesolve / eval_run / 强制门（详见 catalog）；
-· Blender 原生选中 → N 面板「发送选中到 DSH」仍可用（v2.3 起；addon 需 v2.0.0+）；
+· 场景只读选中与集合查询（get_selection / get_collections）及 @ 场景提及可用（addon 需 v2.0.0+）；
 · addon v2.0.0 起 N 面板有「暂停 AI 操作」（恢复只能人在 Blender 点）；
 · 不覆盖：landmark/人脸、OCR、DXF、manifold3d；glTF-Validator / Open3D 需先 npm run setup:ext（未装时 ext.* 明确 ok:false + readiness）。
 并说明升级插件后必须重启 DSH、Blender 侧 addon 要 v2.0.0+（旧 MCP for Blender 自 v2.3 起不再支持）。
@@ -88,16 +88,15 @@ blender_job(action="wait", id="<jobId>")                               # 收日�
    白模 `blockout_base/batch/export/turntable/refsheet`；同机位 QC `visualreport_report`（verdict-first）；
    无头轮廓拟合 `shapesolve_solve`；缺陷评估 `eval_run`；强制门 `gate_preflight/checkpoint/deliver` +
    `deliver_export(require_gate=true)`；固定机位序列帧用 `blender_see(mode="sequence")`。
-5. **选中入口仍在 Blender 侧**（v2.3 起）：原生选中 → `N` →「DSH Blender Bridge」→ **Selection → DSH**；
-   多选 / 集合两种模式；编辑模式点/线/面、姿态骨骼、曲线/晶格点也会随选中一起发送；
-   activity 四态可查（`get_activity_state`）；该入口**只支持本仓 addon v2.0.0+**。
+5. **场景选中查询与 `@` 提及**：对话里输入 `@` 可提及场景对象/材质/集合，模型也可调用 `blender_inspect(command="get_selection")` / `get_collections` 读取当前选中（含编辑模式点/线/面、姿态骨骼、曲线/晶格点 `selection.sub`）与集合；
+   activity 四态可查（`get_activity_state`）；需要本仓 addon v2.0.0+。
 6. **暂停 AI 操作**（addon v2.0.0）：N 面板顶部按钮，暂停后写操作被拒绝、只读仍可用；恢复只能由人在 Blender 里点。
 7. **不覆盖 / 可选外部通路（请如实告诉用户）**：landmark/人脸（无 cv2/MediaPipe）、OCR、DXF、
    manifold3d 不在支持范围；glTF-Validator / Open3D 是**可选**外部通路——`npm run setup:ext` 装到
    `runtime/ext/`，`npm run check:ext` 或 ext.* 失败回执的 `readiness` 报告两条通路状态（未装时 `ok:false`，
    不是几何失败）。catalog 的"不覆盖声明"也写明生物/有机造型、电影级布光/体积/合成、角色动画绑定不覆盖。
 8. **addon 兼容性（重要）**：v3.0 起只支持本仓 [`extension/dsh_blender_bridge.zip`](../extension/dsh_blender_bridge.zip)（Blender 扩展包，v2.0.0+ / protocol 12；在 Blender 里用 `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` 安装）。
-   若装的是旧单文件 `dsh_blender_bridge.py` 或旧 `MCP for Blender` / `blender_mcp`，先停用（旧单文件可移除；桥接类 addon 只需停用，不必卸载），再装 zip；否则「Selection → DSH」与模型工具都可能连不上。
+   若装的是旧单文件 `dsh_blender_bridge.py` 或旧 `MCP for Blender` / `blender_mcp`，先停用（旧单文件可移除；桥接类 addon 只需停用，不必卸载），再装 zip；否则场景查询与模型工具都可能连不上。
    其他普通 addon 不受影响；不要卸载或停用用户的其他 addon（只需停用桥接类 addon）。
    —— 请把这条如实告诉用户，并给出迁移步骤（[MIGRATIONS.md](../MIGRATIONS.md)）。
 

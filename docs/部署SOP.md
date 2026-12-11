@@ -15,7 +15,7 @@ plan catalog 应能列出 **39 family / 283 op**。
 
 完成标准（**通用项 + 你选的路线**全部满足才算装好）：
 - **通用**：`blender_op(op="catalog")` 能列出 **39 family / 283 op**；
-- **通用**：`blender_inspect()` 能列出 addon **25 条命令**（18 常驻 + 7 集成门控；21 只读 + 4 内部）；
+- **通用**：`blender_inspect()` 能列出 addon **21 条只读命令**（addon 共 **23 条注册命令**：16 常驻 + 7 集成门控；21 只读 + 2 内部；+ `ping` 共 24 条 wire）；
 - **通用**：`blender_job(action="tune", op="status")` 能返回 `engine` 字段（默认 `BLENDER_EEVEE`；QC/白模渲染用 Workbench）；
 - **通用**：`blender_op(op="qc_self_check")` 返回 `iou_self = 1.0`；任一渲染类调用产出的 PNG **不是黑图**（可看 `qc_compare` 对照图）；
 - **GUI 路线**：`blender_session(action="doctor")` 返回 `kind=ok`（TCP + ping + bpy 往返三级都通）；
@@ -59,7 +59,7 @@ dsh --profile <profile> --dump-config | grep -A3 dsh-blender-plugin
 ~~~text
 blender_session(action="doctor")                 # 通道三级体检（kind=ok）
 blender_op(op="catalog")                          # 39 family / 283 op
-blender_inspect()                                 # 25 条命令 + 5 个集成状态
+blender_inspect()                                 # 21 条只读命令（共 23 条注册命令）+ 5 个集成状态
 blender_job(action="tune", op="status")           # 引擎/采样/光追状态
 blender_op(op="qc_self_check")                    # QC 算法自检（自比 IoU 应为 1.0）
 blender_see()                                     # 回一帧视口（有 GUI 时）
@@ -78,7 +78,7 @@ blender_job(action="wait", id="<jobId>")           # 收日志与产物（无头
 |---|---|---|
 | 工具报"后端不可用" | 是否 `blender.exe` 在跑 / Gateway 39877 是否在 | Blender 没启动；或 addon 没 Connect；或 Gateway 没起来（重启 DSH 宿主） |
 | `doctor` 报 `main-thread-busy` | 是不是刚跑过重活 | 主线程被占；重活改走 `blender_job(kind="headless")` / `blender_job(kind="render")` |
-| 工具数不是 6、catalog 不是 39/283 | 插件版本 / 是否重启 | 安装 v3.3.1 后**重启 DSH**；`--dump-config` 确认 profile bundle 已加载 |
+| 工具数不是 7、catalog 不是 39/283 | 插件版本 / 是否重启 | 安装 v3.3.1 后**重启 DSH**；`--dump-config` 确认 profile bundle 已加载 |
 | `blender_py`/`blender_see` 连不上但无头可用 | 是否有 GUI | 纯无头：用 `blender_job(kind="headless")` 提交后台作业 |
 | 渲染暗部纯黑 | `docs/EEVEE-工作要点.md` §2 | `Shader to RGB` 只含直接光；用双 Background + Is Camera Ray 或加环境灯 |
 | 渲染很慢 | 是否冷启动 | EEVEE 首帧着色器编译约 16 s → 用同一个 GUI 会话（`blender_py`）热迭代 |
