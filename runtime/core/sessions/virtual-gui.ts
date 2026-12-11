@@ -13,6 +13,7 @@ import type { CallerIdentity, InstanceRef, SessionRecord, SessionResult } from '
 import { admitVirtualGui, VIRTUAL_GUI_JOB_MEMORY_ESTIMATE_BYTES } from '../../display/limits.js'
 import type { VirtualGuiAdmission, VirtualGuiLimits } from '../../display/limits.js'
 import type { DisplayCapabilities, DisplayInstance, DisplayProvider } from '../../display/types.js'
+import { awaitVirtualGuiHandshake } from './virtual-gui-handshake.js'
 
 export const VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS = 30_000
 /**
@@ -201,36 +202,6 @@ function capacityFailure(
   })
 }
 
-function handshakeFailure(
-  instanceId: string,
-  display: DisplayInstance,
-  timeoutMs: number,
-): AvailabilityFailure {
-  return availabilityFailure({
-    stage: 'handshake',
-    code: 'addon_handshake_timeout',
-    rootCause:
-      'the spawned Blender did not connect to the Gateway within ' +
-      String(timeoutMs) +
-      'ms (instance ' +
-      instanceId +
-      ')',
-    fix:
-      'check that DSH Blender Bridge 2.0.0 is installed and enabled in the Blender ' +
-      'the provider launched, then retry',
-    fallback: {
-      kind: 'unavailable',
-      summary: 'the provider was stopped; no half instance was left behind',
-    },
-    evidence: {
-      instanceId,
-      display: display.display,
-      pid: display.pid,
-      timeoutMs,
-    },
-  })
-}
-
 export class VirtualGuiLifecycle {
   private readonly host: VirtualGuiHost
   private readonly selectProvider: ProviderSelector
@@ -286,10 +257,18 @@ export class VirtualGuiLifecycle {
     } catch (error) {
       return providerFailure(error)
     }
-    const ready = await this.host.waitForInstance(instanceId, VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS)
-    if (!ready) {
+    // The handshake budget belongs to the waiter; the watch only cuts it short
+    // when the provider says the instance is already gone (issue #86).
+    const handshake = await awaitVirtualGuiHandshake({
+      wait: this.host,
+      provider,
+      display,
+      instanceId,
+      timeoutMs: VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS,
+    })
+    if (handshake) {
       await this.dispose(display, provider)
-      return handshakeFailure(instanceId, display, VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS)
+      return handshake
     }
     const session = this.readySession(caller, instanceId, display, provider)
     this.host.addSession(session)

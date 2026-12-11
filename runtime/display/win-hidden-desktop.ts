@@ -10,6 +10,9 @@ import { spawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
 import { CFG } from '../config.js'
+import { errorMessage } from '../foundation/json.js'
+import { LAUNCH_BOOT_PY } from '../launch/resolve.js'
+import { writeHeadlessScript } from '../staging.js'
 import { DisplayProviderError } from './errors.js'
 import { isHelperFile, resolveHiddenDesktopHelper } from './helper-path.js'
 import type { HelperResolution } from './helper-path.js'
@@ -18,6 +21,7 @@ import type {
   DisplayCapabilities,
   DisplayHealth,
   DisplayInstance,
+  DisplayOutputTail,
   DisplayProvider,
   DisplayStartRequest,
 } from './types.js'
@@ -27,7 +31,9 @@ const STOP_TIMEOUT_MS = 10_000
 const LOG_LINES = 80
 const HELPER_FIX =
   'install a 3.1 build that ships vendor/win-hidden-desktop/dsh-blender-hidden-desktop.exe, or set DSH_HIDDEN_DESKTOP_HELPER to its path'
-const BLENDER_FIX = 'set DSH_BLENDER_EXE or install Blender 4.2.10 LTS'
+const BLENDER_FIX = 'set DSH_BLENDER_EXE or install Blender 4.2+ / 5.x'
+const BOOT_SCRIPT_FIX =
+  'check that the configured workDir (DSH_BLENDER_WORKDIR) or the temp dir is writable: the provider stages the add-on boot script there'
 const SELF_TEST_FIX =
   'run the helper manually with --self-test and inspect its error event (code + win32 field)'
 
@@ -43,6 +49,13 @@ export interface WinHiddenDesktopProviderOptions {
   workDir?: string
   /** Explicit helper path (tests); undefined resolves the bundled helper. */
   helperPath?: string | null
+  /**
+   * Boot script handed to Blender via --python (issue #86).
+   *
+   * undefined = stage `LAUNCH_BOOT_PY` (the same script `launch` uses, which
+   * enables `dsh_blender_bridge`), null = inject nothing (tests).
+   */
+  bootScript?: string | null
   spawnImpl?: SpawnHelper
   readyTimeoutMs?: number
   stopTimeoutMs?: number
@@ -154,6 +167,8 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
   private readonly options: WinHiddenDesktopProviderOptions
   private readonly records = new Map<string, ProviderRecord>()
   private counter = 0
+  /** Staged boot script path; undefined = not staged yet (issue #86). */
+  private stagedBootScript?: string | null
 
   constructor(options: WinHiddenDesktopProviderOptions = {}) {
     this.options = options
@@ -222,7 +237,15 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
     const desktop = desktopName(request.sessionId, this.counter + 1)
     const args = ['--exe', blender, '--desktop', desktop, '--parent-pid', String(process.pid)]
     if (this.options.workDir) args.push('--cwd', this.options.workDir)
-    args.push('--', ...(Array.isArray(request.blenderArgs) ? request.blenderArgs.map(String) : []))
+    const boot = this.bootScriptPath()
+    // The boot script goes first: Blender enables the add-on before whatever the
+    // caller asked for runs, so a fresh install never waits on a human ticking the
+    // extension in Preferences (issue #86).
+    args.push(
+      '--',
+      ...(boot ? ['--python', boot] : []),
+      ...(Array.isArray(request.blenderArgs) ? request.blenderArgs.map(String) : []),
+    )
     return {
       command: helper.path,
       args,
@@ -232,6 +255,35 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
         env: this.spawnEnv(request),
       },
     }
+  }
+
+  /**
+   * The --python boot script that enables `dsh_blender_bridge` (issue #86).
+   *
+   * This is the same source `launch` stages: it calls
+   * `addon_utils.enable(..., default_set=True, persistent=True)` for every module
+   * matching the add-on name hints and falls back to a direct import, so Blender
+   * 5.x extension installs work without a manual enable. Staged once per provider:
+   * the content never changes and one file keeps the temp dir quiet. A staging
+   * failure is a hard config error — launching Blender without it would silently
+   * reproduce the timeout this fixes.
+   */
+  private bootScriptPath(): string | null {
+    if (this.options.bootScript !== undefined) return this.options.bootScript || null
+    if (this.stagedBootScript === undefined) {
+      try {
+        this.stagedBootScript = writeHeadlessScript(LAUNCH_BOOT_PY).win
+      } catch (error) {
+        throw new DisplayProviderError(
+          'config',
+          'boot_script_failed',
+          'cannot stage the add-on boot script: ' + errorMessage(error),
+          BOOT_SCRIPT_FIX,
+          {},
+        )
+      }
+    }
+    return this.stagedBootScript || null
   }
 
   /** Blender inherits these: the addon dials this Gateway and reuses the expected identity. */
@@ -444,8 +496,9 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
     if (!record) {
       return { ok: false, detail: 'display handle is not owned by this Gateway (already stopped)' }
     }
-    if (record.exitCode !== null) {
-      return { ok: false, detail: 'hidden-desktop helper exited with code ' + record.exitCode }
+    const exitCode = this.exitCodeOf(record)
+    if (exitCode !== null) {
+      return { ok: false, detail: 'hidden-desktop helper exited with code ' + exitCode }
     }
     return {
       ok: true,
@@ -459,19 +512,25 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
     }
   }
 
+  /**
+   * Exit code of the helper, from the listener or from the child handle.
+   *
+   * The listener is attached right after "ready"; an exit that lands in that gap
+   * still sets ChildProcess.exitCode, and issue #86 is exactly about an instance
+   * that dies seconds after ready, so both sources must be read.
+   */
+  private exitCodeOf(record: ProviderRecord): number | null {
+    return record.exitCode === null ? record.child.exitCode : record.exitCode
+  }
+
   /** Relay tail for diagnostics; null when the handle was never owned here. */
-  output(instance: DisplayInstance): {
-    stdout: string[]
-    stderr: string[]
-    exitCode: number | null
-    startedAt: number
-  } | null {
+  output(instance: DisplayInstance): DisplayOutputTail | null {
     const record = this.records.get(instance.id)
     if (!record) return null
     return {
       stdout: record.stdout.slice(),
       stderr: record.stderr.slice(),
-      exitCode: record.exitCode,
+      exitCode: this.exitCodeOf(record),
       startedAt: record.startedAt,
     }
   }

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### 2026-12-11 virtual-gui 冷启动 fail-fast + helper 证据 + 自动启用扩展（issue #86）
+
+- **现场**：Windows 11 + Blender 5.3.0 连跑 6 次 `blender_session(action="start", kind="virtual-gui")`
+  全报 `addon_handshake_timeout`，每次都等满 30 s；`WinHiddenDesktopProvider` 拉起的 helper 与 Blender
+  在 ready 后约 3 s 双双从进程表消失。手工同参数启动可存活 ≥60 s 并连上 Gateway，说明不是 helper 的
+  桌面/管道能力问题，而是**由 provider 拉起时 Blender 自己退出**：helper 的退出码就是 Blender 的退出码，
+  而回执里既没有退出码也没有 tail，30 s 超时把「进程已死」伪装成「握手没来」。
+- **fail-fast**：新增 `runtime/core/sessions/virtual-gui-handshake.ts`（从 `virtual-gui.ts` 拆出，为守住
+  600 行预算）。握手等待仍由 registry 的 `waitForInstance` 掌握 30 s 预算，同时以 100 ms 间隔探测
+  `provider.health()`；provider 报死即返回 `stage=handshake / code=provider_exited`（实测约 100 ms），
+  不再死等。健康的慢实例照旧拿满预算；探测定时器 unref 且由 `cancel()` 清理，不会外溢到 start 之外。
+- **证据**：`DisplayProvider` 增加可选 `output()`（`DisplayOutputTail`：stdout/stderr/exitCode/startedAt），
+  两种握手失败（`provider_exited` 与 `addon_handshake_timeout`）的 `evidence` 都带 `stdout_tail` /
+  `stderr_tail`（末 20 行）、`exitCode`、`alive_ms`、`provider_detail`；`0xC0000142`
+  （STATUS_DLL_INIT_FAILED）在 `root_cause` 里直接点名「helper 镜像与 Blender 镜像完整性标签不一致
+  （沙箱解包出的 Low 标签安装）」，不再只给一个数字。helper 退出码同时从 `exit` 监听与
+  `ChildProcess.exitCode` 两处读取，ready → 监听注册之间的空档也不会漏。
+- **自动启用扩展**：provider 启动 Blender 时复用 `runtime/launch/resolve.ts` 的 `LAUNCH_BOOT_PY`
+  （`addon_utils.enable(..., default_set=True, persistent=True)` + 直接 import 兜底），以
+  `--python <staged>` 排在调用方参数之前注入 —— Blender 5.x 新装扩展默认 `(False, False)`，
+  用户没在 Extensions 面板勾选就必超时。脚本每个 provider 只落盘一次；落盘失败是 `boot_script_failed`
+  硬错（宁可失败，也不静默退回「没启用扩展的启动」）。
+- **提示**：`runtime/display/win-hidden-desktop.ts` 的 `BLENDER_FIX` 从 `Blender 4.2.10 LTS` 改为
+  `Blender 4.2+ / 5.x`（实测跑在 5.3.0）。
+- **测试**：`tests/unit/js/virtual-gui-lifecycle.test.ts` 新增 fail-fast 三例（provider 报死即刻返回、
+  `0xC0000142` 解码、超时仍带 tail）+ `win-hidden-desktop.test.ts` 新增 boot 脚本注入 / 显式路径 / 关闭
+  三态与提示文案；原「参数尾部」断言同步改为断言 boot 脚本在前（收紧，不是放宽）。
+
 ### 2026-12-06 客户端面板包拆分为模块化 CommonJS（零外部打包器，每文件 ≤ 600 行）
 
 - **拆分**：将原本 3,291 行的单文件 `src/client/index.js` 按职责拆分为 12 个无环 CommonJS 模块（`env.js` /
