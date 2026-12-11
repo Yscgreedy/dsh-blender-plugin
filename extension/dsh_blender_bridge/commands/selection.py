@@ -2,12 +2,10 @@
 
 import bpy
 import time
-import requests
 import os
 
-from ..selection.caps import SELECTION_COLLECTION_ROWS, SELECTION_PAYLOAD_NAMES, SELECTION_PAYLOAD_OBJECTS
+from ..selection.caps import SELECTION_COLLECTION_ROWS, SELECTION_PAYLOAD_OBJECTS
 from ..selection.payload import read_sub_selection
-from ..config import dshbb_backend_url
 from ..recorders.activity import get_activity_tracker
 
 def _scene_meta():

@@ -10,9 +10,7 @@ import importlib
 import json
 import os
 import sys
-import threading
 import traceback
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import addon_utils
 import bpy
