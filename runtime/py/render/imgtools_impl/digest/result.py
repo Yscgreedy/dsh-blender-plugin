@@ -41,6 +41,7 @@ def _digest_result(ctx, t0):
         "rois": (ctx["roi_rows"] if ctx["roi_rows"] else None),
         "crops": ctx["crops"],
         "overlay": ctx["overlay"],
+        "out_dir": ctx.get("digest_dir"),
         "attach": ctx["attach_paths"],
         "unknown": ctx["unknown"], "to_confirm": ctx["to_confirm"], "next": ctx["nexts"],
         "provenance": {"image_md5": md5, "image_id": image_id, "method": "alpha/border_otsu mask + "

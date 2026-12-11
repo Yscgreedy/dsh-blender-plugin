@@ -4,7 +4,7 @@ from ..common import *  # noqa: F401,F403
 from .helpers import *  # noqa: F401,F403
 from .plan import (_asm_flags, _asm_name_and_formats, _asm_target_dir, _asm_manifest_stage,
                    _asm_merge_stage, _asm_export_use_case, _asm_export_options)
-from .targets import _asm_resolve_targets
+from .targets import _asm_resolve_targets, _asm_restore_scene
 from .write import _asm_export_all
 from .manifest import _asm_manifest_stage as _asm_manifest_write
 from .ledger import _asm_ledger_stage
@@ -15,7 +15,7 @@ def asm_export(manifest=None, scope=None, objects=None, out_dir=None, name="asse
                formats=["glb", "fbx", "obj"], merge=False, dry_run=False,
                include_receipt=True, ledger=True, verify=True, use_case="none",
                bake_anim=None, add_leaf_bones=None, apply_scale_options=None,
-               export_yup=None):
+               export_yup=None, scene_policy="reuse", cleanup_scene=False):
     """装配交付导出：可选 N 路合并 → GLB/FBX/OBJ → <out_dir>/<name>_manifest.json + append-only merge_ledger.jsonl。
 
     流程：
@@ -36,6 +36,8 @@ def asm_export(manifest=None, scope=None, objects=None, out_dir=None, name="asse
       预设要求的格式必须出现在 formats 里（默认 formats 已含 glb/fbx）。
     bake_anim / add_leaf_bones / apply_scale_options / export_yup：逐轮显式覆盖，永远压过预设；
       键落不到本次 formats 里的导出器上 ⇒ ok:false（不静默丢弃）。
+    scene_policy（默认 reuse）：交给 asm_merge —— 场景里已有同名部件就复用，不再 append 重复副本。
+    cleanup_scene（默认 false）：导出后把本次 append 的合并件从主场景撤掉（复用的场景件不动）。
     """
     t0 = time.perf_counter()
     err, flags = _asm_flags(merge, dry_run, include_receipt, ledger, verify)
@@ -55,7 +57,8 @@ def asm_export(manifest=None, scope=None, objects=None, out_dir=None, name="asse
     if err:
         return err
     ctx = {"flags": flags, "fmts": fmts, "nm": nm, "warnings": warnings, "od": od,
-           "scope": scope, "objects": objects, "use_case": uc, "export_opts": eopts}
+           "scope": scope, "objects": objects, "use_case": uc, "export_opts": eopts,
+           "scene_policy": scene_policy, "cleanup_scene": bool(cleanup_scene)}
     err, m = _asm_manifest_stage(manifest, flags["merge"])
     if err:
         return err
@@ -78,6 +81,7 @@ def asm_export(manifest=None, scope=None, objects=None, out_dir=None, name="asse
     err, ctx = _asm_export_all(ctx)
     if err:
         return err
+    ctx = _asm_restore_scene(ctx)
     ctx = _asm_manifest_write(ctx)
     ctx = _asm_ledger_stage(ctx)
     return _j(_receipt(_asm_final_body(ctx), t0))

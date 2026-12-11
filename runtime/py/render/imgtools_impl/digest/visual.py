@@ -79,9 +79,9 @@ def _overlay_digest(arr, bbox, features, lines, scale, scale_bar=True, grid=True
 
 
 def _digest_dir(p, out_dir):
-    base = os.path.dirname(str(p)) or "."
+    """输出目录：显式 out_dir 优先；否则落工作区（**绝不写进只读源图同级目录**，Issue #89）。"""
     stem = os.path.splitext(os.path.basename(str(p)))[0] or "img"
-    d = out_dir if out_dir else os.path.join(base, stem + "_digest")
+    d = out_dir if out_dir else os.path.join(_img_work_dir(), "img_digest", stem + "_digest")
     return str(d), stem
 
 
@@ -151,6 +151,7 @@ def _digest_rois(rois, m, W, H):
 def _digest_visual(ctx, rois, out_dir, scale_bar):
     """裁剪图册 + 标注总图；返回 (crops, overlay, overlay_path)。"""
     ddir, stem = _digest_dir(ctx["p"], out_dir)
+    ctx["digest_dir"] = ddir
     try:
         crops = _write_digest_crops(ctx["arr"], ctx["bbox"], ctx["features"], rois, ddir, stem,
                                     ctx["crop_max_px"])

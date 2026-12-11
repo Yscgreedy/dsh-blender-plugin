@@ -2,6 +2,7 @@
 """Split from deliver.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .materials import _dv_bbox, _dv_eval_part, _dv_grey_seed, _dv_mat_ref, _dv_material_of, _dv_units_info, _dv_write_mtl, _dv_write_obj, _dv_write_stl, _dv_write_text
+from .glb import _dv_write_glb
 
 
 def _dv_precheck(dir, fmt, target_half_extent, name):
@@ -9,7 +10,7 @@ def _dv_precheck(dir, fmt, target_half_extent, name):
     f = str(fmt or "obj").strip().lower()
     if f not in _DV_FORMATS:
         return None, {"ok": False, "error": "非法 fmt=%s" % fmt, "allowed": list(_DV_FORMATS),
-                      "hint": "fmt='obj'（默认，可带 .mtl）或 fmt='stl'（二进制单文件）"}
+                      "hint": "fmt='obj'（默认，可带 .mtl）/ fmt='stl'（二进制单文件）/ fmt='glb'（glTF 2.0 单文件）"}
     try:
         the = float(target_half_extent)
     except Exception:
@@ -32,6 +33,21 @@ def _dv_precheck(dir, fmt, target_half_extent, name):
     return {"f": f, "the": the, "nm": nm, "changed_name": changed_name, "out_dir": out_dir}, None
 
 
+def _dv_gate_spec(gate_spec):
+    """gate_spec 归一：dict 是内联 spec；.json/.py（或真实存在的路径）走 gate_run 的 spec_path。
+
+    现场痛点：gate_run(spec_path=...) 的习惯写法带到 deliver_export 就成了
+    `ValueError: 要给 spec=<dict> 或 spec_path=<.json>` —— 同一个东西两种口径。这里把
+    "看起来像文件路径"的字符串交给 spec_path，其余（dict / 非路径字符串）保持原样。
+    """
+    if isinstance(gate_spec, (str, os.PathLike)):
+        s = str(gate_spec)
+        low = s.strip().lower()
+        if low.endswith(".json") or low.endswith(".py") or os.path.isfile(s):
+            return None, s
+    return gate_spec, None
+
+
 def _dv_export_gate(require_gate, force_gate, gate_reason, gate_spec, gate_preset, gate_overrides, warn):
     """交付强制门（默认 false 兼容旧流程）；返回 (gate_rec, err)。
 
@@ -43,7 +59,10 @@ def _dv_export_gate(require_gate, force_gate, gate_reason, gate_spec, gate_prese
     if not require_gate:
         warn.append("gate_warning：require_gate=false —— 本次导出前未强制过门；流程化交付请用 gate_deliver 或 require_gate=true")
         return None, None
-    payload = {"spec": gate_spec, "preset": gate_preset, "overrides": gate_overrides}
+    _spec, _spec_path = _dv_gate_spec(gate_spec)
+    payload = {"spec": _spec, "preset": gate_preset, "overrides": gate_overrides}
+    if _spec_path is not None:
+        payload["spec_path"] = _spec_path
     use_port = bool(_KIT is not None and _KIT.port_available("gate_run"))
     gapi = None
     if not use_port:
@@ -194,13 +213,24 @@ def _dv_write_files(f, nm, out_dir, per_part_materials, parts, mats, head, warn,
                                                        "# 对象 → 材质映射见 %s_manifest.json" % nm])
                 files["mtl"] = {"role": "mtl", "path": _dv_win(mtl_path), "bytes": os.path.getsize(mtl_path),
                                 "md5": _dv_md5(mtl_path), "materials": minfo["materials"]}
-        else:
+        elif f == "stl":
             stl_path = os.path.join(out_dir, nm + ".stl")
             sinfo = _dv_write_stl(stl_path, parts, nm)
             files["stl"] = {"role": "stl", "path": _dv_win(stl_path), "bytes": sinfo["bytes"], "md5": _dv_md5(stl_path),
                             "triangles": sinfo["triangles"], "groups": len(parts)}
             if per_part_materials:
                 warn.append("fmt='stl'：STL 不携带材质（per_part_materials 对 STL 无效，已忽略）")
+        else:
+            glb_path = os.path.join(out_dir, nm + ".glb")
+            ginfo = _dv_write_glb(glb_path, parts, mats, nm)
+            files["glb"] = {"role": "glb", "path": _dv_win(glb_path), "bytes": ginfo["bytes"],
+                            "md5": _dv_md5(glb_path), "triangles": ginfo["triangles"],
+                            "vertices": ginfo["vertices"], "nodes": ginfo["nodes"],
+                            "meshes": ginfo["meshes"], "materials": ginfo["materials"],
+                            "axes": ginfo["axes"]}
+            if not per_part_materials:
+                warn.append("fmt='glb'：材质随 glTF material 写出一份（per_part_materials=false 不改变 glb 的材质块）")
+            warn.append("fmt='glb'：坐标是 Blender 世界系 Z-up 原样写出（glTF 惯例是 Y-up，下游按规范会看到模型躺倒）")
     except Exception as e:
         return None, {"ok": False, "error": "写文件失败（%s）：%s" % (type(e).__name__, e)}
     return files, None
@@ -266,7 +296,9 @@ def _dv_finish(out_dir, nm, f, files, objects_rec, counts, mats, norm, units, gu
     st["exports"].append({"t": _dv_now(), "dir": out_dir, "name": nm, "fmt": f, "objects": counts["objects"],
                           "triangles": counts["triangles"], "md5": {k: v.get("md5") for k, v in files.items()}})
     del st["exports"][:-50]
-    result["hint"] = "交付前先 K.dsh_deliver_api['verify'](%r) 逐项核对（md5 / 面数 / g 与 usemtl 行数）" % out_dir
+    detail = {"obj": "md5 / 面数 / g 与 usemtl 行数",
+              "glb": "md5 / 面数 / glTF 版本与 node 数"}.get(f, "md5 / 面数 / 单位 / 归一化可反推")
+    result["hint"] = "交付前先 K.dsh_deliver_api['verify'](%r) 逐项核对（%s）" % (out_dir, detail)
     return result
 
 

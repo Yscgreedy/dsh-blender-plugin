@@ -23,6 +23,7 @@ import hashlib as hashlib
 import json as json
 import math
 import os
+import tempfile
 import time as time
 
 import bpy
@@ -82,6 +83,26 @@ def _load(path, max_px=None):
     """读图 → (H, W, 4) float 数组（**上下翻转成正向**，即 row 0 = 图像顶部）。"""
     arr, p, _n, _l = _load_ex(path, max_px=max_px)
     return arr, p
+
+
+def _img_work_dir():
+    """img_* 的**默认产物根**：环境变量 → 内核 out_dir/workdir → 系统临时目录。
+
+    为什么不是"源图同级目录"：参考图常常是只读资产（fixtures/ 里的验收图），在那里建
+    `<stem>_digest/` 会污染只读目录（Issue #89 / Case 07）。产物只落在工作区。
+    显式 out_dir 永远优先，这条只是兜底。
+    """
+    for key in ("DSH_WORK_DIR", "DSH_OUTDIR"):
+        raw = os.environ.get(key)
+        if raw and str(raw).strip():
+            return str(raw)
+    K = kernel_or_none()
+    if K is not None:
+        for attr in ("out_dir", "workdir"):
+            base = getattr(K, attr, None)
+            if base and str(base).strip():
+                return str(base)
+    return tempfile.gettempdir()
 
 
 def _save(arr, path):

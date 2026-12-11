@@ -7,7 +7,9 @@ API 挂 K.dsh_deliver_api（DELIVER_VERSION = 1），入口：
 
 能力：
   export(dir, objects, scope, name, fmt, normalize, target_half_extent, per_part_materials,
-         manifest, units_note, include_hidden)
+         manifest, units_note, include_hidden, require_gate, gate_spec, ...)
+      fmt='obj'（默认，可带 .mtl）| 'stl'（二进制单文件）| 'glb'（glTF 2.0 二进制，Z-up 原样写出）。
+      gate_spec 给 dict 是内联 spec，给 .json/.py 路径字符串则按 gate_run 的 spec_path 走。
       从**求值后的 mesh**（evaluated_depsgraph_get().evaluated_get(ob).to_mesh()，修改器/形态键都算进去）
       取世界坐标三角面 → 写 OBJ（v/vn/f；每个对象一个 `g <对象名>` 和一行 `usemtl <材质名>`，
       共享材质也每对象写一行）
@@ -38,9 +40,10 @@ import time
 
 DELIVER_VERSION = 1
 _DV_PRECISION = 5
-_DV_FORMATS = ("obj", "stl")
+_DV_FORMATS = ("obj", "stl", "glb")
 _DV_BOUNDARY = ("导出的是**求值后**的三角面（修改器/形态键已烘焙进几何），法线用几何面法线（每个三角面一条）；"
-            "不做 UV / 自定义法线 / 平滑组；坐标轴为 Blender 世界系 Z-up **原样写出**（未做 Y-up 转换）")
+            "不做 UV / 自定义法线 / 平滑组；坐标轴为 Blender 世界系 Z-up **原样写出**（未做 Y-up 转换）；"
+            "glb 是自带写出的 glTF 2.0 单文件（非官方导出器：无动画/贴图/骨骼，节点名 = 对象名）")
 
 
 from dsh_kernel_boot import kernel_or_none, require_kit

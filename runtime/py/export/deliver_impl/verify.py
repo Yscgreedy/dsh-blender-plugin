@@ -2,6 +2,7 @@
 """Split from deliver.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .export import deliver_export
+from .glb import _dv_scan_glb
 
 # ---------------------------------------------------------------- 读回自检
 
@@ -165,6 +166,39 @@ def _deliver_verify_p1(_state):
     finally:
         _state.update((k, v) for k, v in locals().items() if k != "_state")
 
+def _verify_glb_file(chk, base, fp, man, f, obs):
+    """GLB 的读回检查：glTF 版本 / 三角面 / node 数 / bbox / 归一化最长边（全部从文件重算）。"""
+    sc = _dv_scan_glb(fp)
+    obs["glb"] = sc
+    if sc.get("error"):
+        chk("glb_readable:" + base, False, "GLB 读不回来：%s" % sc["error"], path=fp)
+        return
+    mt = int(man.get("counts", {}).get("triangles", f.get("triangles", -1)))
+    chk("triangle_count_match:" + base, sc.get("triangles") == mt,
+        "GLB 里 %s 个三角面 / 清单 %d" % (sc.get("triangles"), mt),
+        triangles=sc.get("triangles"), manifest_triangles=mt)
+    chk("glb_version:" + base, sc.get("version") == 2,
+        "glTF 版本 %r（要求 2）" % sc.get("version"), version=sc.get("version"))
+    counts = man.get("counts") or {}
+    exp_nodes = int(counts.get("objects", f.get("nodes", -1)))
+    chk("glb_node_count_match:" + base, sc.get("nodes") == exp_nodes,
+        "GLB 有 %s 个 node / 对象数 %d" % (sc.get("nodes"), exp_nodes),
+        nodes=sc.get("nodes"), manifest_objects=exp_nodes)
+    nb = man.get("normalize") or {}
+    exp_lo, exp_hi = nb.get("bbox_after_min"), nb.get("bbox_after_max")
+    if sc.get("bbox_min") and exp_lo and exp_hi:
+        dev = max(abs(sc["bbox_min"][i] - float(exp_lo[i])) for i in range(3))
+        dev = max(dev, max(abs(sc["bbox_max"][i] - float(exp_hi[i])) for i in range(3)))
+        chk("glb_bbox_matches_manifest:" + base, dev <= 2e-4,
+            "GLB bbox=%s..%s / 清单记录=%s..%s（最大偏差 %.2e，容差 2e-4）"
+            % (sc["bbox_min"], sc["bbox_max"], exp_lo, exp_hi, dev), max_dev=dev)
+    if nb.get("applied") and sc.get("longest_edge") is not None:
+        want = 2.0 * float(nb.get("target_half_extent") or 0)
+        chk("glb_normalized_longest_edge:" + base, abs(sc["longest_edge"] - want) <= 1e-4 * max(1.0, want),
+            "GLB 里最长边 %.5f / 期望 %.5f（2 × target_half_extent）" % (sc["longest_edge"], want),
+            longest=sc["longest_edge"], expected=want)
+
+
 def _deliver_verify_p2(_state):
     chk, flist, man, obs, target_file = (
         _state.get("chk"), _state.get("flist"), _state.get("man"), _state.get("obs"), _state.get("target_file"))
@@ -237,6 +271,8 @@ def _deliver_verify_p2(_state):
                     chk("obj_normalized_longest_edge:" + base, abs(sc["longest_edge"] - want) <= 1e-4 * max(1.0, want),
                         "文件里最长边 %.5f / 期望 %.5f（2 × target_half_extent）" % (sc["longest_edge"], want),
                         longest=sc["longest_edge"], expected=want)
+            elif ext == "glb":
+                _verify_glb_file(chk, base, fp, man, f, obs)
             elif ext == "stl":
                 sc = _dv_scan_stl(fp)
                 obs["stl"] = sc
@@ -302,6 +338,9 @@ def _deliver_verify_p3(_state):
 def deliver_verify(path_or_dir=None, manifest="auto"):
     """读回产物逐项自检。返回 {ok, checks:[{name, ok, detail, ...数字}], passed, failed}。
 
+    fmt=obj / stl / glb 一视同仁：文件存在且有字节 / md5 与清单一致 / 三角面数与清单一致
+    （glb 另查 glTF 版本、node 数与 bbox）。
+
     检查项：清单可用 / 文件存在且有字节 / md5 与清单一致 / 三角面数与清单一致 /
     OBJ 的 g 与 usemtl 行数（= 对象数）与清单一致；usemtl_unique 只作唯一材质数诊断，
     旧清单（3.0.0 及更早，usemtl 为唯一材质数）按 legacy 口径兼容。
@@ -320,8 +359,9 @@ def deliver_help():
         "version": DELIVER_VERSION,
         "api": "K.dsh_deliver_api",
         "ops": {
-            "export": "export(dir, objects=None, scope=None, name='model', fmt='obj'|'stl', normalize=True, "
-                      "target_half_extent=1.0, per_part_materials=True, manifest=True, units_note=True, include_hidden=False)",
+            "export": "export(dir, objects=None, scope=None, name='model', fmt='obj'|'stl'|'glb', normalize=True, "
+                      "target_half_extent=1.0, per_part_materials=True, manifest=True, units_note=True, "
+                      "include_hidden=False, require_gate=False, gate_spec=<dict|.json/.py 路径>)",
             "verify": "verify(path_or_dir=None, manifest='auto') → 逐项 PASS/FAIL（md5 / 面数 / g 与 usemtl 行数 / 单位 / 归一化可反推）；"
                       "manifest='auto' 只认磁盘上的 *_manifest.json，manifest='memory' 才是拿最近一次导出的内存记录（较弱）",
             "help": "help() → 本速查",
@@ -333,6 +373,7 @@ def deliver_help():
                   "OBJ：每对象一个 g + usemtl（共享材质也每对象一行；usemtl_unique 只记唯一材质数）；"
                   "MTL 的 Kd 来自材质，取不到给确定性灰阶并在 guessed_colors 里点名",
                   "STL 不携带材质（per_part_materials 对 stl 无效）",
+                  "GLB 是自带写出的 glTF 2.0 单文件（无动画/贴图/骨骼），坐标 Z-up 原样写出（未转 Y-up）",
                   "坐标轴：Blender 世界系 Z-up 原样写出，不做 Y-up 转换"],
     })
 
