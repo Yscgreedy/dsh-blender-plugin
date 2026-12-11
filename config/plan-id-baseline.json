@@ -1,11 +1,11 @@
 {
   "version": 1,
   "tool": "check-plan-ids",
-  "generatedAt": "2026-12-10T14:39:47.648Z",
+  "generatedAt": "2026-12-11T02:38:34.439Z",
   "mode": "warn",
   "totals": {
-    "all": 1777,
-    "exempt": 1777,
+    "all": 1775,
+    "exempt": 1775,
     "residual": 0
   },
   "byPrefix": {},
@@ -564,11 +564,6 @@
     "tests/e2e/blender/test_native_e2e.py": {
       "count": 1,
       "exempt": 1,
-      "residual": 0
-    },
-    "tests/fixtures/README.md": {
-      "count": 2,
-      "exempt": 2,
       "residual": 0
     },
     "tests/unit/js/blender-detect.test.ts": {
