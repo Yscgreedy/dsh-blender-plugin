@@ -173,6 +173,47 @@ describe('panelOpsModel（连接 / 通道 / 作业 / 诊断投影）', () => {
     expect(model.problemLabel).toBe(model.problems[0])
   })
 
+  it('忽略已恢复的陈旧 lastError（lastOkAgeMs < lastErrorAgeMs），仅在错误更新时亮红', () => {
+    const self = clientSelf()
+    const staleErrOps = busyOps({
+      state: {
+        ...busyOps().state,
+        channel: {
+          lastOkAgeMs: 1_000,
+          lastErrorAgeMs: 60_000,
+          lastError: '没有 Blender addon 连接到 Gateway',
+          inflight: 0,
+          lastCmd: 'ping',
+          aiPaused: false,
+          diagnosis: null,
+        },
+      },
+    })
+    const staleModel = self.panelOpsModel(staleErrOps, TS)
+    expect(staleModel.connection.channelError).toBe('')
+    expect(staleModel.problems).toEqual([])
+    expect(staleModel.connection.states.map((s: any) => s.text)).not.toContain('通道出错')
+
+    const activeErrOps = busyOps({
+      state: {
+        ...busyOps().state,
+        channel: {
+          lastOkAgeMs: 60_000,
+          lastErrorAgeMs: 1_000,
+          lastError: 'addon 断开连接',
+          inflight: 0,
+          lastCmd: 'execute_code',
+          aiPaused: false,
+          diagnosis: null,
+        },
+      },
+    })
+    const activeModel = self.panelOpsModel(activeErrOps, TS)
+    expect(activeModel.connection.channelError).toBe('addon 断开连接')
+    expect(activeModel.problems[0]).toContain('通道最后错误：addon 断开连接')
+    expect(activeModel.connection.states.map((s: any) => s.text)).toContain('通道出错')
+  })
+
   it('诊断投影：verdict / 版本 / 缺口语义 / next_actions / /doctor 的 config', () => {
     const self = clientSelf()
     const ops = busyOps({
@@ -222,6 +263,7 @@ describe('panelOpsModel（连接 / 通道 / 作业 / 诊断投影）', () => {
     expect(labels).toContain('工作目录')
     expect(labels).toContain('配置文件')
     expect(labels).toContain('租约 TTL')
+    expect(labels).not.toContain('Blender')
     expect(dg.configRows.find((r: any) => r.label === '租约 TTL').value).toBe('10m00')
     expect(dg.ageLabel).toBe('3s前')
   })

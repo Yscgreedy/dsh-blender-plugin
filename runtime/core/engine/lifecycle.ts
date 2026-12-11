@@ -165,6 +165,8 @@ export function installAddonSend(
       metrics.lastOkAt = Date.now()
       metrics.lastDiagnosis = null
       metrics.aiPausedAt = null
+      metrics.lastError = null
+      metrics.lastErrorAt = null
       return r
     } catch (e) {
       const msg = errorMessage(e)

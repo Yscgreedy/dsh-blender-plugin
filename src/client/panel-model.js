@@ -235,6 +235,7 @@ function panelModel(payload, now) {
     decidedCount: decided.length,
     rows: rows,
     claimCount: claimM,
+    readyInstances: Number(res.ready_instances) || 0,
     instanceLabel: instanceText,
     resourceLabel: instanceText,
     countsLabel: '待批准 ' + pending.length + ' ｜ 认领 ' + claimM,
