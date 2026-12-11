@@ -100,6 +100,18 @@ describe('check-agent-prose covers the active user docs', () => {
     },
   )
 
+  it.each(['llms.txt', 'extension/README.md', 'docs/操作教程.md'])(
+    '%s rejects retired selection-push commands and routes',
+    (relPath) => {
+      const cmdRes = run(fixture(relPath, '# doc\n\nCall `send_selection_to_dsh`.\n'))
+      expect(cmdRes.status).toBe(1)
+      expect(cmdRes.stderr).toContain('selection-push')
+      const routeRes = run(fixture(relPath, '# doc\n\nPOST `/host/selection/latest`\n'))
+      expect(routeRes.status).toBe(1)
+      expect(routeRes.stderr).toContain('/host/selection')
+    },
+  )
+
   it('accepts the current 7-tool wording', () => {
     const root = fixture(
       'README.md',

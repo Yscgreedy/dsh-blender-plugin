@@ -8,7 +8,7 @@ import { pkgPath } from '../../helpers/pkg'
 
 // Host API compatibility (old dsh_api_compat_probe.mjs). The plugin only needs
 // four Cordis surfaces: tools.register, effect, inject, on plus a logger. This
-// suite re-applies the real plugin to a stand-in context and pins the 15 tool
+// suite re-applies the real plugin to a stand-in context and pins the 7 tool
 // registrations against the capability lock. When a real DSH host package tree
 // is discoverable it also validates the declared peer ranges against it.
 

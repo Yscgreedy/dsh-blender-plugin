@@ -25,8 +25,8 @@ There are three logical processes and one inbound endpoint:
 - the host owns the model-facing tools and the headless/fallback policy.
 
 The public model surface is 7 tools (blender_session, blender_tx, blender_op, blender_py,
-blender_see, blender_job, blender_inspect), 39 planning families, 283 operations, 25 addon commands
-(25 registered commands; the transport-only ping makes 26 wire commands), 29 HTTP routes, and
+blender_see, blender_job, blender_inspect), 39 planning families, 283 operations, 23 addon commands
+(23 registered commands; the transport-only ping makes 24 wire commands), 26 HTTP routes, and
 protocol 12. These counts are facts, not goals; changing one requires updating the catalog, lock,
 tests, and migration notes in the same change.
 
@@ -385,8 +385,8 @@ package.
 
 The addon version is 2.0.0 and protocol is 12; it installs only as a Blender extension. A
 register/unregister round trip is part of the tests.
-`extension/dsh_blender_bridge/command_registry.py` is the only command truth: 25 registered commands
-plus the transport-only `ping` (26 wire commands). `get_addon_info` derives its handshake
+`extension/dsh_blender_bridge/command_registry.py` is the only command truth: 23 registered commands
+plus the transport-only `ping` (24 wire commands). `get_addon_info` derives its handshake
 capabilities from `command_registry.COMMAND_NAMES`, and the host catalog
 (`runtime/catalog/commands.ts`) is parity-checked in both directions against it.
 The launcher and plugin refuse an incompatible protocol and name the expected addon version. Existing
@@ -433,9 +433,9 @@ gate.
 
 These are the rules that protect the architecture:
 
-- 7 tools / 7 capabilities / 39 families / 283 ops / 25 addon commands / 29 routes / protocol 12 stay stable unless a
-  declared migration changes them. The 25 addon commands are the registered dispatch surface; the
-  transport-only ping is the 26th wire command.
+- 7 tools / 7 capabilities / 39 families / 283 ops / 23 addon commands / 26 routes / protocol 12 stay stable unless a
+  declared migration changes them. The 23 addon commands are the registered dispatch surface; the
+  transport-only ping is the 24th wire command.
 - src/index.ts stays entry-only; production files stay under the line budgets enforced by
   check:structure, and modular client sources under `src/client/*.js` stay <= 600 lines per file
   enforced by check:client-budget.

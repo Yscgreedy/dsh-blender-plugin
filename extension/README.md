@@ -20,7 +20,7 @@ The Blender-side add-on for the [`dsh-blender-plugin`](../README.md) host plugin
 | Version / protocol | extension **v2.0.0 / protocol 12** |
 | Identifier prefix | `dshbb_` (registered type `bpy.types.dshbb_server`, five `dshbb_use_*` integration switches) |
 | Transport | Gateway `127.0.0.1:39877`; the extension dials the Gateway and never listens for inbound connections |
-| Command surface | 25 registered commands (18 always-on + 7 integration-gated); see MIGRATIONS for the 3.0 -> 3.1 breaking changes |
+| Command surface | 23 registered commands (16 always-on + 7 integration-gated; 21 read-only + 2 internal transport; 24 wire with `ping`); see MIGRATIONS for the 3.0 -> 3.1 breaking changes |
 
 ## Source and license (GPL-3.0-or-later, upstream MIT)
 
@@ -98,10 +98,9 @@ blender_inspect(command="get_addon_info")     # addon_version should be [2, 0, 0
 blender_inspect(command="get_activity_state") # idle / human / agent / both
 ```
 
-After installing, selecting an object in Blender and pressing `N` shows the **Selection -> DSH** control;
-sending puts the selection into the **current DSH session draft** (it does not auto-send). Edit-mode
-vertex/edge/face, pose-mode bone and curve/lattice control-point selections are included under
-`selection.sub`. The object/member lists start collapsed and scroll when expanded.
+The agent can query your current Blender selection and collections via `blender_inspect(command="get_selection")`
+and `blender_inspect(command="get_collections")`. Edit-mode vertex/edge/face, pose-mode bone, and
+curve/lattice control-point selections are included under `selection.sub`.
 
 The activity panel is pinned on top (a red warning appears while the agent operates) with a
 **Pause AI operations** button. The environment/model-generation parent panels

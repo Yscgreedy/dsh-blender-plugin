@@ -20,7 +20,7 @@
 | 版本 / 协议 | extension **v2.0.0 / protocol 12**；extension manifest v2.0.0 |
 | 标识前缀 | `dshbb_`（注册类 `bpy.types.dshbb_server`、5 个集成开关 `dshbb_use_*`） |
 | TCP 端口 | Gateway `127.0.0.1:39877`；addon 主动连接，不监听入站端口 |
-| 命令面 | 25 条（18 条常驻 + 7 条集成门控；其中 21 条只读、4 条内部传输；命令名、参数与返回结构向后不兼容，见 MIGRATIONS） |
+| 命令面 | 23 条（16 条常驻 + 7 条集成门控；其中 21 条只读、2 条内部传输；+ `ping` 共 24 条 wire 命令；命令名、参数与返回结构向后不兼容，见 MIGRATIONS） |
 
 ## 来源与许可（GPL-3.0-or-later，上游 MIT）
 
@@ -84,9 +84,8 @@ blender_inspect(command="get_addon_info")     # addon_version 应为 [2, 0, 0]�
 blender_inspect(command="get_activity_state") # state 可能为 idle / human / agent / both
 ```
 
-装好后在 Blender 里选物体 → `N` →「Selection → DSH」→ 发送，选中会进 **DSH 当前会话草稿**（不自动发送）。
-编辑模式选顶点/边/面、姿态模式选骨骼、编辑曲线/晶格控制点也会一起发送（payload 里 `selection.sub`）；
-N 面板的对象 / 成员列表默认折叠，展开后带滚动条且高度可调。
+装好后模型可通过 `blender_inspect(command="get_selection")` 与 `get_collections` 只读查询当前选中和集合；
+编辑模式选顶点/边/面、姿态模式选骨骼、编辑曲线/晶格控制点也会随 `get_selection` 返回（payload 里 `selection.sub`）。
 
 面板结构：活动状态置顶（AI 操作时显示红色警告）+「暂停 AI 操作」按钮；
 「环境与角色模型API调用」为父面板，内含「环境生成」（Poly Haven / Sketchfab / Poly Pizza）与

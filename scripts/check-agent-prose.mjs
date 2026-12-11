@@ -39,11 +39,14 @@ const skillFiles = walkFiles('skills', '.md').filter((f) => f.endsWith('/SKILL.m
 const ACTIVE_USER_DOCS = [
   'README.md',
   'docs/zh/README.md',
+  'docs/architecture.md',
   'docs/AI-安装提示词.md',
   'docs/操作教程.md',
   'docs/配置参考.md',
   'docs/部署SOP.md',
   'docs/给第三方的安装清单.md',
+  'extension/README.md',
+  'extension/README.zh.md',
   'skills/blender-modeling/README.md',
   'skills/blender-modeling/NOTICE.md',
 ]
@@ -61,6 +64,14 @@ for (const rel of retiredToolFiles) {
   }
   if (/\bblender_rt_pick\b/.test(text)) {
     failures.push(`${rel}: retired tool 'blender_rt_pick' found -> remove reference`)
+  }
+  if (/\bsend_(?:selection|collection)_to_dsh\b/.test(text)) {
+    failures.push(
+      `${rel}: retired selection-push command found -> use read-only get_selection/get_collections`,
+    )
+  }
+  if (/\/host\/selection\b/.test(text)) {
+    failures.push(`${rel}: retired '/host/selection*' route found -> remove reference`)
   }
 }
 
