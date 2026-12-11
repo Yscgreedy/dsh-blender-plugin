@@ -1197,12 +1197,7 @@ describe('lease：他人持租约时的写保护/只读放行', () => {
 })
 
 // ───────────────────────────── CORS ─────────────────────────────
-const HOST_ROUTES = [
-  '/host/scene-items',
-  '/host/jobs',
-  '/host/jobs/log',
-  '/host/state',
-]
+const HOST_ROUTES = ['/host/scene-items', '/host/jobs', '/host/jobs/log', '/host/state']
 // 面板跨源读的三条：2026-12-06 起与 /host/* 同一套 CORS 允许名单（见宿主集成契约的后端路由一节）。
 // 在此之前它们按「CORS 只属于 /host/*」设计，浏览器把响应拦掉 → 面板显示 health：Failed to fetch。
 const PANEL_CORS_ROUTES = ['/health', '/status', '/doctor']
