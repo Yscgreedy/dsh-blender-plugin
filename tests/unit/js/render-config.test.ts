@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import {
   RENDER_CONFIG_VERSION,
   RenderConfigError,
+  RENDER_OUTPUT_FILE_EXTENSIONS,
   buildRenderConfig,
+  isExplicitRenderOutputFile,
   legacyRenderOutput,
   renderConfigModulePath,
   renderConfigPayload,
@@ -33,6 +35,7 @@ describe('#19b render config: strict validation and fail-closed', () => {
       compute_device_type: '',
       format: null,
       output: null,
+      frames: null,
       camera: null,
     })
   })
@@ -103,16 +106,61 @@ describe('#19b render config: strict validation and fail-closed', () => {
     expect(runHelp()).toContain('NONE')
   })
 
-  it('output 的尾分隔符规则保持旧语义（回归 output 命名）', () => {
+  it('output 的尾分隔符规则：目录补分隔符，显式媒体文件名不补（issue #90）', () => {
     const cases: Array<[string, string]> = [
       ['/tmp/out/', '/tmp/out/'],
       ['/tmp/out', '/tmp/out' + path.sep],
       ['/tmp/out\\', '/tmp/out\\'],
       ['/tmp/f_####', '/tmp/f_####'],
-      ['out/frame.png', 'out/frame.png' + path.sep],
+      ['out/frame.png', 'out/frame.png'],
+      ['out/FRAME.PNG', 'out/FRAME.PNG'],
     ]
     for (const [input, expected] of cases) expect(legacyRenderOutput(input), input).toBe(expected)
     expect(legacyRenderOutput('')).toBe(null)
+  })
+
+  it('issue #90: 常见显式媒体扩展名按文件路径处理（大小写不敏感）', () => {
+    for (const ext of RENDER_OUTPUT_FILE_EXTENSIONS) {
+      const file = '/tmp/renders/final_cycles' + ext
+      expect(legacyRenderOutput(file), ext).toBe(file)
+      expect(legacyRenderOutput(file.toUpperCase()), ext).toBe(file.toUpperCase())
+      expect(isExplicitRenderOutputFile(file.toUpperCase()), ext).toBe(true)
+    }
+    // 目录名里带点不是媒体文件：仍按目录补分隔符（旧语义不变）。
+    expect(legacyRenderOutput('/tmp/renders/frames.v2')).toBe('/tmp/renders/frames.v2' + path.sep)
+    expect(legacyRenderOutput('/tmp/renders/archive.png.d')).toBe(
+      '/tmp/renders/archive.png.d' + path.sep,
+    )
+    expect(isExplicitRenderOutputFile('/tmp/renders/frames.v2')).toBe(false)
+  })
+
+  it('issue #90: buildRenderConfig 把显式媒体文件名原样写进 render.filepath', () => {
+    expect(buildRenderConfig({ output: 'out/final_cycles.png' }).output).toBe(
+      'out/final_cycles.png',
+    )
+    expect(buildRenderConfig({ output: 'out/final_cycles.MP4' }).output).toBe(
+      'out/final_cycles.MP4',
+    )
+    expect(buildRenderConfig({ output: 'out/frames' }).output).toBe('out/frames' + path.sep)
+  })
+
+  it('frames 归一化成 [start,end]（单帧 / 区间 / 字符串），非法值 fail-closed', () => {
+    expect(buildRenderConfig({}).frames).toBe(null)
+    expect(buildRenderConfig({ frames: 1 }).frames).toEqual([1, 1])
+    expect(buildRenderConfig({ frames: '3-7' }).frames).toEqual([3, 7])
+    expect(buildRenderConfig({ frames: [2, 4] }).frames).toEqual([2, 4])
+    expect(buildRenderConfig({ frames: ['5', '5'] }).frames).toEqual([5, 5])
+    const bad: unknown[] = [[1], 'x-y', 1.5, true, {}, [1, 'two']]
+    for (const frames of bad) {
+      let thrown: unknown
+      try {
+        buildRenderConfig({ frames })
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown, JSON.stringify(frames)).toBeInstanceOf(RenderConfigError)
+      expect((thrown as RenderConfigError).field).toBe('frames')
+    }
   })
 
   it('payload 往返：TS 对象 → JSON 文本 → Python dict 后字段一致', () => {
@@ -124,6 +172,7 @@ describe('#19b render config: strict validation and fail-closed', () => {
       compute_device_type: 'NONE',
       format: 'JPEG',
       output: '/tmp/o/',
+      frames: [1, 8],
       camera: 'Cam',
     })
     const payload = renderConfigPayload(config)

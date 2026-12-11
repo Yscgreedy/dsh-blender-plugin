@@ -427,6 +427,19 @@ describe('回执呈现', () => {
     expect(text).toContain('gpu_unavailable')
   })
 
+  it('issue #90: applied 行给出配置路径与实际落盘文件（output → output_file）', () => {
+    const lines = formatApplied({
+      applied: {
+        engine: 'CYCLES',
+        output: 'D:/out/final_cycles.png',
+        output_file: 'D:/out/final_cycles0001.png',
+        output_frame: 1,
+      },
+    })
+    const text = lines.join(String.fromCharCode(10))
+    expect(text).toContain('output   D:/out/final_cycles.png → D:/out/final_cycles0001.png')
+  })
+
   const job = {
     id: 'job-channels',
     kind: 'render',

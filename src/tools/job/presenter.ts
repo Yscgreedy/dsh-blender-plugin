@@ -132,6 +132,17 @@ export function formatApplied(parsed: unknown): string[] {
       ' · devices_used=' +
       (used.length ? used.join(', ') : '-'),
   ]
+  // issue #90：显式媒体文件名是文件。回执直接给"配置路径 → 实际落盘文件"，
+  // 不让调用方从日志或目录 speculate（多帧作业的第一帧由 output_frame 标出）。
+  if (text(applied.output))
+    lines.push(
+      'output   ' +
+        text(applied.output) +
+        (text(applied.output_file) ? ' → ' + text(applied.output_file) : '') +
+        (applied.output_frame === undefined || applied.output_frame === null
+          ? ''
+          : ' · frame=' + text(applied.output_frame)),
+    )
   if (applied.fell_back_to_cpu === true)
     lines.push('warning  GPU 请求没有生效：本次已回落 CPU（warnings 里是原因）')
   const warnings = Array.isArray(applied.warnings) ? applied.warnings : []

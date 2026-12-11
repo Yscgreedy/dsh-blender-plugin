@@ -26,6 +26,7 @@ export type RenderConfigField =
   | 'compute_device_type'
   | 'format'
   | 'output'
+  | 'frames'
   | 'camera'
 
 export interface RenderConfig {
@@ -38,6 +39,8 @@ export interface RenderConfig {
   compute_device_type: string
   format: string | null
   output: string | null
+  /** 本次渲染的帧区间（[start,end]）；Python 侧只用它算实际落盘文件名。 */
+  frames: [number, number] | null
   camera: string | true | null
 }
 
@@ -107,6 +110,26 @@ function asSamples(value: unknown): number | null {
   return asPositiveInt('samples', value, 1_000_000)
 }
 
+/**
+ * 帧区间：与 queue/job-args 的 frameRange 同口径（单帧 / "a-b" / [a,b]），但非法值 fail-closed。
+ * 它不参与渲染参数落地，只用于让回执能算出**实际落盘文件**（并保住第一帧的语义）。
+ */
+function asFrames(value: unknown): [number, number] | null {
+  if (value === undefined || value === null) return null
+  let pair: unknown[]
+  if (isArray(value) && value.length === 2) pair = value
+  else if (typeof value === 'string' && value.includes('-')) pair = value.split('-').slice(0, 2)
+  else pair = [value, value]
+  const parsed = pair.map((item) => {
+    if (typeof item === 'number') return item
+    if (typeof item !== 'string' || !item.trim()) return Number.NaN
+    return Number(item.trim())
+  })
+  if (parsed.some((frame) => !Number.isInteger(frame)))
+    reject('frames', value, "只认整数帧号、'start-end' 或 [start,end]")
+  return [parsed[0], parsed[1]]
+}
+
 function asDevice(value: unknown): string {
   if (value === undefined || value === null) return 'auto'
   if (typeof value !== 'string') reject('device', value, '只认 auto | gpu | cpu')
@@ -135,11 +158,49 @@ function asCamera(value: unknown): string | true | null {
   return value.trim() ? value : null
 }
 
-/** 旧 `renderPrelude` 的 output 规则：含 # 或已带分隔符就原样，否则补一个 path.sep。 */
+/**
+ * 显式媒体文件名（issue #90）：这些扩展名结尾时 output 是**文件**，不是目录。
+ * 大小写不敏感；只列输出侧真的会写文件的常见格式（图片 + 视频）。
+ */
+export const RENDER_OUTPUT_FILE_EXTENSIONS = [
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.exr',
+  '.tif',
+  '.tiff',
+  '.bmp',
+  '.webp',
+  '.tga',
+  '.hdr',
+  '.mp4',
+  '.mkv',
+  '.avi',
+  '.mov',
+] as const
+
+/** 最后一个路径分隔符之后的文件名才是判断依据（目录名里的点不算扩展名）。 */
+export function isExplicitRenderOutputFile(value: string): boolean {
+  const base = String(value).split(/[\\/]/).pop() ?? ''
+  const lower = base.toLowerCase()
+  return RENDER_OUTPUT_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext))
+}
+
+/**
+ * 旧 `renderPrelude` 的 output 规则：含 # 或已带分隔符就原样，否则补一个 path.sep。
+ *
+ * issue #90：显式媒体文件名（final_cycles.png）也原样 —— 补分隔符会让 Blender 建一个
+ * 同名目录，落到 final_cycles.png/0001.png，回执却仍报 pass。
+ */
 export function legacyRenderOutput(value: unknown): string | null {
   if (!value) return null
   const out = asString(value)
-  return out.includes('#') || out.endsWith('/') || out.endsWith('\\') ? out : out + path.sep
+  return out.includes('#') ||
+    out.endsWith('/') ||
+    out.endsWith('\\') ||
+    isExplicitRenderOutputFile(out)
+    ? out
+    : out + path.sep
 }
 
 /**
@@ -158,6 +219,7 @@ export function buildRenderConfig(params: Record<string, unknown>): RenderConfig
     compute_device_type: asComputeDeviceType(params.compute_device_type),
     format: asOptionalText('format', params.format),
     output: legacyRenderOutput(asOptionalText('output', params.output, false)),
+    frames: asFrames(params.frames),
     camera: asCamera(params.camera),
   }
 }

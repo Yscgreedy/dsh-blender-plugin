@@ -977,6 +977,22 @@ describe('3.1 queue executor command shape', () => {
     fs.rmSync(outdir!, { recursive: true, force: true })
   })
 
+  it('issue #90: an explicit .png output is a file, so no same-name directory is created', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-render-file-'))
+    try {
+      const output = path.join(dir, 'renders', 'final_cycles.png')
+      const built = buildJobArgs(record('render', { output, frames: [1, 1] }), dir)
+      // 显式媒体文件名：config 不再补尾分隔符（旧实现会得到 "final_cycles.png/"）。
+      expect(renderConfig(built.args).output).toBe(output)
+      expect(built.outdir).toBe(path.join(dir, 'renders'))
+      expect(fs.statSync(path.join(dir, 'renders')).isDirectory()).toBe(true)
+      // 关键回归：没有把文件名当目录 mkdir 出来。
+      expect(fs.existsSync(output)).toBe(false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('headless runs blender -b with a script file and no GUI session', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-queue-args-'))
     const { args } = buildJobArgs(record('headless', { script: 'print("HEADLESS {}\\n")' }), dir)

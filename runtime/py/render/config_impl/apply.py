@@ -90,6 +90,15 @@ def validate_config(config):
     output = config.get("output")
     if output is not None and not isinstance(output, str):
         problems.append(_bad("output", "只认字符串或 null（收到 %r）" % (output,)))
+    frames = config.get("frames")
+    if frames is not None:
+        ok = (
+            isinstance(frames, (list, tuple))
+            and len(frames) == 2
+            and all(_is_int(v) for v in frames)
+        )
+        if not ok:
+            problems.append(_bad("frames", "只认 [start,end] 两个整数或 null（收到 %r）" % (frames,)))
     camera = config.get("camera")
     if not (camera is None or camera is True or (isinstance(camera, str) and camera.strip())):
         problems.append(_bad("camera", "只认 true / 相机对象名 / null（收到 %r）" % (camera,)))
@@ -161,7 +170,20 @@ def _apply_format(applied, failures, config, render):
         failures.append(_bad("format", "%s: %s" % (type(error).__name__, str(error)[:160])))
 
 
-def _apply_output(applied, failures, config, render):
+def _output_frame(config, scene):
+    """回执里的实际落盘文件用第一帧算（单帧作业就是它；多帧作业随后续帧号命名）。"""
+    frames = config.get("frames")
+    if frames:
+        return int(frames[0])
+    return int(getattr(scene, "frame_current", 1) or 1)
+
+
+def _apply_output(applied, failures, config, render, scene):
+    """落地 output，并让回执说出**实际落盘文件**（issue #90）。
+
+    显式媒体文件名（final_cycles.png）是文件；目录 / 帧模板由 Blender 展开帧号。
+    这里不自己拼文件名：直接问 render.frame_path()，帧号位置与扩展名都以 bpy 为准。
+    """
     output = config.get("output")
     if output is None:
         return
@@ -170,6 +192,14 @@ def _apply_output(applied, failures, config, render):
         applied["output"] = output
     except Exception as error:
         failures.append(_bad("output", "%s: %s" % (type(error).__name__, str(error)[:160])))
+        return
+    frame = _output_frame(config, scene)
+    applied["output_frame"] = frame
+    try:
+        applied["output_file"] = str(render.frame_path(frame=frame))
+    except Exception as error:
+        # 只是回执少一个文件名，不回滚已落地的 output（作业仍按配置渲染）。
+        _warn(applied, "output_file_unknown", "%s: %s" % (type(error).__name__, str(error)[:120]))
 
 
 def _apply_camera(applied, failures, config, scene, data):
@@ -337,6 +367,8 @@ def apply_render_config(config, scene, data=None, version_string="", version=Non
         "resolution": None,
         "format": None,
         "output": None,
+        "output_file": None,
+        "output_frame": None,
         "camera": None,
         "warnings": [],
     }
@@ -351,7 +383,7 @@ def apply_render_config(config, scene, data=None, version_string="", version=Non
     _apply_samples(applied, failures, config, scene)
     _apply_device(applied, config, scene, prefs, prefs_error)
     _apply_format(applied, failures, config, render)
-    _apply_output(applied, failures, config, render)
+    _apply_output(applied, failures, config, render, scene)
     _apply_camera(applied, failures, config, scene, data)
     if applied["engine_alias"]:
         _warn(

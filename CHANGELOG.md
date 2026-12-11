@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### 2026-12-11 `kind="render"` 把显式媒体文件名当目录补尾斜杠（#90）
+
+- **现场**：`blender_job(action="submit", kind="render", output="…/renders/final_cycles.png")` 落盘成
+  `…/renders/final_cycles.png/0001.png` —— 建了一个名叫 `final_cycles.png` 的**目录**，回执仍报
+  `pass`，不给实际文件路径（Case 05 `20261211-161047_worker-and-headless-render`）。
+- **根因**：`runtime/execution/render-config.ts` 的 `legacyRenderOutput()` 只看 `#` 与尾分隔符，
+  其余一律补 `path.sep`。
+- **修法**：`output` 以常见媒体扩展名结尾（`.png/.jpg/.jpeg/.exr/.tif/.tiff/.bmp/.webp/.tga/.hdr/
+  .mp4/.mkv/.avi/.mov`，大小写不敏感）时按**文件**处理；只有「不含 `#`、不以 `/` 或 `\` 结尾、
+  且不是显式媒体文件名」才按目录补 `path.sep`。`outdir` / 产物扫描随之落到文件的父目录。
+- **回执**：`render` 配置新增 `frames`（归一化 `[start,end]`，非法值 fail-closed），Python 落地
+  时用 `render.frame_path(frame=第一帧)` 写 `applied.output_file` + `applied.output_frame`；
+  presenter 的 `applied` 行输出 `output   <配置路径> → <实际落盘文件> · frame=N`，不再让调用方从日志猜。
+- **等价性契约（#19b）**：`render-prelude-legacy.json` 的 `output-file-no-hash` 改为新语义，
+  旧实现的抓取值保留在 `legacyFilepath`（`changedIn="issue-90"`）；`render-config.test.ts` /
+  `render-config-equivalence.test.ts` 的对应 pin 同步改写，并补 `job-queue`（不 mkdir 同名目录）与
+  `render-config-job`（回执文件名）回归。
+
 ### 2026-12-11 virtual-gui 冷启动 fail-fast + helper 证据 + 自动启用扩展（issue #86）
 
 - **现场**：Windows 11 + Blender 5.3.0 连跑 6 次 `blender_session(action="start", kind="virtual-gui")`
