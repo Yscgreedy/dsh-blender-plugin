@@ -18,7 +18,7 @@
  *     runtime/core/sessions 解析，owner=consent；
  *   · Windows helper 路径（DSH_HIDDEN_DESKTOP_HELPER）由 runtime/display/helper-path.ts 解析，owner=display。
  * 解析器各自保留（有效果更好的降级口径），但**名字与默认值只有这一份**：
- * config-env.test.ts 扫 runtime/**，任何出现表外 DSH_ 名字的地方都会变红。
+ * config-env.test.ts 扫 runtime/** 与 src/**，任何出现表外 DSH_ 名字的地方都会变红。
  * WSL_DISTRO_NAME / LOCALAPPDATA 不是配置键：平台事实在 runtime/config/platform.ts。
  *
  * `.env` 边界（2026-12-05 现场）：DSH 宿主的 env 分层加载器把**整个 `DSH_` 前缀**当
@@ -117,7 +117,7 @@ export const ENV_SCHEMA = {
     docGap: null,
   },
   DSH_BLENDER_EXE: {
-    fileKey: null,
+    fileKey: 'blenderExe',
     fallback: null,
     owner: 'blender-detect',
     docGap: null,

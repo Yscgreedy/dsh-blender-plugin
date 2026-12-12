@@ -48,6 +48,7 @@ describe('declarative env schema', () => {
 
   it('pins the documented defaults to the code constants', () => {
     expect(ENV_SCHEMA.DSH_BLENDER_GATEWAY_PORT.fallback).toBe(String(GATEWAY_DEFAULT_PORT))
+    expect(ENV_SCHEMA.DSH_BLENDER_EXE.fileKey).toBe('blenderExe')
     expect(ENV_SCHEMA.DSH_BLENDER_ADDON_HOST.fallback).toBe('127.0.0.1')
     expect(ENV_SCHEMA.DSH_BLENDER_ADDON_PORT.fallback).toBe('9876')
     expect(ENV_SCHEMA.DSH_BLENDER_WORKER_PORT.fallback).toBe('9879')
@@ -105,7 +106,7 @@ describe('schema gates', () => {
     }
   })
 
-  it('leaves no undeclared DSH_ read in runtime/**', () => {
+  it('leaves no undeclared DSH_ read in runtime/** and src/**', () => {
     // 「表外键」是配置看着对但不生效的主因：新键从侧门进来，doctor 与文档都看不到它。
     // 这里只放两类：① 有自己解析器但名字仍登记在别处的（队列四键）；
     // ② 纯内部/子进程契约（不该让用户配，就不该出现在公开表里）。
@@ -127,6 +128,13 @@ describe('schema gates', () => {
       DSHBB_GATEWAY_PORT: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
       DSHBB_INSTANCE_ID: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
       DSHBB_SESSION_KIND: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
+      DSH_BLENDER_SERVER:
+        'Gateway 入口脚本覆盖（src/constants.ts，文档在表内，非 runtime/config.ts 消费）',
+      DSH_BLENDER_TEST_NO_SPAWN: '测试专用护栏，禁止单测拉起真实后端（src/host/backend/index.ts）',
+      DSH_SESSION_ID: '宿主注入的会话标识（src/host/exec-context.ts）',
+      DSH_BLENDER_WORKSPACE: '相对路径解析基准第三档，宿主/用户工作区（src/host/workspace.ts）',
+      DSH_WORKSPACE: '相对路径解析基准第三档，宿主工作区（src/host/workspace.ts）',
+      DSH_PROJECT_DIR: '相对路径解析基准第三档，项目目录（src/host/workspace.ts）',
     }
     const names = new Map<string, string[]>()
     const scan = (dir: string): void => {
@@ -150,6 +158,7 @@ describe('schema gates', () => {
       }
     }
     scan('runtime')
+    scan('src')
     expect([...names.keys()].sort()).toEqual([])
   })
 
