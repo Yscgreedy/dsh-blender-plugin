@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "Function-level budget registry (two-level exception model): every 80-120 line function is registered with a real classification, reason, class owner and future reviewBy; unregistered, unclassified, expired and stale entries fail. Functions over 120 lines always fail. Path-level file-budget exceptions live in config/exceptions.json.",
-  "generatedAt": "2026-12-10T14:34:39.462Z",
+  "generatedAt": "2026-12-12T06:03:51.690Z",
   "functions": [
     {
       "file": "extension/dsh_blender_bridge/commands/core/describe.py",
@@ -141,7 +141,7 @@
     {
       "file": "runtime/core/sessions/display-gate.ts",
       "name": "startVirtualGuiGate",
-      "lines": 85,
+      "lines": 89,
       "classification": "linear-pipeline",
       "reason": "Consent resolution in contract order - host policy, one-time token, approved request, then the panel wait - with the S-4 non-blocking user-gui note carried onto whichever receipt the call ends with.",
       "owner": "runtime",
@@ -213,7 +213,7 @@
     {
       "file": "runtime/gateway/app.ts",
       "name": "createGatewayApp",
-      "lines": 115,
+      "lines": 117,
       "classification": "dispatch-table",
       "reason": "Gateway app factory: the route-dependency table (29 routes worth of deps) plus transport/engine assembly and the close exit.",
       "owner": "runtime",
@@ -222,7 +222,7 @@
     {
       "file": "runtime/http/routes/session/api.ts",
       "name": "runSessionAction",
-      "lines": 117,
+      "lines": 114,
       "classification": "dispatch-table",
       "reason": "Session action dispatcher: one case per wire action (attach, grant, presence, human-edit readback, consent, virtual-gui start).",
       "owner": "runtime",
@@ -294,7 +294,7 @@
     {
       "file": "runtime/py/assembly/assembly_impl/merge.py",
       "name": "_asm_merge_p1",
-      "lines": 90,
+      "lines": 102,
       "classification": "linear-pipeline",
       "reason": "Assembly merge phase 1 (input validation and collection preparation).",
       "owner": "runtime",
@@ -303,7 +303,7 @@
     {
       "file": "runtime/py/assembly/assembly_impl/merge.py",
       "name": "_asm_merge_p3",
-      "lines": 106,
+      "lines": 84,
       "classification": "linear-pipeline",
       "reason": "Assembly merge phase 3 (transform application, gate and cleanup).",
       "owner": "runtime",
@@ -635,17 +635,8 @@
     },
     {
       "file": "runtime/py/core/worker.py",
-      "name": "_hash_node_tree",
-      "lines": 81,
-      "classification": "linear-pipeline",
-      "reason": "Digest pass over GN/material/compositor node trees: one ordered walk of node identity, socket values and links, with per-tree node/link budgets that report digest_limited.",
-      "owner": "runtime",
-      "reviewBy": "2027-06-30"
-    },
-    {
-      "file": "runtime/py/core/worker.py",
       "name": "_watch",
-      "lines": 97,
+      "lines": 94,
       "classification": "linear-pipeline",
       "reason": "Headless frame-watch op: ordered frame sampling/render/restore stages.",
       "owner": "runtime",
@@ -654,7 +645,7 @@
     {
       "file": "runtime/py/core/worker.py",
       "name": "main",
-      "lines": 96,
+      "lines": 90,
       "classification": "dispatch-table",
       "owner": "runtime",
       "reason": "Worker accept loop and op dispatch (ping/status/exec/see/watch/reset/checkpoint/revert/checkpoints/shutdown) inside one blocking main thread.",
@@ -672,7 +663,7 @@
     {
       "file": "runtime/py/export/deliver_impl/verify.py",
       "name": "_deliver_verify_p2",
-      "lines": 101,
+      "lines": 103,
       "classification": "validation",
       "reason": "Delivery verify phase 2: observation checks and per-file verdict rows.",
       "owner": "qa",
