@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
+
+- **判据**：DSH 宿主的 `loadLayeredEnv` 把整个 `DSH_` 前缀当 bootstrap-only，任何 `DSH_*` 写进
+  `~/.dsh/.env` / 工程 `.env` 都会在**启动期**抛 `DesktopHostFatalError`。于是"只能靠环境变量设置、
+  没有配置文件入口"的键 = 用户唯一能用的写法恰好是唯一会炸的那条路。这类键本次删除，功能另给安全通道。
+- **删除（附替代）**：`DSH_BLENDER_LAUNCH_WAIT_MS` → `POST /launch` 请求体的 `waitMs`（默认 90 s，夹在 2–600 s）；
+  `DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS` → 配置文件 `features.virtualGuiHandshakeMs`（5–300 s，默认 60000）；
+  `DSH_BLENDER_FORCE_NO_ADDON` → `/doctor?forceNoAddon=1` 或工具参数 `forceNoAddon`；
+  `DSH_BLENDER_GATEWAY_ENTRY` → `DSH_BLENDER_SERVER`（与 `src/constants.ts` 的覆盖同一入口）；
+  `DSH_BLENDER_HTTP_PORT` → `DSH_BLENDER_GATEWAY_PORT`（旧文件键 `httpPort` 仍读作兼容）；
+  `DSH_WORKER_PORT` → `DSH_BLENDER_WORKER_PORT`；`DSH_WORK_DIR` → `DSH_OUTDIR`；
+  `VIEWPORT_PORT` → `--port` 命令行。
+- **口径统一**：`CFG.httpPort` 并入 `CFG.gatewayPort`（`describeConfig` 的 `http` 摘要改用
+  `over.port`）；`runtime/core/local-evidence.ts` 与 `runtime/execution/workers/index.ts` 不再二次直读
+  `process.env`（同一端口两处各读一次 = 改配置后摘要与实际监听漂移）。
+- **新增配置文件键**：`features.virtualGuiHandshakeMs`、`hiddenDesktopHelper`（`DSH_HIDDEN_DESKTOP_HELPER`
+  仍是更高优先级的排障入口）。
+- **门**：`runtime/config/env.ts` 的 `ENV_SCHEMA` 从 20 键扩到 **26 键**（图像三键、同意五键、helper 路径
+  入表，owner 区分 config / config-image / consent / display）；`config-env.test.ts` 新增两条：
+  扫 `runtime/**` 的**表外 `DSH_` 读取**（表外即红，纯内部键登记 `ALLOWED` 并写明理由）、
+  以及「3.4.1 删除的 7 个名字不许回来」的回归锁。
+- **文档**：`docs/配置参考.md` §3 重写并新增 §3.1「已删除变量」对照表；`README` / `docs/zh/README` /
+  `操作教程` / `dsh-blender.config.example.json` 同步到单端口口径。
+
 ### 2026-12-11 `kind="render"` 把显式媒体文件名当目录补尾斜杠（#90）
 
 - **现场**：`blender_job(action="submit", kind="render", output="…/renders/final_cycles.png")` 落盘成

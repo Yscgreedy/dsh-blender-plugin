@@ -236,9 +236,11 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
   or `npm run dsh:link -- --profile <name>`. The link path writes both `dependencies["dsh-blender-plugin"]`
   and `dsh.profile.bundles`, because a profile that only has the dependency does not load the plugin.
   `--profile` accepts a directory path or a profile name under `$DSH_HOME/profiles` / `~/.dsh/profiles`.
-- Multi-instance Gateway port isolation: set `DSH_BLENDER_HTTP_PORT` (for example `39887`) plus
+- Multi-instance Gateway port isolation: set `DSH_BLENDER_GATEWAY_PORT` (for example `39887`) plus
   `DSH_BLENDER_WORKDIR` per instance, so two workers never share one Gateway, job queue, or log directory.
-  The addon dials the port from `DSH_BLENDER_HTTP_PORT`; the default `39877` is single-instance.
+  The add-on dials `DSHBB_GATEWAY_PORT` (or its add-on preference, which is the normal path); the default
+  `39877` is single-instance. `DSH_BLENDER_HTTP_PORT` was removed in 3.4.1 — the config-file key `httpPort`
+  is still read as a legacy synonym for `gatewayPort`.
 - Bundled skill source: `skills/blender-modeling/`.
 
 ## Support

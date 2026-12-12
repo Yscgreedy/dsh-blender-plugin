@@ -4,6 +4,25 @@
 > addon command **25**（+ping = 26 wire）· addon **v2.0.0**（protocol **12**）· Gateway `127.0.0.1:39877` · addon 主动连接 Gateway（无入站监听）。
 > **旧 `MCP for Blender` 自 v2.3 起不再支持**；v3.0 是工程重构 + addon 安装方式 breaking，按下文 §0/§1 迁。
 
+## 3.4.1 环境变量收敛（旧键失效，功能都有替代）
+
+> 判据：`DSH_*` 写进 `.env` 会让 DSH 宿主**启动期**抛 `DesktopHostFatalError`。所以"只能靠环境变量设置、
+> 没有配置文件入口"的键被删掉，功能改走配置文件或工具参数。
+
+| 旧键 | 现在怎么做 | 备注 |
+|---|---|---|
+| `DSH_BLENDER_LAUNCH_WAIT_MS` | `POST /launch` 请求体的 `waitMs`，默认 90 s，夹在 2–600 s | 运维面（HTTP），工具层不暴露 /launch |
+| `DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS` | 配置文件 `features.virtualGuiHandshakeMs`（5–300 s，默认 60000） | 改完重载插件即生效，不用重启 DSH |
+| `DSH_BLENDER_FORCE_NO_ADDON` | `/doctor?forceNoAddon=1` 或工具参数 `forceNoAddon=true` | 诊断注入点，不该是常驻配置 |
+| `DSH_BLENDER_GATEWAY_ENTRY` | `DSH_BLENDER_SERVER` | 两者本来就同义（`src/constants.ts` 的同一个 override） |
+| `DSH_BLENDER_HTTP_PORT` | `DSH_BLENDER_GATEWAY_PORT` | 配置文件旧键 `httpPort` **仍被读**作 `gatewayPort` 的兼容别名 |
+| `DSH_WORKER_PORT` | `DSH_BLENDER_WORKER_PORT` 或配置文件 `workerPort` | worker 起始端口 |
+| `DSH_WORK_DIR` | `DSH_OUTDIR` | python 侧别名；插件注入的就是 `DSH_OUTDIR` |
+| `VIEWPORT_PORT` | `--port` 命令行参数 | 其余端口走 `gatewayPort` |
+
+新增配置文件键：`features.virtualGuiHandshakeMs`、`hiddenDesktopHelper`（`DSH_HIDDEN_DESKTOP_HELPER`
+仍可用且优先级更高，只建议排障时临时设）。迁移不需要动 Blender addon：以上都是 Gateway 侧的键。
+
 ## 技能分片（3.3.1，非 breaking）
 
 随包 skill 从 **1 个目录** 变成 **8 个目录**：总入口 `blender-modeling`（router）+ 7 个任务页
