@@ -103,6 +103,10 @@ export function workerList(ctx: WorkersCtx): Array<Record<string, unknown>> {
   return Array.from(ctx.WORKERS.values()).map((w) => workerSnapshot(w))
 }
 
+// 请求 id 只在单次连接里用于配对回包：单调递增即可，不需要随机数
+// （伪随机短串既不保证不撞车，也会让回执在日志里无法复现/排序）。
+let nextWorkerReqId = 1
+
 /** 与 worker 的单次请求-应答（每次新建短连接，避免残留状态） */
 export function workerCall(
   w: WorkerRecord,
@@ -110,13 +114,16 @@ export function workerCall(
   timeoutMs = 120000,
 ): Promise<Record<string, unknown>> {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
-    const id = Math.floor(Math.random() * 1e9)
+    const id = nextWorkerReqId++
     const s = net.connect({ host: '127.0.0.1', port: w.port })
     let buf = ''
     let settled = false
+    // 定时器在 done()/fail() 里统一清掉：两条出口各自清理会漏（走 resolve 的那条
+    // 以前只清 data 分支，socket 提前关闭时定时器会一直挂到超时）。
     const done = (v: Record<string, unknown>): void => {
       if (settled) return
       settled = true
+      clearTimeout(t)
       try {
         s.destroy()
       } catch (e) {
@@ -127,6 +134,7 @@ export function workerCall(
     const fail = (e: Error): void => {
       if (settled) return
       settled = true
+      clearTimeout(t)
       try {
         s.destroy()
       } catch (e2) {
@@ -143,11 +151,13 @@ export function workerCall(
         ),
       timeoutMs,
     )
+    // 连接在回包之前被对端收掉（worker 崩了/重启了）：这是“没有回包会来”的唯一信号，
+    // 必须立刻失败，不能等满 timeoutMs（现场最长干等 120 s）。
+    const onClosed = (): void => fail(new Error('worker connection closed before response'))
+    s.once('end', onClosed)
+    s.once('close', onClosed)
     s.once('connect', () => s.write(JSON.stringify(Object.assign({ id: id }, req)) + '\n'))
-    s.once('error', (e) => {
-      clearTimeout(t)
-      fail(e)
-    })
+    s.once('error', (e) => fail(e))
     s.on('data', (d: Buffer) => {
       buf += d.toString('utf8')
       let nl: number
@@ -163,7 +173,6 @@ export function workerCall(
         }
         if (!obj) continue
         if (obj.id !== undefined && obj.id !== null && obj.id !== id) continue
-        clearTimeout(t)
         done(obj)
         return
       }
