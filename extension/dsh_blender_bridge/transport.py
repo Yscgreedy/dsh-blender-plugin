@@ -272,10 +272,15 @@ class WebSocketClient:
         self._abort()
 
     def _abort(self) -> None:
-        sock, self._sock = self._sock, None
-        self._buffer = bytearray()
-        self._offset = 0
-        self._closed = True
+        # #99: detach the socket and reset the receive state atomically, so a
+        # concurrent send/recv either sees a live socket or a cleanly closed
+        # client - never a half-cleared one. The shutdown/close syscalls run
+        # outside the lock because they may block.
+        with self._send_lock:
+            sock, self._sock = self._sock, None
+            self._closed = True
+            self._buffer = bytearray()
+            self._offset = 0
         if sock is None:
             return
         try:
@@ -306,15 +311,22 @@ class WebSocketClient:
         self._send_frame(OP_PING, payload)
 
     def _send_frame(self, opcode: int, payload: bytes) -> None:
-        if not self.connected:
-            raise WebSocketError("WebSocket connection is closed")
         frame = encode_frame(opcode, payload, mask=True)
+        failure = None
+        # #99: snapshot the socket under the same lock _abort() clears it in, so
+        # a concurrent close can never turn this sendall into an AttributeError.
         with self._send_lock:
+            sock = self._sock
+            if self._closed or sock is None:
+                raise WebSocketError("WebSocket connection is closed")
             try:
-                self._sock.sendall(frame)
+                sock.sendall(frame)
             except OSError as exc:
-                self._abort()
-                raise WebSocketError("failed to send a WebSocket frame: %s" % exc) from exc
+                failure = exc
+        if failure is not None:
+            # Drop the lock before _abort(): it takes the same lock.
+            self._abort()
+            raise WebSocketError("failed to send a WebSocket frame: %s" % failure) from failure
 
     # -- receiving -----------------------------------------------------------
     def recv_text(self, timeout: "float | None" = None) -> "str | None":
@@ -323,10 +335,17 @@ class WebSocketClient:
         Raises TimeoutError when no finished message arrived within *timeout*,
         and WebSocketError on a protocol violation or a broken connection.
         """
-        if not self.connected:
+        sock = self._sock
+        if self._closed or sock is None:
             raise WebSocketError("WebSocket connection is closed")
         try:
-            self._sock.settimeout(None if timeout is None else float(timeout))
+            sock.settimeout(None if timeout is None else float(timeout))
+        except OSError as exc:
+            self._abort()
+            raise WebSocketError(
+                "Gateway connection failed while configuring timeout: %s" % exc
+            ) from exc
+        try:
             return self._recv_text_message()
         except socket.timeout:
             raise TimeoutError(
@@ -399,8 +418,11 @@ class WebSocketClient:
             self._offset = 0
 
     def _read_more(self) -> None:
+        sock = self._sock
+        if self._closed or sock is None:
+            raise WebSocketError("WebSocket connection is closed")
         try:
-            chunk = self._sock.recv(65536)
+            chunk = sock.recv(65536)
         except socket.timeout:
             raise
         except OSError as exc:

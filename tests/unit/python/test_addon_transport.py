@@ -359,6 +359,8 @@ class _ChunkedSocket:
         self._chunks = list(chunks)
         self.timeout = None
         self.recv_sizes = []
+        self.shutdown_calls = 0
+        self.closed = False
 
     def settimeout(self, value):
         self.timeout = value
@@ -371,6 +373,12 @@ class _ChunkedSocket:
 
     def sendall(self, data):
         raise AssertionError("unexpected write")
+
+    def shutdown(self, how):
+        self.shutdown_calls += 1
+
+    def close(self):
+        self.closed = True
 
 
 def _client_over(chunks):
@@ -427,3 +435,147 @@ def test_decode_frame_accepts_buffer_views_without_copying_the_payload():
     for view in (bytearray(wire[:-1]), memoryview(wire)[:-1]):
         with pytest.raises(transport.IncompleteFrame):
             transport.decode_frame(view)
+
+
+# ---------------------------------------------------------------------------
+# Issue #99: close()/_abort() racing against send/recv must not leak
+# AttributeError from a socket that another thread just cleared.
+# ---------------------------------------------------------------------------
+
+
+class _AbortBeforeLock:
+    """Abort the client just before the send lock is acquired.
+
+    This pins the #99 TOCTOU window deterministically: the connection is closed
+    after send_text() decided the socket was usable, but before the frame write
+    would dereference self._sock.
+    """
+
+    def __init__(self, client):
+        self._client = client
+        self._real = client._send_lock
+        self._armed = True
+
+    def __enter__(self):
+        if self._armed:
+            self._armed = False
+            self._client._abort()
+        self._real.acquire()
+        return self
+
+    def __exit__(self, *_exc):
+        self._real.release()
+
+
+class _AbortOnTimeoutSocket(_ChunkedSocket):
+    """Abort the client while recv_text() is configuring the read timeout."""
+
+    def __init__(self, chunks, client):
+        super().__init__(chunks)
+        self._client = client
+
+    def settimeout(self, value):
+        super().settimeout(value)
+        self._client._abort()
+
+
+class _FailingSendSocket(_ChunkedSocket):
+    def sendall(self, data):
+        raise OSError("broken pipe")
+
+
+class _FailingTimeoutSocket(_ChunkedSocket):
+    def settimeout(self, value):
+        raise OSError("bad file descriptor")
+
+
+def test_send_text_races_a_close_and_reports_websocket_error():
+    client = _client_over([])
+    client._send_lock = _AbortBeforeLock(client)
+    with pytest.raises(transport.WebSocketError, match="closed"):
+        client.send_text("raced")
+
+
+def test_recv_text_races_a_close_and_reports_websocket_error():
+    client = _client_over([])
+    client._sock = _AbortOnTimeoutSocket([], client)
+    with pytest.raises(transport.WebSocketError, match="closed"):
+        client.recv_text(timeout=0.1)
+
+
+def test_read_more_after_abort_reports_websocket_error():
+    client = _client_over([])
+    client._abort()
+    with pytest.raises(transport.WebSocketError, match="closed"):
+        client._read_more()
+
+
+def test_send_frame_converts_a_write_failure_into_websocket_error():
+    client = _client_over([])
+    client._sock = _FailingSendSocket([])
+    with pytest.raises(transport.WebSocketError, match="failed to send"):
+        client.send_text("boom")
+    assert client.connected is False
+
+
+def test_recv_text_reports_a_failed_timeout_configuration():
+    client = _client_over([])
+    client._sock = _FailingTimeoutSocket([])
+    with pytest.raises(transport.WebSocketError, match="configuring timeout"):
+        client.recv_text(timeout=0.1)
+    assert client.connected is False
+
+
+def test_concurrent_close_and_io_never_leak_attribute_error():
+    with _connected() as (_gateway, client):
+        errors = []
+        attempts = []
+        stop = threading.Event()
+
+        def closer():
+            while not stop.is_set():
+                try:
+                    client.close()
+                    client._abort()
+                except BaseException as exc:  # noqa: BLE001 - surfaced below
+                    errors.append(exc)
+                    return
+
+        def reader():
+            while not stop.is_set():
+                try:
+                    client.recv_text(timeout=0.01)
+                    attempts.append("recv")
+                except (transport.WebSocketError, TimeoutError):
+                    attempts.append("recv")
+                except BaseException as exc:  # noqa: BLE001 - surfaced below
+                    errors.append(exc)
+                    return
+
+        def writer():
+            while not stop.is_set():
+                try:
+                    client.send_text('{"type":"race"}')
+                    attempts.append("send")
+                except transport.WebSocketError:
+                    attempts.append("send")
+                except BaseException as exc:  # noqa: BLE001 - surfaced below
+                    errors.append(exc)
+                    return
+
+        threads = [
+            threading.Thread(target=closer, daemon=True),
+            threading.Thread(target=reader, daemon=True),
+            threading.Thread(target=writer, daemon=True),
+        ]
+        for thread in threads:
+            thread.start()
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline and not errors:
+            time.sleep(0.01)
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=3.0)
+            assert not thread.is_alive()
+        assert errors == [], errors
+        assert attempts, "the race loop never exercised send/recv"
