@@ -18,7 +18,7 @@
  *   ③ 探不到就 degraded + error，端口 listening=false（不是"关着"），不拿空数组冒充正常。
  *      每次扫描带超时与输出上限（netstat/tasklist 是子进程，输出可能很大）。
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import { CFG } from '../config.js'
 
@@ -254,32 +254,36 @@ interface RunResult {
   error: string | null
 }
 
-/** 子进程统一口径：超时、windowsHide、输出上限（截断也算 degraded）。 */
-function run(cmd: string, args: string[], timeoutMs: number): RunResult {
-  try {
-    const raw = execFileSync(cmd, args, {
-      encoding: 'utf8',
-      timeout: timeoutMs,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: MAX_SCAN_CHARS * 2,
-    })
-    const text = String(raw)
-    if (text.length > MAX_SCAN_CHARS) {
-      return {
-        ok: false,
-        text: text.slice(0, MAX_SCAN_CHARS),
-        error: 'output truncated at ' + String(MAX_SCAN_CHARS) + ' chars',
-      }
-    }
-    return { ok: true, text, error: null }
-  } catch (e) {
-    return {
-      ok: false,
-      text: '',
-      error: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200),
-    }
-  }
+/** 子进程统一口径：超时、windowsHide、输出上限（截断也算 degraded）。异步执行，别堵事件循环。 */
+function run(cmd: string, args: string[], timeoutMs: number): Promise<RunResult> {
+  return new Promise((resolve) => {
+    execFile(
+      cmd,
+      args,
+      {
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        windowsHide: true,
+        maxBuffer: MAX_SCAN_CHARS * 2,
+      },
+      (err, stdout) => {
+        if (err) {
+          resolve({ ok: false, text: '', error: err.message.slice(0, 200) })
+          return
+        }
+        const text = String(stdout)
+        if (text.length > MAX_SCAN_CHARS) {
+          resolve({
+            ok: false,
+            text: text.slice(0, MAX_SCAN_CHARS),
+            error: 'output truncated at ' + String(MAX_SCAN_CHARS) + ' chars',
+          })
+          return
+        }
+        resolve({ ok: true, text, error: null })
+      },
+    )
+  })
 }
 
 export interface ScanResult<T> {
@@ -290,9 +294,9 @@ export interface ScanResult<T> {
 }
 
 /** 端口监听表：Windows netstat；macOS lsof；Linux ss（拿不到就 ok=false，不猜）。 */
-export function scanListeners(timeoutMs = 3000): ScanResult<ListenerRow> {
+export async function scanListeners(timeoutMs = 3000): Promise<ScanResult<ListenerRow>> {
   if (IS_WIN) {
-    const out = run('netstat.exe', ['-ano', '-p', 'TCP'], timeoutMs)
+    const out = await run('netstat.exe', ['-ano', '-p', 'TCP'], timeoutMs)
     return {
       ok: out.ok,
       source: 'netstat',
@@ -300,7 +304,7 @@ export function scanListeners(timeoutMs = 3000): ScanResult<ListenerRow> {
       error: out.error,
     }
   }
-  const lsof = run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn'], timeoutMs)
+  const lsof = await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn'], timeoutMs)
   if (lsof.ok || lsof.text) {
     return {
       ok: lsof.ok,
@@ -309,18 +313,20 @@ export function scanListeners(timeoutMs = 3000): ScanResult<ListenerRow> {
       error: lsof.error,
     }
   }
-  const ss = run('ss', ['-ltnp'], timeoutMs)
+  const ss = await run('ss', ['-ltnp'], timeoutMs)
   if (ss.text) return { ok: ss.ok, source: 'ss', rows: parseSsListening(ss.text), error: ss.error }
   return { ok: false, source: 'unavailable', rows: [], error: ss.error || lsof.error }
 }
 
 /** 进程表：Windows tasklist；POSIX ps。 */
-export function scanProcesses(timeoutMs = 3000): ScanResult<{ pid: number; name: string }> {
+export async function scanProcesses(
+  timeoutMs = 3000,
+): Promise<ScanResult<{ pid: number; name: string }>> {
   if (IS_WIN) {
-    const out = run('tasklist.exe', ['/FO', 'CSV', '/NH'], timeoutMs)
+    const out = await run('tasklist.exe', ['/FO', 'CSV', '/NH'], timeoutMs)
     return { ok: out.ok, source: 'tasklist', rows: parseTasklistAll(out.text), error: out.error }
   }
-  const out = run('ps', ['-axo', 'pid=,comm='], timeoutMs)
+  const out = await run('ps', ['-axo', 'pid=,comm='], timeoutMs)
   return { ok: out.ok, source: 'ps', rows: parsePsTable(out.text), error: out.error }
 }
 
@@ -398,12 +404,16 @@ export function fixtureRows(doc: FixtureDoc): {
 let GUI_PID_CACHE: { at: number; pids: number[] } | null = null
 
 /** 有可见主窗口的 blender pid（Windows）。10s 缓存；拿不到回 []，由唯一性规则兜底。 */
-export function scanGuiPids(timeoutMs = 4000): number[] {
+export async function scanGuiPids(timeoutMs = 4000): Promise<number[]> {
   if (!IS_WIN) return []
   if (GUI_PID_CACHE && Date.now() - GUI_PID_CACHE.at < 10000) return GUI_PID_CACHE.pids
   const script =
     'Get-Process blender -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [string]$_.Id }'
-  const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], timeoutMs)
+  const r = await run(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    timeoutMs,
+  )
   const pids = r.ok
     ? String(r.text)
         .split(/\r?\n/)
@@ -751,7 +761,7 @@ function readFixture(file: string): { doc: FixtureDoc; path: string } | null {
 }
 
 /** 收集本地证据：有 probeFixture 就回放它，否则真扫（超时 + 输出上限，失败降级不沉默）。 */
-export function collectLocalEvidence(opts: CollectOptions = {}): LocalEvidence {
+export async function collectLocalEvidence(opts: CollectOptions = {}): Promise<LocalEvidence> {
   const gatewayPort = opts.gatewayPort || gatewayPortOf()
   const workerPort = opts.workerPort || workerPortOf()
   const legacyPort = opts.legacyPort || LEGACY_PORT_DEFAULT
@@ -794,8 +804,12 @@ export function collectLocalEvidence(opts: CollectOptions = {}): LocalEvidence {
       fixture: { path: String(opts.probeFixture), name: '', decoys: 0 },
     })
   }
-  const procs = scanProcesses(timeoutMs)
-  const listen = scanListeners(timeoutMs)
+  // 两张表互不依赖：并发跑，别让 netstat 等 tasklist 串行排队。
+  const [procs, listen, guiPids] = await Promise.all([
+    scanProcesses(timeoutMs),
+    scanListeners(timeoutMs),
+    opts.guiPids || scanGuiPids(),
+  ])
   const errors: string[] = []
   if (!procs.ok) errors.push('processes(' + procs.source + '): ' + (procs.error || 'unavailable'))
   if (!listen.ok)
@@ -814,6 +828,6 @@ export function collectLocalEvidence(opts: CollectOptions = {}): LocalEvidence {
     fixture: null,
     workerPids: opts.workerPids || [],
     addonConnected: opts.addonConnected === true,
-    guiPids: opts.guiPids || scanGuiPids(),
+    guiPids,
   })
 }
