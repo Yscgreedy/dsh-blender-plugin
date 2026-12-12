@@ -20,6 +20,7 @@ ops（都走 blender_op）：
 局限：照片类参考图没有 alpha 时靠 Otsu 亮度分割，前景/背景对比低会不准 —— 那种情况先抠图（rembg）再喂。
 """
 import hashlib as hashlib
+import importlib
 import json as json
 import math
 import os
@@ -30,12 +31,13 @@ import time as time
 import bpy
 import numpy as np
 
-# Otsu 阈值唯一实现在 core/otsu.py（纯 numpy）。runtime/py 不在 sys.path 的注入路径
-# 也要能导入它，这里按文件位置补一次（与各 facade 的做法一致）。
-_PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if _PY_ROOT not in sys.path:
-    sys.path.insert(0, _PY_ROOT)
-from core.otsu import otsu_threshold  # noqa: E402  # 全仓唯一 Otsu 阈值
+try:
+    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+except ImportError:
+    _PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if _PY_ROOT not in sys.path:
+        sys.path.insert(0, _PY_ROOT)
+    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
 
 IMG_VERSION = 2
 

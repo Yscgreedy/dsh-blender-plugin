@@ -2,7 +2,12 @@
 """Split from visualreport.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 sys.path
 
-from core.otsu import otsu_threshold  # noqa: E402  # 全仓唯一 Otsu 阈值（core/otsu.py）
+import importlib
+
+try:
+    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+except ImportError:
+    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
 
 # ────────────────────────────── 读写图 / 掩膜 ──────────────────────────────
 def _srgb_from_linear(rgb):

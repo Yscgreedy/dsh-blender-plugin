@@ -21,7 +21,7 @@ if "dsh_kernel_boot" not in sys.modules:
     sys.modules["dsh_kernel_boot"] = kernel_boot
 import kit  # noqa: E402,F401
 
-from core.otsu import otsu_threshold  # noqa: E402
+from runtime.py.core.otsu import otsu_threshold  # noqa: E402
 from runtime.py.geometry import shapesolve  # noqa: E402
 from runtime.py.render.imgtools_impl import common as img_common  # noqa: E402
 from runtime.py.render.qc_impl import align as qc_align  # noqa: E402
