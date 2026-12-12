@@ -189,7 +189,10 @@ export class WinHiddenDesktopProvider implements DisplayProvider {
   private resolveHelper(): HelperResolution {
     const explicit = this.options.helperPath
     if (explicit === undefined) {
-      return resolveHiddenDesktopHelper({ env: this.options.env })
+      return resolveHiddenDesktopHelper({
+        env: this.options.env,
+        configPath: CFG.hiddenDesktopHelper,
+      })
     }
     if (!explicit) {
       return { path: null, source: 'option', checked: [], detail: 'no helper path configured' }

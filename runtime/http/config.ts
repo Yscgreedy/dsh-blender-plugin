@@ -3,7 +3,7 @@ import { CFG } from '../config.js'
 import { parsePortArg } from '../ports.js'
 
 const argv = process.argv.slice(2)
-export const PORT = parsePortArg(argv) ?? Number(process.env.VIEWPORT_PORT || CFG.httpPort)
+export const PORT = parsePortArg(argv) ?? Number(CFG.gatewayPort)
 export const HOST = '127.0.0.1'
 
 export interface HttpStats {

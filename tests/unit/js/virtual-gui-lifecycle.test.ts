@@ -6,6 +6,7 @@ import {
   resolveVirtualGuiLimits,
   VIRTUAL_GUI_DEFAULT_MAX,
 } from '../../../runtime/display/limits.js'
+import { CFG } from '../../../runtime/config.js'
 import { SessionRegistry } from '../../../runtime/core/sessions/registry.js'
 import {
   resolveVirtualGuiHandshakeTimeoutMs,
@@ -510,20 +511,14 @@ describe('virtual-gui fail-fast (issue #86)', () => {
     expect(stopped).toHaveLength(1)
   })
 
-  it('defaults virtual-gui handshake timeout to 60s and honors clamped env override', () => {
+  it('takes the virtual-gui handshake timeout from the config file, clamped to 5–300 s', () => {
+    // 3.4.1：环境变量 DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS 已删除（它只能从启动环境设置，
+    // 而 .env 写法会让 DSH 宿主启动期抛错）。可配置口径是 features.virtualGuiHandshakeMs。
     expect(VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS).toBe(60_000)
-    expect(resolveVirtualGuiHandshakeTimeoutMs({})).toBe(60_000)
-    expect(
-      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '90000' }),
-    ).toBe(90_000)
-    expect(
-      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '100' }),
-    ).toBe(5_000)
-    expect(
-      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '999999' }),
-    ).toBe(300_000)
-    expect(
-      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: 'abc' }),
-    ).toBe(60_000)
+    expect(resolveVirtualGuiHandshakeTimeoutMs()).toBe(
+      Math.max(5_000, Math.min(300_000, Number(CFG.features.virtualGuiHandshakeMs) || 60_000)),
+    )
+    expect(CFG.features.virtualGuiHandshakeMs).toBeGreaterThanOrEqual(5_000)
+    expect(CFG.features.virtualGuiHandshakeMs).toBeLessThanOrEqual(300_000)
   })
 })

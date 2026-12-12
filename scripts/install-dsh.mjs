@@ -30,7 +30,7 @@
  *   --blender-version  指定 Blender 版本目录（默认取最高版本）
  *   --profile <dir|name>  指定 profile（目录路径，或 acp / headless / dsh-tui 这类 profile 名；
  *                      默认按 DSH_PROFILE_DIR / DSH_PROFILE / 最新 patch 解析）
- *   --port <n>         Gateway HTTP 端口（默认 DSH_BLENDER_HTTP_PORT 或 39877）
+ *   --port <n>         Gateway 端口（默认 DSH_BLENDER_GATEWAY_PORT 或 39877）
  *   --json             末尾打印一份机器可读报告
  */
 import crypto from 'node:crypto'
@@ -702,7 +702,7 @@ async function main() {
     console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0])
     return
   }
-  const port = opts.port || Number(process.env.DSH_BLENDER_HTTP_PORT) || DEFAULT_PORT
+  const port = opts.port || Number(process.env.DSH_BLENDER_GATEWAY_PORT) || DEFAULT_PORT
   const resolved = resolveProfileInfo({ profile: opts.profile })
   const profileDir = resolved.dir
   if (!profileDir)

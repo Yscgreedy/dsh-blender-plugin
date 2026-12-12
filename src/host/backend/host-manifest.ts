@@ -16,7 +16,7 @@
  *   ② **清单归属**：文件名带宿主层根指纹（别的安装/仓库副本不会覆盖本安装的清单），
  *      并且字段里写明 root —— Gateway 只认与自己 root 一致的那份（layers.sameRoot）。
  *   ③ **root 只看自己**：宿主层根由本模块位置推出（HERE），不再由 GATEWAY_PATH 推 ——
- *      DSH_BLENDER_GATEWAY_ENTRY 之类的生僻覆盖不该把「我加载了哪些文件」也挪走。
+ *      DSH_BLENDER_SERVER 之类的生僻覆盖不该把「我加载了哪些文件」也挪走。
  *
  * 失败一律降级（返回 ''）：没有清单时 Gateway 的宿主层结论是 unknown（不冒充 current）。
  */

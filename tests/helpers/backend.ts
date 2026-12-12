@@ -57,7 +57,6 @@ export async function startBackend(
         {
           DSH_BLENDER_WORKDIR: workDir,
           DSH_BLENDER_GATEWAY_PORT: String(port),
-          DSH_BLENDER_HTTP_PORT: String(port),
           DSH_BLENDER_ADDON_HOST: '127.0.0.1',
           ...(options.addonPort ? { DSH_BLENDER_ADDON_PORT: String(options.addonPort) } : {}),
         },

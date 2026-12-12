@@ -18,6 +18,14 @@ export interface LaunchDeps {
   instanceCount?: () => number
 }
 
+/**
+ * 等 GUI addon 就绪的默认窗口（90 s）。按次覆盖走 `POST /launch` 请求体的 `waitMs`
+ * （夹在 2–600 s）；不再有环境变量 —— 那个键只能从启动环境设置，而 .env 写法会让
+ * DSH 宿主启动期直接抛错，属于"配了会炸、不配也没事"的坑。
+ * 注意 /launch 是 HTTP 运维面，工具层不暴露它，所以模型侧没有这个旋钮。
+ */
+const LAUNCH_WAIT_DEFAULT_MS = 90_000
+
 interface LaunchContext {
   started: number
   waitMs: number
@@ -30,10 +38,7 @@ interface LaunchContext {
 
 function resolveLaunchContext(opts: LaunchOpts, deps: LaunchDeps): LaunchContext {
   const started = Date.now()
-  const waitMs = Math.max(
-    2000,
-    Math.min(600000, Number(opts.waitMs || process.env.DSH_BLENDER_LAUNCH_WAIT_MS) || 90000),
-  )
+  const waitMs = Math.max(2000, Math.min(600000, Number(opts.waitMs) || LAUNCH_WAIT_DEFAULT_MS))
   const exe = String(opts.exe || BLENDER_EXE || '')
   const steps: string[] = []
   const statusWsl = path.join(winToWsl(WIN_TMP), 'launch-status.json')

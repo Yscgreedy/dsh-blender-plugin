@@ -43,7 +43,7 @@ describe('launch through a real backend', () => {
 
   beforeAll(async () => {
     backend = await startBackend({
-      env: { DSH_BLENDER_LAUNCH_AGENT_URL: 'off', DSH_BLENDER_LAUNCH_WAIT_MS: '2500' },
+      env: { DSH_BLENDER_LAUNCH_AGENT_URL: 'off' },
     })
   })
   afterAll(async () => {

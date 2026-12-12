@@ -15,13 +15,19 @@ import { admitVirtualGui, VIRTUAL_GUI_JOB_MEMORY_ESTIMATE_BYTES } from '../../di
 import type { VirtualGuiAdmission, VirtualGuiLimits } from '../../display/limits.js'
 import type { DisplayCapabilities, DisplayInstance, DisplayProvider } from '../../display/types.js'
 import { awaitVirtualGuiHandshake } from './virtual-gui-handshake.js'
+import { CFG } from '../../config.js'
 
+/**
+ * 握手超时的兜底常量（60 s）。可配置口径是配置文件 `features.virtualGuiHandshakeMs`
+ * （5–300 s，见 runtime/config.ts），不再是环境变量：那个环境变量只能从启动环境设置，
+ * 而用户最自然的写法 —— `.env` —— 恰恰会让 DSH 宿主启动期直接抛错。
+ */
 export const VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS = 60_000
 
-export function resolveVirtualGuiHandshakeTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = Number.parseInt(String(env.DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS ?? '').trim(), 10)
-  if (!Number.isFinite(raw) || raw <= 0) return VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS
-  return Math.max(5_000, Math.min(300_000, raw))
+export function resolveVirtualGuiHandshakeTimeoutMs(): number {
+  const configured = Number(CFG.features.virtualGuiHandshakeMs)
+  if (!Number.isFinite(configured) || configured <= 0) return VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS
+  return Math.max(5_000, Math.min(300_000, configured))
 }
 /**
  * Ownership window for a subagent that starts its own virtual-gui (S-6).
