@@ -230,7 +230,6 @@ def test_digest_default_dir_goes_to_work_dir(img_lib, tmp_path, monkeypatch):
 def test_digest_default_dir_falls_back_to_tempdir(img_lib, tmp_path, monkeypatch):
     img, src = _source_image(tmp_path)
     monkeypatch.delenv("DSH_OUTDIR", raising=False)
-    monkeypatch.delenv("DSH_OUTDIR", raising=False)
     ddir, _stem = img_lib._digest_dir(str(img), None)
     assert Path(ddir) == Path(tempfile.gettempdir()) / "img_digest" / "ref-table-lamp_digest"
     assert not (src / "ref-table-lamp_digest").exists()

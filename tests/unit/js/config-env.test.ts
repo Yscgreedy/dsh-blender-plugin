@@ -155,8 +155,8 @@ describe('schema gates', () => {
 
   it('locks the 3.4.1 removals: no startup-only env names come back', () => {
     // 这些键只能从启动环境设置，而用户最自然的写法（.env）会让 DSH 宿主启动期直接抛错。
-    // 功能都有安全通道：wait_ms 参数 / features.virtualGuiHandshakeMs / forceNoAddon 参数 /
-    // DSH_OUTDIR / DSH_BLENDER_SERVER / DSH_BLENDER_WORKER_PORT+workerPort / gatewayPort。
+    // 功能都有安全通道：POST /launch 的 waitMs / features.virtualGuiHandshakeMs / forceNoAddon 参数 /
+    // DSH_OUTDIR / DSH_BLENDER_SERVER / DSH_BLENDER_WORKER_PORT+workerPort / gatewayPort / --port。
     const REMOVED = [
       'DSH_BLENDER_LAUNCH_WAIT_MS',
       'DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS',
@@ -165,11 +165,12 @@ describe('schema gates', () => {
       'DSH_WORK_DIR',
       'DSH_WORKER_PORT',
       'DSH_BLENDER_HTTP_PORT',
+      'VIEWPORT_PORT',
     ]
     for (const name of REMOVED) {
       expect(name in ENV_SCHEMA, name + ' 不该再出现在 ENV_SCHEMA').toBe(false)
     }
-    const roots = ['runtime', 'src']
+    const roots = ['runtime', 'src', 'scripts']
     const offenders: string[] = []
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(pkgPath(dir), { withFileTypes: true })) {
@@ -180,7 +181,7 @@ describe('schema gates', () => {
           walk(rel)
           continue
         }
-        if (!/\.(ts|mjs|js)$/.test(entry.name)) continue
+        if (!/\.(ts|mjs|js|py)$/.test(entry.name)) continue
         const text = fs.readFileSync(pkgPath(rel), 'utf8')
         for (const name of REMOVED) if (text.includes(name)) offenders.push(rel + ' → ' + name)
       }
@@ -343,5 +344,27 @@ describe('runtime/config.ts resolved through the env schema', () => {
     const out = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' })
     expect(out.trace.source).toBe('trace-config')
     expect(out.env).not.toHaveProperty('DSH_BLENDER_TRACE')
+  })
+
+  it('loads features.virtualGuiHandshakeMs from config file and clamps to 5–300 s', () => {
+    const file = path.join(FAKE_HOME, 'handshake-timeout.json')
+    const loadWith = (val: unknown) => {
+      fs.writeFileSync(file, JSON.stringify({ features: { virtualGuiHandshakeMs: val } }), 'utf8')
+      return resolvedConfig({ DSH_BLENDER_CONFIG: file })
+    }
+    const valid = loadWith(90_000)
+    expect(valid.features.virtualGuiHandshakeMs).toBe(90_000)
+    expect(valid.features.virtualGuiHandshakeSource).toMatch(/^file:/)
+
+    expect(loadWith(100).features.virtualGuiHandshakeMs).toBe(5_000)
+    expect(loadWith(999_999).features.virtualGuiHandshakeMs).toBe(300_000)
+
+    const invalid = loadWith('abc')
+    expect(invalid.features.virtualGuiHandshakeMs).toBe(60_000)
+    expect(invalid.features.virtualGuiHandshakeSource).toBe('default')
+
+    const zero = loadWith(0)
+    expect(zero.features.virtualGuiHandshakeMs).toBe(60_000)
+    expect(zero.features.virtualGuiHandshakeSource).toBe('default')
   })
 })

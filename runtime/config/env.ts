@@ -18,7 +18,7 @@
  *     runtime/core/sessions 解析，owner=consent；
  *   · Windows helper 路径（DSH_HIDDEN_DESKTOP_HELPER）由 runtime/display/helper-path.ts 解析，owner=display。
  * 解析器各自保留（有效果更好的降级口径），但**名字与默认值只有这一份**：
- * config-env.test.ts 扫全仓，任何 runtime/**、src/** 里出现表外 DSH_ 名字都会变红。
+ * config-env.test.ts 扫 runtime/**，任何出现表外 DSH_ 名字的地方都会变红。
  * WSL_DISTRO_NAME / LOCALAPPDATA 不是配置键：平台事实在 runtime/config/platform.ts。
  *
  * `.env` 边界（2026-12-05 现场）：DSH 宿主的 env 分层加载器把**整个 `DSH_` 前缀**当
@@ -30,7 +30,7 @@
  * 判据：凡是「运行期可改、不决定进程怎么启动」的开关都必须给 fileKey —— 否则它唯一的入口
  * 就是启动环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路。
  * 因此 3.4.1 起删掉了一批**只有启动环境一个入口**的隐藏开关（它们的自然写法恰好是唯一会炸的
- * `.env`）：等 GUI 就绪窗口改回工具参数 `wait_ms`，virtual-gui 握手超时改走配置文件
+ * `.env`）：等 GUI 就绪窗口改走 `POST /launch` 请求体 `waitMs`，virtual-gui 握手超时改走配置文件
  * `features.virtualGuiHandshakeMs`，`/doctor` 的 forceNoAddon 只留查询参数/工具参数。
  * 对应地，运行时能改的开关一律补了 fileKey（见下表），删掉的是没有安全入口的那些。
  *

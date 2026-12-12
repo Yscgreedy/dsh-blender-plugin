@@ -93,7 +93,7 @@ def _img_work_dir():
     显式 out_dir 永远优先，这条只是兜底。
 
     `DSH_OUTDIR` 是插件自己注入给子进程的唯一个名字（headless / job 两条路都注入它）；
-    历史上还认过一个 `DSH_WORK_DIR` 别名，只有手跑 py 的人才会用，已删除（不再有第二个名字）。
+    历史上还认过一个旧工作目录别名，只有手跑 py 的人才会用，已删除（不再有第二个名字）。
     """
     raw = os.environ.get("DSH_OUTDIR")
     if raw and str(raw).strip():

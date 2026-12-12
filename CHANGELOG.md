@@ -22,7 +22,7 @@
 - **门**：`runtime/config/env.ts` 的 `ENV_SCHEMA` 从 20 键扩到 **26 键**（图像三键、同意五键、helper 路径
   入表，owner 区分 config / config-image / consent / display）；`config-env.test.ts` 新增两条：
   扫 `runtime/**` 的**表外 `DSH_` 读取**（表外即红，纯内部键登记 `ALLOWED` 并写明理由）、
-  以及「3.4.1 删除的 7 个名字不许回来」的回归锁。
+  以及「3.4.1 删除的 8 个名字不许回来」的回归锁。
 - **文档**：`docs/配置参考.md` §3 重写并新增 §3.1「已删除变量」对照表；`README` / `docs/zh/README` /
   `操作教程` / `dsh-blender.config.example.json` 同步到单端口口径。
 
