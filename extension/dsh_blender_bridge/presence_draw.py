@@ -16,9 +16,15 @@ from mathutils import Matrix, Vector
 
 _MAX_AGENTS = 8
 _MAX_SELECTED = 32
+_BOX_EDGES = (
+    (0, 1), (1, 2), (2, 3), (3, 0),
+    (4, 5), (5, 6), (6, 7), (7, 4),
+    (0, 4), (1, 5), (2, 6), (3, 7),
+)
 
 _STATE = {"agents": [], "paused": False, "instanceId": None}
 _HANDLES = []
+_SHADER_CACHE = {"module": None, "shader": None}
 
 
 def set_presence(payload):
@@ -42,6 +48,8 @@ def clear_presence():
     _STATE["agents"] = []
     _STATE["paused"] = False
     _STATE["instanceId"] = None
+    _SHADER_CACHE["module"] = None
+    _SHADER_CACHE["shader"] = None
     _remove_handlers()
     _tag_redraw()
 
@@ -120,11 +128,11 @@ def _rotation(view):
         return None
 
 
-def _frustum(view, color):
+def _frustum_lines(view):
     rot = _rotation(view)
     origin = view.get("from") if isinstance(view, dict) else None
     if rot is None or not isinstance(origin, list):
-        return
+        return []
     try:
         apex = Vector(origin)
         depth = 2.0
@@ -133,62 +141,71 @@ def _frustum(view, color):
         half_w = half_h
         if view.get("ortho"):
             half_w = half_h = max(float(view.get("orthoScale") or 10.0) * 0.25, 0.1)
-        corners = [
+        corners = (
             rot @ Vector((-half_w, -half_h, -depth)),
             rot @ Vector((half_w, -half_h, -depth)),
             rot @ Vector((half_w, half_h, -depth)),
             rot @ Vector((-half_w, half_h, -depth)),
-        ]
+        )
         world = [apex + corner for corner in corners]
+        apex_t = _tuple(apex)
+        world_t = [_tuple(point) for point in world]
         lines = []
-        for corner in world:
-            lines.extend([_tuple(apex), _tuple(corner)])
+        for point in world_t:
+            lines.extend((apex_t, point))
         for index in range(4):
-            lines.extend([_tuple(world[index]), _tuple(world[(index + 1) % 4])])
-        _draw_lines(lines, color)
+            lines.extend((world_t[index], world_t[(index + 1) % 4]))
+        return lines
     except Exception:
-        return
+        return []
 
 
-def _selection(uid, color):
+def _selection_lines(uid):
     try:
         name = str(uid).split(":")[-2]
         obj = bpy.data.objects.get(name)
         if obj is None or obj.type != "MESH":
-            return
+            return []
         matrix = obj.matrix_world
-        corners = [matrix @ Vector(corner) for corner in obj.bound_box]
-        edges = [
-            (0, 1), (1, 2), (2, 3), (3, 0),
-            (4, 5), (5, 6), (6, 7), (7, 4),
-            (0, 4), (1, 5), (2, 6), (3, 7),
-        ]
+        corners = [_tuple(matrix @ Vector(corner)) for corner in obj.bound_box]
         lines = []
-        for a, b in edges:
-            lines.extend([_tuple(corners[a]), _tuple(corners[b])])
-        _draw_lines(lines, color)
+        for a, b in _BOX_EDGES:
+            lines.extend((corners[a], corners[b]))
+        return lines
     except Exception:
-        return
+        return []
 
 
 def _tuple(vector):
     return (float(vector.x), float(vector.y), float(vector.z))
 
 
-def _draw_lines(vertices, color):
-    if not vertices:
+def _line_shader(gpu_module):
+    if _SHADER_CACHE["module"] is gpu_module and _SHADER_CACHE["shader"] is not None:
+        return _SHADER_CACHE["shader"]
+    shader = gpu_module.shader.from_builtin("UNIFORM_COLOR")
+    _SHADER_CACHE["module"] = gpu_module
+    _SHADER_CACHE["shader"] = shader
+    return shader
+
+
+def _draw_line_batches(batches):
+    if not any(batches.values()):
         return
     try:
         import gpu
         from gpu.types import GPUBatch, GPUVertBuf
 
-        buffer = GPUVertBuf(len=len(vertices), format="3f")
-        buffer.attr_fill(0, vertices)
-        batch = GPUBatch(type="LINES", buf=buffer)
-        shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+        shader = _line_shader(gpu)
         shader.bind()
-        shader.uniform_float("color", color)
-        batch.draw(shader)
+        for color, vertices in batches.items():
+            if not vertices:
+                continue
+            buffer = GPUVertBuf(len=len(vertices), format="3f")
+            buffer.attr_fill(0, vertices)
+            batch = GPUBatch(type="LINES", buf=buffer)
+            shader.uniform_float("color", color)
+            batch.draw(shader)
     except Exception:
         return
 
@@ -200,16 +217,19 @@ def _draw_view():
         space = getattr(bpy.context, "space_data", None)
         if space is None or getattr(space, "type", "") != "VIEW_3D":
             return
+        batches = {}
         for row in _STATE["agents"]:
             view = row.get("view") if isinstance(row, dict) else None
             if not isinstance(view, dict):
                 continue
             color = _color(row.get("color"))
+            bucket = batches.setdefault(color, [])
             if view.get("viewpoint") != "viewport":
-                _frustum(view, color)
+                bucket.extend(_frustum_lines(view))
             selected = row.get("selected") if isinstance(row.get("selected"), list) else []
             for uid in selected[:_MAX_SELECTED]:
-                _selection(uid, color)
+                bucket.extend(_selection_lines(uid))
+        _draw_line_batches(batches)
     except Exception:
         return
 
