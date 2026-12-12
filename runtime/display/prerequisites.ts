@@ -141,7 +141,7 @@ function probeOne(
   if (spec.id === 'win-hidden-desktop-helper') {
     // The packaged helper lives in vendor/; a development checkout may have it
     // under tools/.../out. The resolver owns that order and the env override.
-    const helper = resolveHiddenDesktopHelper({ env })
+    const helper = resolveHiddenDesktopHelper({ env, configPath: CFG.hiddenDesktopHelper })
     return {
       ...spec,
       ok: Boolean(helper.path),

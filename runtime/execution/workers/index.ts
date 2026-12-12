@@ -209,10 +209,8 @@ export function createWorkersApi(E: WorkersDeps) {
     metrics: E.metrics,
     preloadChunk: E.preloadChunk,
     WORKERS: new Map<string, WorkerRecord>(),
-    WORKER_PORT:
-      Number(process.env.DSH_WORKER_PORT || process.env.DSH_BLENDER_WORKER_PORT) ||
-      CFG.workerPort ||
-      9879,
+    // 端口只在 CFG 里解析一次（env: DSH_BLENDER_WORKER_PORT → 配置文件 workerPort → 9879）。
+    WORKER_PORT: Number(CFG.workerPort) || 9879,
   }
   const start = (opts: Record<string, unknown> = {}, nameArg?: unknown) =>
     workerStart(ctx, opts, nameArg)

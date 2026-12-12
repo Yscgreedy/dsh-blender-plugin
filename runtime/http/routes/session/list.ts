@@ -35,7 +35,7 @@ export function createWhoHandler(E: HttpRouteDeps) {
       lease: leaseView(),
       metrics: engine.metrics(),
       stats: stats,
-      config: describeConfig({ httpPort: PORT }),
+      config: describeConfig({ port: PORT }),
       requests: Object.fromEntries(reqCounts),
     })
     return

@@ -723,15 +723,18 @@ export interface CollectOptions {
   guiPids?: number[]
 }
 
-/** worker 端口：DSH_WORKER_PORT 是工单里的键名，DSH_BLENDER_WORKER_PORT 为兼容保留。 */
+/**
+ * worker 端口 / Gateway 端口的**唯一**取值口径是 CFG（runtime/config.ts 已经做过
+ * env → 配置文件 → 默认 的三段式）。这里不再二次直读 process.env：同一端口在两处
+ * 各读一次环境变量，配置一改就会出现"摘要写 9879、实际监听 9880"的漂移。
+ */
 export function workerPortOf(): number {
-  const raw = process.env.DSH_WORKER_PORT || process.env.DSH_BLENDER_WORKER_PORT
-  const n = Number(raw)
-  return Number.isInteger(n) && n > 0 ? n : Number(CFG.workerPort) || WORKER_PORT_DEFAULT
+  const n = Number(CFG.workerPort)
+  return Number.isInteger(n) && n > 0 ? n : WORKER_PORT_DEFAULT
 }
 
 export function gatewayPortOf(): number {
-  const n = Number(process.env.DSH_BLENDER_HTTP_PORT) || Number(CFG.httpPort)
+  const n = Number(CFG.gatewayPort)
   return Number.isInteger(n) && n > 0 ? n : GATEWAY_PORT_DEFAULT
 }
 

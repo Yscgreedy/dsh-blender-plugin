@@ -399,11 +399,11 @@ function forcedDoctor(E: EngineApiDeps, opts: Record<string, unknown>): Record<s
       summary:
         '已按 forceNoAddon 模拟无 addon：不看 addon，端口证据照旧（39877 的 pid 仍是本 Gateway）。',
       fix: '这是注入态（fixture），不是故障；真实拉活 GUI 时启动 Blender 让扩展拨入 Gateway 即可（3.1+ 不需要点 Connect）。',
-      hint: '工单 6 注入点：blender_session action=doctor forceNoAddon=true，或环境变量 DSH_BLENDER_FORCE_NO_ADDON=1。',
+      hint: '工单 6 注入点：blender_session action=doctor forceNoAddon=true（/doctor?forceNoAddon=1 同义）。',
       error: 'no addon (forced)',
     },
     fixture_activation:
-      'blender_session action=doctor forceNoAddon=true（或 DSH_BLENDER_FORCE_NO_ADDON=1 后直接 action=doctor）',
+      'blender_session action=doctor forceNoAddon=true（或 /doctor?forceNoAddon=1 后直接 action=doctor）',
     readiness: {
       gateway: { live: true },
       addon: {

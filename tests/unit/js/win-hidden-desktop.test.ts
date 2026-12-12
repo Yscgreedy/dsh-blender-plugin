@@ -330,4 +330,33 @@ describe('resolveHiddenDesktopHelper', () => {
     expect(vendorFound).toMatchObject({ path: vendor, source: 'vendor/win-hidden-desktop' })
     expect(vendorFound.checked).toHaveLength(1)
   })
+
+  it('uses configPath when env override is absent and keeps env higher priority', () => {
+    const cfgFile = tempFile('cfg-hidden-desktop.exe')
+    const envFile = tempFile('env-hidden-desktop.exe')
+    const missingRoot = join(tempDir('dsh-no-root-'), 'missing')
+
+    const fromConfig = resolveHiddenDesktopHelper({
+      env: {},
+      configPath: cfgFile,
+      pkgRoot: missingRoot,
+    })
+    expect(fromConfig).toMatchObject({ path: cfgFile, source: 'file:hiddenDesktopHelper' })
+
+    const missingConfig = resolveHiddenDesktopHelper({
+      env: {},
+      configPath: cfgFile + '.missing',
+      pkgRoot: missingRoot,
+    })
+    expect(missingConfig.path).toBeNull()
+    expect(missingConfig.source).toBe('file:hiddenDesktopHelper')
+    expect(missingConfig.detail).toContain('missing file')
+
+    const envWins = resolveHiddenDesktopHelper({
+      env: { DSH_HIDDEN_DESKTOP_HELPER: envFile },
+      configPath: cfgFile,
+      pkgRoot: missingRoot,
+    })
+    expect(envWins).toMatchObject({ path: envFile, source: 'env:DSH_HIDDEN_DESKTOP_HELPER' })
+  })
 })

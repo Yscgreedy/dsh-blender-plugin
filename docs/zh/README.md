@@ -228,8 +228,9 @@ Windows 与 Linux 上 Gateway 可以为 agent 拉起一个隔离的 Blender GUI�
   `dsh plugin --profile <name> add link:<repo>` 或 `npm run dsh:link -- --profile <name>`。link 路径会**同时**写
   `dependencies["dsh-blender-plugin"]` 与 `dsh.profile.bundles`：只有依赖条目的 profile 不会装载插件。
   `--profile` 既接受目录路径，也接受 `$DSH_HOME/profiles` / `~/.dsh/profiles` 下的 profile 名字。
-- 多实例 Gateway 端口隔离：每个实例设 `DSH_BLENDER_HTTP_PORT`（例如 `39887`）与 `DSH_BLENDER_WORKDIR`，
-  两个 worker 才不会共用同一个 Gateway、作业队列与日志目录。addon 按 `DSH_BLENDER_HTTP_PORT` 拨号；默认 `39877` 是单实例口径。
+- 多实例 Gateway 端口隔离：每个实例设 `DSH_BLENDER_GATEWAY_PORT`（例如 `39887`）与 `DSH_BLENDER_WORKDIR`，
+  两个 worker 才不会共用同一个 Gateway、作业队列与日志目录。addon 按 `DSHBB_GATEWAY_PORT`（或 addon 偏好，常规就是它）拨号；
+  默认 `39877` 是单实例口径。`DSH_BLENDER_HTTP_PORT` 已在 3.4.1 删除，配置文件旧键 `httpPort` 仍被读作 `gatewayPort` 的兼容别名。
 - 随包 skill 真源：`skills/blender-modeling/`。
 
 ## 支持

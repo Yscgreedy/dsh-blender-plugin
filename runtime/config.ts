@@ -371,6 +371,23 @@ const FEATURE_VIRTUAL_GUI_MAX = (() => {
   return { value: '', source: 'default' }
 })()
 
+/**
+ * virtual-gui 握手超时：3.4.1 之前它是"只有启动环境一个入口"的隐藏开关，
+ * 而用户最自然的写法（.env）恰好是唯一会炸的那条路，所以改走配置文件。
+ * 键名 `features.virtualGuiHandshakeMs`，夹在 5–300 s，默认 60 s。
+ */
+const FEATURE_VIRTUAL_GUI_HANDSHAKE_MS = (() => {
+  const features = isRecord(FILE.cfg.features) ? FILE.cfg.features : null
+  const raw = features ? Number(features.virtualGuiHandshakeMs) : NaN
+  if (Number.isFinite(raw) && raw > 0) {
+    return {
+      value: Math.max(5000, Math.min(300000, raw)),
+      source: 'file:' + String(FILE.from || 'config'),
+    }
+  }
+  return { value: 60000, source: 'default' }
+})()
+
 /** 队列容量（Q-1）：解析与四个键都在 runtime/config-queue.ts，这里只做组装。 */
 const QUEUE = readQueueSettings(FILE.cfg, process.env, FILE.from)
 
@@ -409,13 +426,15 @@ export const CFG = {
   // 通道
   addonHost: envValue('DSH_BLENDER_ADDON_HOST') || readString(FILE.cfg.addonHost) || '127.0.0.1',
   addonPort: num(envValue('DSH_BLENDER_ADDON_PORT') || readString(FILE.cfg.addonPort), 9876),
-  httpPort: num(
-    envValue('DSH_BLENDER_HTTP_PORT') || readString(FILE.cfg.httpPort),
-    GATEWAY_DEFAULT_PORT,
-  ),
-  /** 3.1 Gateway 单端点端口；DSH_BLENDER_HTTP_PORT 仅作为显式兼容名保留。 */
+  /**
+   * 3.1 起只有一个入站端口：Gateway 端口。旧文件名 `httpPort` 仍被读作兼容
+   * （3.0.x 的配置文件不用改），但它不再是独立的键，也没有独立的环境变量 ——
+   * 双键同值时"改一个另一个不动"只会造成静默漂移。
+   */
   gatewayPort: num(
-    envValue('DSH_BLENDER_GATEWAY_PORT') || readString(FILE.cfg.gatewayPort),
+    envValue('DSH_BLENDER_GATEWAY_PORT') ||
+      readString(FILE.cfg.gatewayPort) ||
+      readString(FILE.cfg.httpPort),
     GATEWAY_DEFAULT_PORT,
   ),
   /**
@@ -453,13 +472,8 @@ export const CFG = {
     envValue('BLENDER_USER_SCRIPTS') ||
     readString(FILE.cfg.blenderUserScripts) ||
     null,
-  /** 热无头 worker 的本地端口（与 Gateway 39877 区分开） */
-  workerPort: num(
-    envValue('DSH_WORKER_PORT') ||
-      envValue('DSH_BLENDER_WORKER_PORT') ||
-      readString(FILE.cfg.workerPort),
-    9879,
-  ),
+  /** 热无头 worker 的本地端口（与 Gateway 39877 区分开）；环境变量只有 DSH_BLENDER_WORKER_PORT 一个名字。 */
+  workerPort: num(envValue('DSH_BLENDER_WORKER_PORT') || readString(FILE.cfg.workerPort), 9879),
   // 功能开关（3.1：virtual-gui 默认 off；Linux preview 需显式 on）
   features: {
     virtualGui: FEATURE_VIRTUAL_GUI.value,
@@ -467,6 +481,9 @@ export const CFG = {
     /** virtual-gui 并发上限（1–16）；低资源时由 runtime/display/limits.ts 降到 2。 */
     virtualGuiMax: Number(FEATURE_VIRTUAL_GUI_MAX.value || VIRTUAL_GUI_DEFAULT_MAX),
     virtualGuiMaxSource: FEATURE_VIRTUAL_GUI_MAX.source,
+    /** 握手超时（ms，5–300 s）：配置文件 features.virtualGuiHandshakeMs，默认 60 s。 */
+    virtualGuiHandshakeMs: FEATURE_VIRTUAL_GUI_HANDSHAKE_MS.value,
+    virtualGuiHandshakeSource: FEATURE_VIRTUAL_GUI_HANDSHAKE_MS.source,
     /**
      * 作业队列容量（Q-1）：gpu / cpu / pending / ownerQuota，默认 1/2/64/8；解析规则见
      * runtime/config-queue.ts（不做自适应）。默认值与 runtime/core/queue/types.ts 的
@@ -481,6 +498,11 @@ export const CFG = {
    * 生产者侧按它做面积闸，回执按它算"预计被压多少"。解析见 runtime/config-image.ts。
    */
   image: IMAGE,
+  /**
+   * Windows virtual-gui helper 的显式路径（配置文件键 `hiddenDesktopHelper`）：
+   * 部署把 helper 放在包外时用它；环境变量 DSH_HIDDEN_DESKTOP_HELPER 仍是更高优先级的排错入口。
+   */
+  hiddenDesktopHelper: readString(FILE.cfg.hiddenDesktopHelper) || null,
   /** 会话调用分布统计配置入口（#78）：统一持久化在 ~/.dsh/dsh-blender.trace.json。 */
   trace: TRACE_SETTING,
   // 溯源（doctor/日志/教程排查用）
@@ -519,15 +541,15 @@ export const PATHS = {
 }
 
 /** 配置摘要（自检/排错时打印；blender_run 缺 exe 时也用它给提示）
- *  over.httpPort：后端实际监听的端口（命令行 --port 会覆盖配置值，摘要要跟着走） */
-export function describeConfig(over: { httpPort?: number | string } = {}) {
+ *  over.port：后端实际监听的端口（命令行 --port 会覆盖配置值，摘要要跟着走） */
+export function describeConfig(over: { port?: number | string } = {}) {
   const o = over || {}
   return {
     platform: process.platform,
     // WSL 报发行版名（UNC 里用的就是它）；原生 Linux 报自己的发行版 —— 别再把 Manjaro 报成 'Ubuntu'（issue #11）
     distro: IS_WIN || IS_MAC ? null : IS_WSL ? DISTRO : linuxDistroName(),
     addon: CFG.addonHost + ':' + String(CFG.addonPort),
-    http: '127.0.0.1:' + String(o.httpPort || CFG.httpPort),
+    http: '127.0.0.1:' + String(o.port || CFG.gatewayPort),
     gateway: '127.0.0.1:' + String(CFG.gatewayPort),
     workDir: {
       win: CFG.workDirWin,
@@ -552,7 +574,7 @@ export function describeConfig(over: { httpPort?: number | string } = {}) {
     env: envSnapshot([
       'DSH_BLENDER_WORKDIR',
       'DSH_BLENDER_EXE',
-      'DSH_BLENDER_HTTP_PORT',
+      'DSH_BLENDER_GATEWAY_PORT',
       'DSH_BLENDER_ADDON_PROTOCOL',
       'DSH_BLENDER_CONFIG',
     ]),

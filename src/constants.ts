@@ -17,14 +17,14 @@ export const HERE = path.dirname(fileURLToPath(import.meta.url))
  * Runtime 源码是 TypeScript，运行时入口是构建产物 lib/runtime/gateway.js。
  * - 生产/打包布局：HERE = <pkg>/lib → <pkg>/lib/runtime/gateway.js
  * - 开发/测试布局：HERE = <pkg>/src → <pkg>/lib/runtime/gateway.js（先 build）
- * DSH_BLENDER_GATEWAY_ENTRY 覆盖仍然最高优先级（排障/自定义安装位置用）。
+ * DSH_BLENDER_SERVER 覆盖仍然最高优先级（排障/自定义安装位置用）。
  */
 export function resolveGatewayPath(
   here: string = HERE,
   env: NodeJS.ProcessEnv = process.env,
   exists: (p: string) => boolean = existsSync,
 ): string {
-  const override = env.DSH_BLENDER_GATEWAY_ENTRY || env.DSH_BLENDER_SERVER
+  const override = env.DSH_BLENDER_SERVER
   if (override) return override
   const candidates = [
     path.join(here, 'runtime', 'gateway.js'),

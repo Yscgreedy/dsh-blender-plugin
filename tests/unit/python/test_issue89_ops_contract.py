@@ -6,7 +6,7 @@
 
   A  deliver_export：fmt 白名单含 glb，GLB 写出来能被读回（三角面/节点/bbox/版本）并进 manifest 校验；
      gate_spec 接受 .json/.py 路径字符串（与 gate_run 的 spec_path 同口径），内联 dict 行为不变。
-  B  img_digest：未显式给 out_dir 时产物落工作区（DSH_WORK_DIR / 内核 out_dir / 临时目录），
+  B  img_digest：未显式给 out_dir 时产物落工作区（DSH_OUTDIR / 内核 out_dir / 临时目录），
      绝不写进只读源图同级目录；显式 out_dir 仍然优先。
   C  asm_merge / asm_export(merge=true)：场景里已有同名部件时不再 append 一份副本（可显式 append），
      且 merge 路径只导出本次合并产物，不再把全场景 mesh 都算进去。
@@ -220,7 +220,7 @@ def _source_image(tmp_path):
 def test_digest_default_dir_goes_to_work_dir(img_lib, tmp_path, monkeypatch):
     img, src = _source_image(tmp_path)
     work = tmp_path / "work"
-    monkeypatch.setenv("DSH_WORK_DIR", str(work))
+    monkeypatch.setenv("DSH_OUTDIR", str(work))
     ddir, stem = img_lib._digest_dir(str(img), None)
     assert stem == "ref-table-lamp"
     assert Path(ddir) == work / "img_digest" / "ref-table-lamp_digest"
@@ -229,7 +229,6 @@ def test_digest_default_dir_goes_to_work_dir(img_lib, tmp_path, monkeypatch):
 
 def test_digest_default_dir_falls_back_to_tempdir(img_lib, tmp_path, monkeypatch):
     img, src = _source_image(tmp_path)
-    monkeypatch.delenv("DSH_WORK_DIR", raising=False)
     monkeypatch.delenv("DSH_OUTDIR", raising=False)
     ddir, _stem = img_lib._digest_dir(str(img), None)
     assert Path(ddir) == Path(tempfile.gettempdir()) / "img_digest" / "ref-table-lamp_digest"
@@ -238,7 +237,7 @@ def test_digest_default_dir_falls_back_to_tempdir(img_lib, tmp_path, monkeypatch
 
 def test_digest_explicit_out_dir_wins(img_lib, tmp_path, monkeypatch):
     img, _src = _source_image(tmp_path)
-    monkeypatch.setenv("DSH_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setenv("DSH_OUTDIR", str(tmp_path / "work"))
     target = tmp_path / "explicit"
     ddir, _stem = img_lib._digest_dir(str(img), str(target))
     assert Path(ddir) == target
@@ -247,7 +246,7 @@ def test_digest_explicit_out_dir_wins(img_lib, tmp_path, monkeypatch):
 def test_digest_visual_records_its_output_dir(img_lib, tmp_path, monkeypatch):
     import numpy as np
     img, _src = _source_image(tmp_path)
-    monkeypatch.setenv("DSH_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setenv("DSH_OUTDIR", str(tmp_path / "work"))
     visual = sys.modules["render.imgtools_impl.digest.visual"]
     monkeypatch.setattr(visual, "_save", lambda arr, path: str(path))
     ctx = {"p": str(img), "arr": np.zeros((8, 8, 4), dtype=np.float32), "bbox": None,

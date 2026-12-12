@@ -35,7 +35,10 @@ describe('declarative env schema', () => {
   it('gives every entry a real owner, an optional file key and a documented default', () => {
     for (const [name, setting] of Object.entries(ENV_SCHEMA)) {
       expect(name, name).toMatch(/^(?:DSH_[A-Z0-9_]+|BLENDER_[A-Z0-9_]+)$/)
-      expect(['config', 'blender-detect', 'diagnostic'], name).toContain(setting.owner)
+      expect(
+        ['config', 'blender-detect', 'diagnostic', 'config-image', 'consent', 'display'],
+        name,
+      ).toContain(setting.owner)
       expect(setting.fallback === null || typeof setting.fallback === 'string', name).toBe(true)
       expect(setting.fileKey === null || typeof setting.fileKey === 'string', name).toBe(true)
       const gap = (setting as { docGap: string | null }).docGap
@@ -45,11 +48,9 @@ describe('declarative env schema', () => {
 
   it('pins the documented defaults to the code constants', () => {
     expect(ENV_SCHEMA.DSH_BLENDER_GATEWAY_PORT.fallback).toBe(String(GATEWAY_DEFAULT_PORT))
-    expect(ENV_SCHEMA.DSH_BLENDER_HTTP_PORT.fallback).toBe(String(GATEWAY_DEFAULT_PORT))
     expect(ENV_SCHEMA.DSH_BLENDER_ADDON_HOST.fallback).toBe('127.0.0.1')
     expect(ENV_SCHEMA.DSH_BLENDER_ADDON_PORT.fallback).toBe('9876')
     expect(ENV_SCHEMA.DSH_BLENDER_WORKER_PORT.fallback).toBe('9879')
-    expect(ENV_SCHEMA.DSH_WORKER_PORT.fallback).toBe('9879')
     expect(ENV_SCHEMA.DSH_BLENDER_LEASE_TTL_MS.fallback).toBe('600000')
     expect(ENV_SCHEMA.DSH_BLENDER_LAUNCH_AGENT_URL.fallback).toBe('http://127.0.0.1:9878')
   })
@@ -81,15 +82,112 @@ describe('schema gates', () => {
   })
 
   it('keeps every declared name consumed by the file that owns it', () => {
-    const detect = fs.readFileSync(pkgPath('runtime/blender-detect.ts'), 'utf8')
+    // owner → 允许的消费文件。解析器各自保留（降级口径不同），但名字只有 ENV_SCHEMA 一份：
+    // 任何一侧新增/改名都会让这条门红。
+    const OWNER_FILES: Record<string, string[]> = {
+      config: ['runtime/config.ts'],
+      diagnostic: ['runtime/config.ts'],
+      // 探测层按对象字段读取（d.env.DSH_BLENDER_EXE），不是字符串实参
+      'blender-detect': ['runtime/blender-detect.ts'],
+      'config-image': ['runtime/config-image.ts'],
+      consent: [
+        'runtime/core/sessions/consent-policy.ts',
+        'runtime/core/sessions/consent-requests.ts',
+        'runtime/core/sessions/display-gate.ts',
+      ],
+      display: ['runtime/display/helper-path.ts'],
+    }
     for (const [name, setting] of Object.entries(ENV_SCHEMA)) {
-      if (setting.owner === 'blender-detect') {
-        // 探测层按对象字段读取（d.env.DSH_BLENDER_EXE），不是字符串实参
-        expect(detect, name).toContain(name)
-      } else {
-        expect(CONFIG_SOURCE, name).toContain("'" + name + "'")
+      const files = OWNER_FILES[setting.owner]
+      expect(files, name + ' 的 owner=' + setting.owner + ' 没有登记消费方').toBeTruthy()
+      const hit = files.filter((rel) => fs.readFileSync(pkgPath(rel), 'utf8').includes(name))
+      expect(hit.length, name + ' 在 ' + files.join(' / ') + ' 里没人消费').toBeGreaterThan(0)
+    }
+  })
+
+  it('leaves no undeclared DSH_ read in runtime/**', () => {
+    // 「表外键」是配置看着对但不生效的主因：新键从侧门进来，doctor 与文档都看不到它。
+    // 这里只放两类：① 有自己解析器但名字仍登记在别处的（队列四键）；
+    // ② 纯内部/子进程契约（不该让用户配，就不该出现在公开表里）。
+    const ALLOWED: Record<string, string> = {
+      DSH_BLENDER_QUEUE_GPU: '队列容量四键在 runtime/config-queue.ts 里解析（含 invalid:env 降级）',
+      DSH_BLENDER_QUEUE_CPU: '队列容量四键在 runtime/config-queue.ts 里解析（含 invalid:env 降级）',
+      DSH_BLENDER_QUEUE_PENDING:
+        '队列容量四键在 runtime/config-queue.ts 里解析（含 invalid:env 降级）',
+      DSH_BLENDER_QUEUE_OWNER_QUOTA:
+        '队列容量四键在 runtime/config-queue.ts 里解析（含 invalid:env 降级）',
+      DSH_SESSION: '会话名，由 engine/assemble.ts 从 host 注入或 process.pid 推导，不是配置键',
+      DSH_HOST_ID: '宿主注入的身份事实（gateway/owner.ts），用户不该也不能改',
+      DSH_QUEUE_STATE: '作业队列状态文件覆盖，纯排错用（runtime/core/queue/store.ts）',
+      DSH_RENDER_STALE_MS: '渲染守卫的过期阈值，纯内部（runtime/core/render-state.ts）',
+      DSH_TRAJ: '轨迹落盘开关（0/false 关闭），排障时才用（runtime/execution/trajectory）',
+      DSH_TRAJ_FULL: '轨迹全量模式，排障时才用（runtime/execution/trajectory）',
+      DSH_TRAJ_MAX_BYTES: '轨迹单文件上限，排障时才用（runtime/execution/trajectory）',
+      DSH_WORKER_TTL_MS: 'session 池空闲回收 TTL（内部路由用，不对用户承诺）',
+      DSHBB_GATEWAY_PORT: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
+      DSHBB_INSTANCE_ID: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
+      DSHBB_SESSION_KIND: '传给 Windows helper 子进程的扩展契约（display/win-hidden-desktop.ts）',
+    }
+    const names = new Map<string, string[]>()
+    const scan = (dir: string): void => {
+      for (const entry of fs.readdirSync(pkgPath(dir), { withFileTypes: true })) {
+        const rel = dir + '/' + entry.name
+        if (entry.isDirectory()) {
+          if (entry.name === 'node_modules' || entry.name === 'venv' || entry.name === 'ext')
+            continue
+          scan(rel)
+          continue
+        }
+        if (!entry.name.endsWith('.ts')) continue
+        const text = fs.readFileSync(pkgPath(rel), 'utf8')
+        for (const m of text.matchAll(
+          /(?:process\.env|env)\.(DSH[A-Z0-9_]*)|(?:process\.env|env)\[\s*['"](DSH[A-Z0-9_]*)['"]\s*\]/g,
+        )) {
+          const name = m[1] || m[2]
+          if (!name || name in ENV_SCHEMA || name in ALLOWED) continue
+          names.set(name, [...(names.get(name) || []), rel])
+        }
       }
     }
+    scan('runtime')
+    expect([...names.keys()].sort()).toEqual([])
+  })
+
+  it('locks the 3.4.1 removals: no startup-only env names come back', () => {
+    // 这些键只能从启动环境设置，而用户最自然的写法（.env）会让 DSH 宿主启动期直接抛错。
+    // 功能都有安全通道：POST /launch 的 waitMs / features.virtualGuiHandshakeMs / forceNoAddon 参数 /
+    // DSH_OUTDIR / DSH_BLENDER_SERVER / DSH_BLENDER_WORKER_PORT+workerPort / gatewayPort / --port。
+    const REMOVED = [
+      'DSH_BLENDER_LAUNCH_WAIT_MS',
+      'DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS',
+      'DSH_BLENDER_FORCE_NO_ADDON',
+      'DSH_BLENDER_GATEWAY_ENTRY',
+      'DSH_WORK_DIR',
+      'DSH_WORKER_PORT',
+      'DSH_BLENDER_HTTP_PORT',
+      'VIEWPORT_PORT',
+    ]
+    for (const name of REMOVED) {
+      expect(name in ENV_SCHEMA, name + ' 不该再出现在 ENV_SCHEMA').toBe(false)
+    }
+    const roots = ['runtime', 'src', 'scripts']
+    const offenders: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(pkgPath(dir), { withFileTypes: true })) {
+        const rel = dir + '/' + entry.name
+        if (entry.isDirectory()) {
+          if (entry.name === 'node_modules' || entry.name === 'venv' || entry.name === 'ext')
+            continue
+          walk(rel)
+          continue
+        }
+        if (!/\.(ts|mjs|js|py)$/.test(entry.name)) continue
+        const text = fs.readFileSync(pkgPath(rel), 'utf8')
+        for (const name of REMOVED) if (text.includes(name)) offenders.push(rel + ' → ' + name)
+      }
+    }
+    for (const root of roots) walk(root)
+    expect(offenders).toEqual([])
   })
 
   it('documents every declared name and locks the known gaps to an explicit list', () => {
@@ -151,17 +249,17 @@ describe('readEnv / envValue', () => {
 describe('envSnapshot', () => {
   it('keeps the requested keys in order and null for unset ones', () => {
     const snap = envSnapshot(
-      ['DSH_BLENDER_WORKDIR', 'DSH_BLENDER_HTTP_PORT', 'DSH_BLENDER_CONFIG'],
+      ['DSH_BLENDER_WORKDIR', 'DSH_BLENDER_GATEWAY_PORT', 'DSH_BLENDER_CONFIG'],
       { DSH_BLENDER_CONFIG: 'C:\\cfg.json' },
     )
     expect(Object.keys(snap)).toEqual([
       'DSH_BLENDER_WORKDIR',
-      'DSH_BLENDER_HTTP_PORT',
+      'DSH_BLENDER_GATEWAY_PORT',
       'DSH_BLENDER_CONFIG',
     ])
     expect(snap).toEqual({
       DSH_BLENDER_WORKDIR: null,
-      DSH_BLENDER_HTTP_PORT: null,
+      DSH_BLENDER_GATEWAY_PORT: null,
       DSH_BLENDER_CONFIG: 'C:\\cfg.json',
     })
   })
@@ -182,12 +280,7 @@ function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(process.env)) {
     // 清掉所有能改变配置结果的变量：测试机的 ~/.dsh 配置也要隔离掉（HOME 指到临时目录）
-    if (
-      /^(?:DSH_BLENDER_.*|BLENDER_USER_(?:CONFIG|SCRIPTS)|DSH_WORKER_PORT|HOME|USERPROFILE)$/.test(
-        key,
-      )
-    )
-      continue
+    if (/^(?:DSH_.*|BLENDER_USER_.*|HOME|USERPROFILE)$/.test(key)) continue
     env[key] = value
   }
   env.HOME = FAKE_HOME
@@ -213,6 +306,8 @@ function resolvedConfig(extra: Record<string, string> = {}) {
       source: string
       virtualGuiMax: number
       virtualGuiMaxSource: string
+      virtualGuiHandshakeMs: number
+      virtualGuiHandshakeSource: string
     }
     trace: { configFile: string; source: string }
     env: Record<string, string | null>
@@ -236,7 +331,7 @@ describe('runtime/config.ts resolved through the env schema', () => {
     expect(out.env).toEqual({
       DSH_BLENDER_WORKDIR: null,
       DSH_BLENDER_EXE: null,
-      DSH_BLENDER_HTTP_PORT: null,
+      DSH_BLENDER_GATEWAY_PORT: null,
       DSH_BLENDER_ADDON_PROTOCOL: null,
       DSH_BLENDER_CONFIG: path.join(FAKE_HOME, 'does-not-exist.json'),
     })
@@ -249,5 +344,27 @@ describe('runtime/config.ts resolved through the env schema', () => {
     const out = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' })
     expect(out.trace.source).toBe('trace-config')
     expect(out.env).not.toHaveProperty('DSH_BLENDER_TRACE')
+  })
+
+  it('loads features.virtualGuiHandshakeMs from config file and clamps to 5–300 s', () => {
+    const file = path.join(FAKE_HOME, 'handshake-timeout.json')
+    const loadWith = (val: unknown) => {
+      fs.writeFileSync(file, JSON.stringify({ features: { virtualGuiHandshakeMs: val } }), 'utf8')
+      return resolvedConfig({ DSH_BLENDER_CONFIG: file })
+    }
+    const valid = loadWith(90_000)
+    expect(valid.features.virtualGuiHandshakeMs).toBe(90_000)
+    expect(valid.features.virtualGuiHandshakeSource).toMatch(/^file:/)
+
+    expect(loadWith(100).features.virtualGuiHandshakeMs).toBe(5_000)
+    expect(loadWith(999_999).features.virtualGuiHandshakeMs).toBe(300_000)
+
+    const invalid = loadWith('abc')
+    expect(invalid.features.virtualGuiHandshakeMs).toBe(60_000)
+    expect(invalid.features.virtualGuiHandshakeSource).toBe('default')
+
+    const zero = loadWith(0)
+    expect(zero.features.virtualGuiHandshakeMs).toBe(60_000)
+    expect(zero.features.virtualGuiHandshakeSource).toBe('default')
   })
 })

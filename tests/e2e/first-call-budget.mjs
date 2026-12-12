@@ -47,7 +47,6 @@ async function main() {
     ...process.env,
     DSH_BLENDER_WORKDIR: workDir,
     DSH_BLENDER_GATEWAY_PORT: String(port),
-    DSH_BLENDER_HTTP_PORT: String(port),
   }
   env.DSH_BLENDER_EXE = path.join(
     os.tmpdir(),

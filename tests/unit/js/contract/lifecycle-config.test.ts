@@ -67,7 +67,6 @@ describe('configuration contract', () => {
     const d = describeConfig()
     expect(CFG.addonHost).toBe('127.0.0.1')
     expect(CFG.addonPort).toBe(9876)
-    expect(CFG.httpPort).toBe(39877)
     expect(CFG.gatewayPort).toBe(39877)
     expect(CFG.leaseTtlMs).toBe(600000)
     expect(CFG.workerPort).toBe(9879)
@@ -102,19 +101,20 @@ describe('configuration contract', () => {
   })
 
   it('lets the command-line port override the summary only', () => {
-    expect(describeConfig({ httpPort: 19999 }).http).toBe('127.0.0.1:19999')
+    expect(describeConfig({ port: 19999 }).http).toBe('127.0.0.1:19999')
     expect(describeConfig().http).toBe('127.0.0.1:39877')
   })
 
   it('reads a config file when no environment override is present', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-t14-config-'))
     const file = path.join(dir, 'dsh-t14-config.json')
+    // 旧文件名 httpPort 仍被读作 Gateway 端口（3.0.x 的配置不用改），但不是独立的键。
     fs.writeFileSync(file, JSON.stringify({ httpPort: 19876, workerPort: 19877 }), 'utf8')
     try {
       const code =
         'import(' +
         JSON.stringify(pathToFileURL(pkgPath('lib', 'runtime', 'config.js')).href) +
-        ').then(m => console.log(JSON.stringify({ http: m.CFG.httpPort, worker: m.CFG.workerPort })))'
+        ').then(m => console.log(JSON.stringify({ http: m.CFG.gatewayPort, worker: m.CFG.workerPort })))'
       const raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
         encoding: 'utf8',
         env: { ...process.env, DSH_BLENDER_CONFIG: file },
@@ -131,14 +131,14 @@ describe('configuration contract', () => {
     const code =
       'import(' +
       JSON.stringify(pathToFileURL(pkgPath('lib', 'runtime', 'config.js')).href) +
-      ').then(m => console.log(JSON.stringify({ addon: m.CFG.addonPort, http: m.CFG.httpPort, ttl: m.CFG.leaseTtlMs })))'
+      ').then(m => console.log(JSON.stringify({ addon: m.CFG.addonPort, http: m.CFG.gatewayPort, ttl: m.CFG.leaseTtlMs })))'
     const raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
       encoding: 'utf8',
       env: {
         ...process.env,
         DSH_BLENDER_CONFIG: pkgPath('tmp', 'does-not-exist.json'),
         DSH_BLENDER_ADDON_PORT: 'not-a-port',
-        DSH_BLENDER_HTTP_PORT: '-1',
+        DSH_BLENDER_GATEWAY_PORT: '-1',
         DSH_BLENDER_LEASE_TTL_MS: 'NaN',
       },
     })
@@ -153,7 +153,7 @@ describe('configuration contract', () => {
     const code =
       'import(' +
       JSON.stringify(pathToFileURL(pkgPath('lib', 'runtime', 'config.js')).href) +
-      ').then(m => console.log(JSON.stringify({ cfg: { host: m.CFG.addonHost, addonPort: m.CFG.addonPort, httpPort: m.CFG.httpPort, leaseTtlMs: m.CFG.leaseTtlMs, workerPort: m.CFG.workerPort, holder: m.CFG.holder }, summary: m.describeConfig() })))'
+      ').then(m => console.log(JSON.stringify({ cfg: { host: m.CFG.addonHost, addonPort: m.CFG.addonPort, gatewayPort: m.CFG.gatewayPort, leaseTtlMs: m.CFG.leaseTtlMs, workerPort: m.CFG.workerPort, holder: m.CFG.holder }, summary: m.describeConfig() })))'
     const raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
       encoding: 'utf8',
       env: {
@@ -161,7 +161,7 @@ describe('configuration contract', () => {
         DSH_BLENDER_CONFIG: pkgPath('tmp', 'does-not-exist.json'),
         DSH_BLENDER_ADDON_HOST: '127.0.0.2',
         DSH_BLENDER_ADDON_PORT: '19996',
-        DSH_BLENDER_HTTP_PORT: '19995',
+        DSH_BLENDER_GATEWAY_PORT: '19995',
         DSH_BLENDER_LEASE_TTL_MS: '1234',
         DSH_BLENDER_WORKER_PORT: '19994',
         DSH_BLENDER_HOLDER: 'test-holder',
@@ -171,7 +171,7 @@ describe('configuration contract', () => {
     expect(out.cfg).toMatchObject({
       host: '127.0.0.2',
       addonPort: 19996,
-      httpPort: 19995,
+      gatewayPort: 19995,
       leaseTtlMs: 1234,
       workerPort: 19994,
       holder: 'test-holder',

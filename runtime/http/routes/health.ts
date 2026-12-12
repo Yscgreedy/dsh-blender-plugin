@@ -18,7 +18,7 @@ type HealthRouteDeps = RouteKitPort & {
   PORT: number
   engine: Pick<EngineSurface, 'addon' | 'doctor' | 'metrics' | 'status' | 'worker'>
   engineProvenance: (opts?: unknown) => unknown
-  describeConfig: (over?: { httpPort?: number | string }) => Record<string, unknown>
+  describeConfig: (over?: { port?: number | string }) => Record<string, unknown>
   leaseView: () => unknown
   reqCounts: Map<string, number>
   rttView: () => Record<string, unknown>
@@ -199,16 +199,14 @@ function workerPidsOf(engine: {
 
 /**
  * 工单 6 的 /doctor 注入点（工单里的键必须真能激活）：
- *   forceNoAddon=1 / force_no_addon=1（或 DSH_BLENDER_FORCE_NO_ADDON=1）→ 不看 addon 也出诊断
+ *   forceNoAddon=1 / force_no_addon=1 → 不看 addon 也出诊断（工具参数 forceNoAddon=true 同义）
  *   probeFixture=<path> → 用诱饵 fixture 回放端口证据（6c）
  *
  * 其它 P11 的注入键（版本漂移自证）走 P11 自己的差异面，不在这一份补丁里。
  */
 function doctorOptions(url: URL | undefined): Record<string, unknown> {
   const q = url?.searchParams
-  const forceNoAddon =
-    truthy(q?.get('forceNoAddon') || q?.get('force_no_addon') || null) ||
-    truthy(process.env.DSH_BLENDER_FORCE_NO_ADDON)
+  const forceNoAddon = truthy(q?.get('forceNoAddon') || q?.get('force_no_addon') || null)
   return {
     forceNoAddon,
     probeFixture: q?.get('probeFixture') || q?.get('probe_fixture') || null,
@@ -390,7 +388,7 @@ async function doctorRoute(
       {
         ok: true,
         ...d,
-        config: describeConfig({ httpPort: PORT }),
+        config: describeConfig({ port: PORT }),
         metrics: engine.metrics(),
         stats: stats,
       },

@@ -61,7 +61,7 @@ export interface HttpRouteDeps {
   pushRtt: (kind: string, ms: unknown) => void
   stats: HttpStats
   PORT: number
-  describeConfig: (over?: { httpPort?: number | string }) => Record<string, unknown>
+  describeConfig: (over?: { port?: number | string }) => Record<string, unknown>
   engineProvenance: (opts?: unknown) => unknown
   reqCounts: Map<string, number>
   rttView: () => Record<string, unknown>

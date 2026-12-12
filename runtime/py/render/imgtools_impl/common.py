@@ -91,11 +91,13 @@ def _img_work_dir():
     为什么不是"源图同级目录"：参考图常常是只读资产（fixtures/ 里的验收图），在那里建
     `<stem>_digest/` 会污染只读目录（Issue #89 / Case 07）。产物只落在工作区。
     显式 out_dir 永远优先，这条只是兜底。
+
+    `DSH_OUTDIR` 是插件自己注入给子进程的唯一个名字（headless / job 两条路都注入它）；
+    历史上还认过一个旧工作目录别名，只有手跑 py 的人才会用，已删除（不再有第二个名字）。
     """
-    for key in ("DSH_WORK_DIR", "DSH_OUTDIR"):
-        raw = os.environ.get(key)
-        if raw and str(raw).strip():
-            return str(raw)
+    raw = os.environ.get("DSH_OUTDIR")
+    if raw and str(raw).strip():
+        return str(raw)
     K = kernel_or_none()
     if K is not None:
         for attr in ("out_dir", "workdir"):

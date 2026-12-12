@@ -41,7 +41,6 @@ function spawnServer(port: number, workDir: string, addonPort: number): ChildPro
       env: {
         ...process.env,
         DSH_BLENDER_GATEWAY_PORT: String(port),
-        DSH_BLENDER_HTTP_PORT: String(port),
         DSH_BLENDER_WORKER_PORT: String(port + 1),
         // Pin the addon to a port nothing listens on: an unrelated local Blender
         // addon must not turn /status and /doctor into a 30 s wait.

@@ -21,6 +21,12 @@ export interface HelperResolution {
 export interface HelperResolveOptions {
   env?: NodeJS.ProcessEnv
   pkgRoot?: string
+  /**
+   * 配置文件键 `hiddenDesktopHelper`（runtime/config.ts 的 CFG.hiddenDesktopHelper）。
+   * env 的 DSH_HIDDEN_DESKTOP_HELPER 仍是更高优先级的排错入口：它只该在换机器排障时临时用，
+   * 常规部署把它写进配置文件，免得只能靠启动环境（.env 会让宿主启动期抛错）。
+   */
+  configPath?: string | null
 }
 
 export function isHelperFile(file: string): boolean {
@@ -35,9 +41,11 @@ export function resolveHiddenDesktopHelper(options: HelperResolveOptions = {}): 
   const env = options.env || process.env
   const root = options.pkgRoot || PKG_ROOT
   const checked: string[] = []
-  const override = String(env.DSH_HIDDEN_DESKTOP_HELPER || '').trim()
+  const envOverride = String(env.DSH_HIDDEN_DESKTOP_HELPER || '').trim()
+  const fileOverride = String(options.configPath || '').trim()
+  const override = envOverride || fileOverride
   if (override) {
-    const source = 'env:DSH_HIDDEN_DESKTOP_HELPER'
+    const source = envOverride ? 'env:DSH_HIDDEN_DESKTOP_HELPER' : 'file:hiddenDesktopHelper'
     checked.push(source + '=' + override)
     if (isHelperFile(override)) {
       return { path: override, source, checked, detail: override + ' (' + source + ')' }
@@ -46,7 +54,7 @@ export function resolveHiddenDesktopHelper(options: HelperResolveOptions = {}): 
       path: null,
       source,
       checked,
-      detail: 'DSH_HIDDEN_DESKTOP_HELPER points to a missing file: ' + override,
+      detail: source + ' points to a missing file: ' + override,
     }
   }
   const candidates = [
