@@ -46,6 +46,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     id: 'EXC-TEST-ENTRY',
     kind: 'file-budget',
     path: 'tracked.txt',
+    maxLines: 100,
     reason: 'Test fixture entry for the exceptions registry gate.',
     owner: 'tests',
     reviewBy: '2099-12-31',
@@ -145,5 +146,41 @@ describe('exceptions registry', () => {
       fs.readFileSync(pkgPath('config', 'coverage-baseline.json'), 'utf8'),
     ) as { criticalModules: Record<string, unknown> }
     expect(baseline.criticalModules['runtime/catalog.ts']).toBeUndefined()
+  })
+
+  it('requires a positive integer maxLines ratchet on every file-budget entry', () => {
+    const root = tmpDir()
+    fs.writeFileSync(path.join(root, 'tracked.txt'), 'x\n')
+
+    const noMax = entry()
+    delete noMax.maxLines
+    writeRegistry(root, [noMax])
+    const missing = run(root)
+    expect(missing.status).toBe(1)
+    expect(missing.report!.failures.join('\n')).toContain('maxLines')
+
+    writeRegistry(root, [entry({ maxLines: 0 })])
+    const zero = run(root)
+    expect(zero.status).toBe(1)
+    expect(zero.report!.failures.join('\n')).toContain('maxLines')
+
+    writeRegistry(root, [entry({ maxLines: 12.5 })])
+    const floatCap = run(root)
+    expect(floatCap.status).toBe(1)
+    expect(floatCap.report!.failures.join('\n')).toContain('maxLines')
+  })
+
+  it('enforces maxLines ratchets against checked-in file-budget files', () => {
+    const registry = JSON.parse(fs.readFileSync(pkgPath('config', 'exceptions.json'), 'utf8')) as {
+      entries: Array<{ id: string; kind: string; path: string; maxLines?: number }>
+    }
+    const fileBudgets = registry.entries.filter((e) => e.kind === 'file-budget')
+    expect(fileBudgets.length).toBeGreaterThan(0)
+    for (const e of fileBudgets) {
+      expect(typeof e.maxLines, e.id).toBe('number')
+      expect(Number.isInteger(e.maxLines), e.id).toBe(true)
+      const actualLines = fs.readFileSync(pkgPath(e.path), 'utf8').split(/\r?\n/).length
+      expect(actualLines, e.id + ' (' + e.path + ')').toBeLessThanOrEqual(e.maxLines!)
+    }
   })
 })

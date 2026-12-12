@@ -272,13 +272,17 @@ for (const c of cycles) failures.push('import 环: ' + c.join(' -> '))
 const LINE_BUDGET = 600
 const PY_LINE_BUDGET = 1000
 const EXCEPTIONS_FILE = path.join(ROOT, 'config', 'exceptions.json')
-const BUDGET_EXEMPT = new Set()
+const BUDGET_EXEMPT = new Map()
 try {
   const registry = JSON.parse(fs.readFileSync(EXCEPTIONS_FILE, 'utf8'))
   const entries = Array.isArray(registry.entries) ? registry.entries : []
   for (const entry of entries) {
     if (entry && entry.kind === 'file-budget' && typeof entry.path === 'string') {
-      BUDGET_EXEMPT.add(entry.path)
+      const cap =
+        typeof entry.maxLines === 'number' && Number.isInteger(entry.maxLines) && entry.maxLines > 0
+          ? entry.maxLines
+          : null
+      BUDGET_EXEMPT.set(entry.path, cap)
     }
   }
 } catch (error) {
@@ -316,20 +320,35 @@ const isGeneratedSource = (file) => {
 }
 const budgetFiles = rawBudgetFiles.filter((file) => !isGeneratedSource(file))
 const generatedSkipped = rawBudgetFiles.filter(isGeneratedSource).map((file) => rel(file))
+function checkFileBudgetCap(key, lines, defaultBudget, violations) {
+  if (BUDGET_EXEMPT.has(key)) {
+    const cap = BUDGET_EXEMPT.get(key)
+    if (typeof cap !== 'number' || !Number.isInteger(cap) || cap <= 0) {
+      violations.push({ path: key, lines, maxLines: null })
+      failures.push('单文件行预算豁免缺有效 maxLines: ' + key)
+    } else if (lines > cap) {
+      violations.push({ path: key, lines, maxLines: cap })
+      failures.push('单文件行预算棘轮超限: ' + key + ' ' + lines + ' > ' + cap)
+    }
+    return
+  }
+  if (lines > defaultBudget) {
+    violations.push({ path: key, lines })
+    failures.push('单文件行预算: ' + key + ' ' + lines + ' > ' + defaultBudget)
+  }
+}
 const budgetViolations = []
 for (const file of budgetFiles) {
   const key = rel(file)
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).length
-  if (lines > LINE_BUDGET && !BUDGET_EXEMPT.has(key)) {
-    budgetViolations.push({ path: key, lines })
-    failures.push('单文件行预算: ' + key + ' ' + lines + ' > ' + LINE_BUDGET)
-  }
+  checkFileBudgetCap(key, lines, LINE_BUDGET, budgetViolations)
 }
 const budgetReport = {
   budget: LINE_BUDGET,
   files: budgetFiles.length,
   generatedSkipped,
-  exempt: [...BUDGET_EXEMPT],
+  exempt: [...BUDGET_EXEMPT.keys()],
+  ratchets: Object.fromEntries(BUDGET_EXEMPT),
   violations: budgetViolations,
 }
 const pyBudgetFiles = []
@@ -338,10 +357,7 @@ const pyBudgetViolations = []
 for (const file of pyBudgetFiles) {
   const key = rel(file)
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).length
-  if (lines > PY_LINE_BUDGET && !BUDGET_EXEMPT.has(key)) {
-    pyBudgetViolations.push({ path: key, lines })
-    failures.push('单文件行预算: ' + key + ' ' + lines + ' > ' + PY_LINE_BUDGET)
-  }
+  checkFileBudgetCap(key, lines, PY_LINE_BUDGET, pyBudgetViolations)
 }
 const pyBudgetReport = {
   budget: PY_LINE_BUDGET,

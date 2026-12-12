@@ -134,6 +134,17 @@ rawEntries.forEach((entry, index) => {
   if (typeof entry.kind === 'string' && !KINDS.includes(entry.kind)) {
     failures.push(label + (id ? ' (' + id + ')' : '') + ': kind 不在枚举内 - ' + entry.kind)
   }
+  if (entry.kind === 'file-budget') {
+    if (
+      typeof entry.maxLines !== 'number' ||
+      !Number.isInteger(entry.maxLines) ||
+      entry.maxLines <= 0
+    ) {
+      failures.push(
+        label + (id ? ' (' + id + ')' : '') + ': file-budget 必须包含正整数 maxLines 棘轮上限',
+      )
+    }
+  }
   if (typeof entry.path === 'string' && entry.path.trim() !== '')
     checkPath(id || label, entry.path.trim())
   if (typeof entry.reason === 'string' && entry.reason.trim().length < MIN_REASON_LENGTH) {
