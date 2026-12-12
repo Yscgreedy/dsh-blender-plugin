@@ -28,11 +28,19 @@ API 挂 K.dsh_shapesolve_api：solve / selftest / help（模块尾部 _KIT.regis
 import json
 import math
 import os
+import sys
 import time
 
 import bpy
 import numpy as np
 from dsh_kernel_boot import kernel_or_none, require_kit
+
+# Otsu 阈值唯一实现在 core/otsu.py（纯 numpy）。preload / GUI 注入路径没有包上下文，
+# runtime/py 也不在 sys.path 上，这里按文件位置补一次再走包导入（与各 facade 的做法一致）。
+_PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _PY_ROOT not in sys.path:
+    sys.path.insert(0, _PY_ROOT)
+from core.otsu import otsu_threshold  # noqa: E402  # 全仓唯一 Otsu 阈值
 
 SHAPESOLVE_VERSION = 1
 MASK_MODES = ("auto", "alpha", "otsu", "luma")
@@ -194,21 +202,15 @@ def _norm_objective(raw):
     return {"iou": float(wi), "profile": float(wp)}, None
 # ────────────────────────────── 参考图 → mask ──────────────────────────────
 def _otsu_threshold(lum):
-    """Otsu 阈值（0..1），直方图 256 档；常数图返回 None。"""
-    hist, _edges = np.histogram(lum, bins=256, range=(0.0, 1.0))
-    total = float(hist.sum())
-    if total <= 0:
+    """Otsu 阈值（0..1），直方图 256 档；空图 / 常数图返回 None。
+
+    实现已收敛到 core/otsu.py（全仓唯一一份）；平台并列取中位 bin 中心，
+    旧 argmax 在干净双峰图上会落到平台最左端（阈值≈0 ⇒ 掩膜退化）。
+    """
+    arr = np.asarray(lum, dtype=np.float64)
+    if arr.size == 0 or float(arr.max()) - float(arr.min()) <= 1e-12:
         return None
-    p = hist.astype(np.float64) / total
-    omega = np.cumsum(p)
-    idx = np.arange(256, dtype=np.float64)
-    mu = np.cumsum(p * idx)
-    mu_t = float(mu[-1])
-    denom = omega * (1.0 - omega)
-    denom[denom <= 1e-12] = 1e-12
-    sigma = (mu_t * omega - mu) ** 2 / denom
-    k = int(np.argmax(sigma))
-    return (k + 0.5) / 256.0
+    return otsu_threshold(arr, bins=256, value_range=(0.0, 1.0), empty_default=None)
 
 
 def _load_ref_mask(path, res, mask_mode="auto", invert=False):
