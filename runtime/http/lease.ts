@@ -1,6 +1,7 @@
 // 写权限租约：多 agent / 多会话同时驱动一个 Blender 时，靠它避免互相踩。
 // 语义与拆分前逐字一致：不持租约不拦；显式持租约后别人的写操作 409；TTL 过期自动失效。
 // 只读 op 表与 isReadOnly 已迁到 write-skip.ts（写门判据的唯一出处）；本模块只管租约，不反向依赖写门。
+import { randomBytes } from 'node:crypto'
 import { CFG } from '../config.js'
 import { stats } from './config.js'
 import { errorCode } from '../foundation/json.js'
@@ -143,7 +144,8 @@ function leaseAcquire(
     return { denied: true, holder: v.holder, expiresInMs: v.expiresInMs }
   }
   if (!v.active || v.holder !== h) {
-    LEASE.token = 'lk_' + Math.random().toString(16).slice(2, 10)
+    // 租约 token 是对外的凭据：16 字节随机（32 hex），不用可预测的伪随机短串。
+    LEASE.token = 'lk_' + randomBytes(16).toString('hex')
     LEASE.acquiredAt = now
     LEASE.renewals = 0
   } else {

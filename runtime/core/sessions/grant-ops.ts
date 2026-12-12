@@ -1,4 +1,5 @@
 // Scope-grant operations extracted from the session registry (module budget).
+import { randomBytes } from 'node:crypto'
 import { resolveGrantContext } from './grants.js'
 import { anyOverlap } from './scopes.js'
 import {
@@ -55,7 +56,8 @@ export function grantTo(
     }
   }
   const grant: GrantRecord = {
-    id: 'grant_' + Math.random().toString(16).slice(2, 10),
+    // grant id 会被 revoke 引用，必须是不可预测的 16 字节随机（32 hex）。
+    id: 'grant_' + randomBytes(16).toString('hex'),
     sessionId: session.id,
     holder,
     grantedBy: { ...c },
