@@ -179,16 +179,28 @@ describe('6c decoy fixture', () => {
     expect(evidence.ports_evidence.conflicts[0]).toContain('blender.exe')
   })
 
-  it('replays through collectLocalEvidence with the same reader', () => {
-    const evidence = collectLocalEvidence({ gatewayPort: 39877, probeFixture: FIXTURE })
+  it('replays through collectLocalEvidence with the same reader', async () => {
+    const evidence = await collectLocalEvidence({ gatewayPort: 39877, probeFixture: FIXTURE })
     expect(evidence.fixture?.path).toBe(FIXTURE)
     expect(evidence.false_positives).toEqual([])
     expect(evidence.ports_evidence.reader).toBe('fixture')
     expect(evidence.local_processes.some((p) => p.role === 'gateway' && p.pid === 7504)).toBe(true)
   })
 
-  it('degrades loudly when the fixture is unreadable', () => {
-    const evidence = collectLocalEvidence({
+  // Issue #102：采集入口异步化（execFile），调用方必须 await；回放结果一个字段都不能变。
+  it('collects asynchronously and keeps the decoy replay identical', async () => {
+    const pending = collectLocalEvidence({ gatewayPort: 39877, probeFixture: FIXTURE })
+    expect(pending).toBeInstanceOf(Promise)
+    const evidence = await pending
+    expect(evidence.fixture?.path).toBe(FIXTURE)
+    expect(evidence.false_positives).toEqual([])
+    expect(evidence.ports_evidence.reader).toBe('fixture')
+    expect(evidence.ports_evidence.gateway.pid).toBe(7504)
+    expect(evidence.local_processes.some((p) => p.role === 'gateway' && p.pid === 7504)).toBe(true)
+  })
+
+  it('degrades loudly when the fixture is unreadable', async () => {
+    const evidence = await collectLocalEvidence({
       probeFixture: pkgPath('tests', 'fixtures', 'session', 'nope.json'),
     })
     expect(evidence.ok).toBe(false)

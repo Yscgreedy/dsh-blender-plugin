@@ -35,6 +35,7 @@ import { hotReloadView } from '../../core/hot-reload.js'
 import { readReloadState } from '../../core/reload-state.js'
 import { blenderExeInfo } from '../../blender-exe.js'
 import { collectLocalEvidence } from '../../core/local-evidence.js'
+import type { CollectOptions, LocalEvidence } from '../../core/local-evidence.js'
 import { gatewayInstances } from '../../transport/addon-ws.js'
 import { currentCaller } from '../caller.js'
 import { userGuiClaim } from '../../core/sessions/display-gate.js'
@@ -150,29 +151,96 @@ function truthy(v: string | null | undefined): boolean {
   return v === '1' || v === 'true' || v === 'yes'
 }
 
+/** 实机证据的短 TTL：netstat/tasklist 是百毫秒级子进程，2s 内的并发/连发请求复用同一份现场。 */
+export const EVIDENCE_CACHE_TTL_MS = 2000
+
+export type EvidenceCollector = (opts: CollectOptions) => Promise<LocalEvidence>
+
+export interface EvidenceLoaderOptions {
+  ttlMs?: number
+  /** 测试注入：默认实机扫描 collectLocalEvidence。 */
+  collect?: EvidenceCollector
+  /** 测试注入：默认 Date.now。 */
+  now?: () => number
+}
+
+export interface EvidenceLoader {
+  load: EvidenceCollector
+  /** 丢弃缓存与 in-flight（单测之间不串扰）。 */
+  reset: () => void
+}
+
+/** 缓存键：端口 + 归属上下文（worker 列表 / addon 连接态）不同就是不同的现场。 */
+function evidenceKey(opts: CollectOptions): string {
+  return JSON.stringify([
+    opts.gatewayPort ?? null,
+    opts.workerPort ?? null,
+    opts.legacyPort ?? null,
+    opts.gatewayPid ?? null,
+    opts.addonConnected === true,
+    opts.workerPids ?? null,
+    opts.guiPids ?? null,
+  ])
+}
+
+/**
+ * 本地证据加载器：短 TTL + single-flight。
+ * 并发请求共用同一个 in-flight Promise（只起一轮 netstat/tasklist）；
+ * probeFixture 是诱饵回放，永远**绕过**缓存，保证每次回放都新鲜。
+ */
+export function createEvidenceLoader(options: EvidenceLoaderOptions = {}): EvidenceLoader {
+  const ttlMs = typeof options.ttlMs === 'number' ? options.ttlMs : EVIDENCE_CACHE_TTL_MS
+  const collect = options.collect || collectLocalEvidence
+  const now = options.now || Date.now
+  const cache = new Map<string, { at: number; value: LocalEvidence }>()
+  const inflight = new Map<string, Promise<LocalEvidence>>()
+  const reset = (): void => {
+    cache.clear()
+    inflight.clear()
+  }
+  const load: EvidenceCollector = (opts) => {
+    if (opts.probeFixture) return collect(opts)
+    const key = evidenceKey(opts)
+    const hit = cache.get(key)
+    if (hit && now() - hit.at < ttlMs) return Promise.resolve(hit.value)
+    const pending = inflight.get(key)
+    if (pending) return pending
+    const run = collect(opts)
+      .then((value) => {
+        cache.set(key, { at: now(), value })
+        return value
+      })
+      .finally(() => inflight.delete(key))
+    inflight.set(key, run)
+    return run
+  }
+  return { load, reset }
+}
+
 /**
  * 工单 6：/status?evidence=1[&probeFixture=…]。
  * 默认**不扫**（tasklist/netstat 是百毫秒级，不该塞进 status 热路径）；list 与 doctor 显式要。
  */
-function evidenceFor(
+async function evidenceFor(
   url: URL | undefined,
   gatewayPort: number,
+  load: EvidenceCollector,
   extra: {
     workerPids?: Array<number | { pid?: number; port?: number }>
     addonConnected?: boolean
   } = {},
-): Record<string, unknown> | null {
+): Promise<Record<string, unknown> | null> {
   const q = url?.searchParams
   if (!q) return null
   const fixture = q.get('probeFixture') || q.get('probe_fixture')
   if (fixture)
-    return collectLocalEvidence({
+    return (await load({
       gatewayPort,
       probeFixture: fixture,
       ...extra,
-    }) as unknown as Record<string, unknown>
+    })) as unknown as Record<string, unknown>
   if (!truthy(q.get('evidence') || q.get('evidenceOnly') || q.get('localEvidence'))) return null
-  return collectLocalEvidence({ gatewayPort, ...extra }) as unknown as Record<string, unknown>
+  return (await load({ gatewayPort, ...extra })) as unknown as Record<string, unknown>
 }
 
 /**
@@ -252,12 +320,13 @@ async function statusRoute(
   E: HealthRouteDeps,
   res: ServerResponse,
   url: URL,
+  load: EvidenceCollector,
   origin?: string,
 ): Promise<void> {
   const { PORT, engine, engineProvenance, json, stats } = E
   if (truthy(url.searchParams.get('evidenceOnly'))) {
     const attach = attachView(E.addon ?? engine.addon)
-    const evidence = evidenceFor(url, PORT, {
+    const evidence = await evidenceFor(url, PORT, load, {
       workerPids: workerPidsOf(engine),
       addonConnected: attach.connected === true,
     })
@@ -283,7 +352,7 @@ async function statusRoute(
     const payload = statusPayload(E, provenanceOf(engineProvenance, { layers }), s, m)
     // 工单 6：list 要能看见 local_processes / ports / ports_evidence —— 显式 evidence=1 才扫。
     const attach = attachView(E.addon ?? engine.addon)
-    const evidence = evidenceFor(url, PORT, {
+    const evidence = await evidenceFor(url, PORT, load, {
       workerPids: workerPidsOf(engine),
       addonConnected: attach.connected === true,
     })
@@ -330,6 +399,7 @@ async function doctorRoute(
   E: HealthRouteDeps,
   res: ServerResponse,
   url: URL,
+  load: EvidenceCollector,
   origin?: string,
 ): Promise<void> {
   const { PORT, describeConfig, engine, json, stats } = E
@@ -341,13 +411,15 @@ async function doctorRoute(
     // half-open addon does not pay both budgets back to back (doctor-bounded).
     const evidencePromise = new Promise<Record<string, unknown>>((resolve) => {
       setImmediate(() => {
-        resolve(
-          collectLocalEvidence({
-            gatewayPort: PORT,
-            probeFixture: typeof opts.probeFixture === 'string' ? opts.probeFixture : null,
-            workerPids: workerPidsOf(engine),
-            addonConnected: attach.connected === true,
-          }) as unknown as Record<string, unknown>,
+        void load({
+          gatewayPort: PORT,
+          probeFixture: typeof opts.probeFixture === 'string' ? opts.probeFixture : null,
+          workerPids: workerPidsOf(engine),
+          addonConnected: attach.connected === true,
+        }).then(
+          (value) => resolve(value as unknown as Record<string, unknown>),
+          // 扫描自己抛错也要如实降级（degraded 永远不是 pass），不能让 /doctor 500。
+          (e) => resolve({ ok: false, degraded: true, error: errorMessage(e) }),
         )
       })
     })
@@ -405,8 +477,10 @@ async function doctorRoute(
  * 面板跨源读它们，没有 CORS 允许名单浏览器直接 `Failed to fetch`（2026-12-05 现场）。
  * 没有 Origin 的调用（看护、宿主、curl）响应头不变。
  */
-export function createHealthRoutes(E: HealthRouteDeps) {
+export function createHealthRoutes(E: HealthRouteDeps, options: EvidenceLoaderOptions = {}) {
   const { engineProvenance, json, leaseView, reqCounts, rttView, stats } = E
+  // 缓存 / in-flight 是**实例内**状态：不同 Gateway、不同单测互不串扰。
+  const { load } = createEvidenceLoader(options)
   /** 请求的 Origin（没有请求对象也安全：处理器在单测里会被以裸对象直接调用）。 */
   const originOf = (req: IncomingMessage | undefined): string | undefined =>
     req && req.headers ? req.headers.origin : undefined
@@ -449,10 +523,10 @@ export function createHealthRoutes(E: HealthRouteDeps) {
       return
     },
     status(req: IncomingMessage, res: ServerResponse, url: URL, _p: string): Promise<void> {
-      return statusRoute(E, res, url, originOf(req))
+      return statusRoute(E, res, url, load, originOf(req))
     },
     doctor(req: IncomingMessage, res: ServerResponse, url: URL, _p: string): Promise<void> {
-      return doctorRoute(E, res, url, originOf(req))
+      return doctorRoute(E, res, url, load, originOf(req))
     },
   }
 }
