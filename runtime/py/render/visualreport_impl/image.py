@@ -72,7 +72,9 @@ def _otsu(vals):
     mu = np.cumsum(p * idx)
     mu_t = float(mu[-1])
     sigma = (mu_t * omega - mu) ** 2 / np.maximum(omega * (1.0 - omega), 1e-12)
-    k = int(np.nanargmax(sigma))
+    mx = float(np.nanmax(sigma))
+    ties = np.nonzero(sigma >= mx - 1e-12)[0]
+    k = int(ties[len(ties) // 2]) if len(ties) else int(np.nanargmax(sigma))
     return float((k + 0.5) / 256.0)
 
 
@@ -341,4 +343,3 @@ def _write_defect_crop(overlay, defect, run_dir, index):
     rec.update({"view": defect.get("view"), "kind": defect.get("kind"),
                 "bbox_px": list(defect.get("bbox_px") or []), "index": index})
     return rec
-

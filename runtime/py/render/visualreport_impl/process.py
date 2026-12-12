@@ -357,6 +357,19 @@ def _pv_crosscheck(qc, img, ref_path, ref_box, view_path, opts, run_dir, tag, rm
     return cross
 
 
+def _otsu_degenerated(rinfo, ninfo):
+    """Detect Otsu collapsing to its 0.03 floor on high-key / white line-art reference images."""
+    if not isinstance(rinfo, dict) or rinfo.get("source") != "otsu":
+        return False
+    thr = float(rinfo.get("thr") if rinfo.get("thr") is not None else 1.0)
+    bg = rinfo.get("bg") or []
+    if thr > 0.031 or not bg or min(float(c) for c in bg) < 0.95:
+        return False
+    fg_ref = float(rinfo.get("fg_frac") or 0.0)
+    fg_ren = float((ninfo or {}).get("fg_frac") or 0.0)
+    return fg_ref > 0.20 or fg_ref > max(0.05, fg_ren * 2.0)
+
+
 def _process_view(ref_srgb, ref_alpha, ref_path, ref_box, view, run_dir, tag, qc, img, opts):
     t0 = time.perf_counter()
     warnings = []
@@ -374,7 +387,8 @@ def _process_view(ref_srgb, ref_alpha, ref_path, ref_box, view, run_dir, tag, qc
     cross = _pv_crosscheck(qc, img, ref_path, ref_box, view_path, opts, run_dir, tag, rm, rn, metrics, warnings)
     verdict, reasons, degraded = _judge(metrics, target_rows,
                                         {"resized": resized,
-                                         "masks_empty": (not bool(rm.any())) or (not bool(rn.any()))},
+                                         "masks_empty": (not bool(rm.any())) or (not bool(rn.any())),
+                                         "ref_mask_degenerated": _otsu_degenerated(rinfo, ninfo)},
                                         opts)
     detail = {"name": view["name"], "ref": ref_path, "render": view_path,
               "metrics": metrics, "metrics_source": metrics_source, "mask_source": mask_source,
@@ -422,6 +436,12 @@ def _judge(metrics, target_rows, flags, opts):
         degraded.append("targets 因缺 px_per_mm（或掩膜为空）未判")
     if flags.get("resized"):
         degraded.append("参考/渲染尺寸不同：参考掩膜已缩放对齐")
+    if flags.get("ref_mask_degenerated"):
+        degraded.append(
+            "参考图 Otsu 掩膜在纯白/高调背景上退化（thr<=0.03），建议改用干净轮廓掩膜或 ref_mask 后复测"
+        )
+        if reasons:
+            return "degraded", reasons, degraded
     if reasons:
         return "fail", reasons, degraded
     if degraded:

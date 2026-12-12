@@ -16,7 +16,13 @@ import type { VirtualGuiAdmission, VirtualGuiLimits } from '../../display/limits
 import type { DisplayCapabilities, DisplayInstance, DisplayProvider } from '../../display/types.js'
 import { awaitVirtualGuiHandshake } from './virtual-gui-handshake.js'
 
-export const VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS = 30_000
+export const VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS = 60_000
+
+export function resolveVirtualGuiHandshakeTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number.parseInt(String(env.DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS ?? '').trim(), 10)
+  if (!Number.isFinite(raw) || raw <= 0) return VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS
+  return Math.max(5_000, Math.min(300_000, raw))
+}
 /**
  * Ownership window for a subagent that starts its own virtual-gui (S-6).
  *
@@ -265,7 +271,7 @@ export class VirtualGuiLifecycle {
       provider,
       display,
       instanceId,
-      timeoutMs: VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS,
+      timeoutMs: resolveVirtualGuiHandshakeTimeoutMs(),
     })
     if (handshake) {
       await this.dispose(display, provider)

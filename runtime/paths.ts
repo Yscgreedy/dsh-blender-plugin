@@ -207,7 +207,7 @@ export const PATH_HELPERS = PATH_HELPERS_TEMPLATE
   )
   .replace(/__DISTRO__/g, JSON.stringify(process.env.WSL_DISTRO_NAME || 'Ubuntu'))
   .replace(/__OUTDIR__/g, JSON.stringify(WIN_TMP))
-  .replace(/__RUNTIME_DIR__/g, JSON.stringify(HERE))
+  .replace(/__RUNTIME_DIR__/g, JSON.stringify(PY_ROOT))
 /** act wrapper lives in ./embedded/act-wrapper.ts (kept out of the 600-line budget). */
 export { ACT_WRAPPER } from './embedded/act-wrapper.js'
 

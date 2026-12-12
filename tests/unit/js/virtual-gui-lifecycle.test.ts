@@ -7,6 +7,10 @@ import {
   VIRTUAL_GUI_DEFAULT_MAX,
 } from '../../../runtime/display/limits.js'
 import { SessionRegistry } from '../../../runtime/core/sessions/registry.js'
+import {
+  resolveVirtualGuiHandshakeTimeoutMs,
+  VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS,
+} from '../../../runtime/core/sessions/virtual-gui.js'
 import { startVirtualGuiGate, userGuiClaim } from '../../../runtime/core/sessions/display-gate.js'
 import type {
   DisplayHealth,
@@ -504,5 +508,22 @@ describe('virtual-gui fail-fast (issue #86)', () => {
     expect(result.evidence.stdout_tail).toContain('{"event":"ready","helper":4242,"blender":777}')
     expect(result.evidence.stderr_tail).toContain('addon not enabled')
     expect(stopped).toHaveLength(1)
+  })
+
+  it('defaults virtual-gui handshake timeout to 60s and honors clamped env override', () => {
+    expect(VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS).toBe(60_000)
+    expect(resolveVirtualGuiHandshakeTimeoutMs({})).toBe(60_000)
+    expect(
+      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '90000' }),
+    ).toBe(90_000)
+    expect(
+      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '100' }),
+    ).toBe(5_000)
+    expect(
+      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: '999999' }),
+    ).toBe(300_000)
+    expect(
+      resolveVirtualGuiHandshakeTimeoutMs({ DSH_VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS: 'abc' }),
+    ).toBe(60_000)
   })
 })
