@@ -1,17 +1,13 @@
 # -*- coding: utf-8 -*-
 """DSH 热无头 worker —— 常驻的 blender -b 进程，接受代码片段并复用同一个 Blender 会话。
 
-为什么需要它：addon 的 socket 服务在 background 模式下不启动（别人维护的 addon 里的行为），
-所以"用 socket 通道"= 必须 GUI、"用 headless"= 每次都冷启动。本 worker 两者都要：
+addon 的 socket 服务在 background 模式下不启动，所以"socket 通道"= 必须 GUI、"headless"= 每次冷启动；
+本 worker 把阻塞 accept 循环跑在主线程（无头下 bpy.app.timers 不触发），复用持久内核 K。
     blender.exe -b --factory-startup --python worker.py -- --port 9879 --gpu auto
-它把 **阻塞 accept 循环跑在主线程**（无头下 bpy.app.timers 不触发，实测 0 次；主线程执行 bpy 调用才安全），
-复用持久内核 K（与 blender_py 同一套语义），并提供 GPU 前导与结构化回执。
 
-协议（换行分帧 JSON）：
-    请求  {"id":1,"op":"ping"} | {"id":2,"op":"exec","code":"..."} | {"id":3,"op":"status"} | {"id":4,"op":"shutdown"}
-    应答  {"id":2,"ok":true,"ms":12,"stdout":"...","stderr":"","result":{...}}
-约定：脚本里 print("HEADLESS {json}") （单行）会被解析成 result —— 与 blender_run 一致。
-串行语义：一次只处理一个请求；长代码会占住 worker（这是"热"的代价，也是安全的来源）。
+协议（换行分帧 JSON）：请求 {"id","op":"ping|exec|status|see|watch|reset|checkpoint|revert|relocate|checkpoints|shutdown",...}；
+应答 {"id","ok","ms","stdout","stderr","result"}；脚本 print("HEADLESS {json}") 解析成 result。
+串行语义：一次只处理一个请求；长代码会占住 worker（"热"的代价，也是安全的来源）。
 """
 
 import array
@@ -45,6 +41,26 @@ _FRAMING = None
 
 def _j(o):
     return json.dumps(o, ensure_ascii=False, default=str)
+
+
+def _warn(where, exc, warnings=None):
+    """关键路径的显式诊断：stderr 一行（可并入回执 warnings），不让异常无声消失。"""
+    text = ("%s: %s" % (type(exc).__name__, exc) if isinstance(exc, BaseException) else str(exc))[:240]
+    try:
+        sys.stderr.write("DSH_WORKER_WARN %s %s\n" % (where, text))
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass  # 诊断写不出去时不能反过来打断关键路径
+    if warnings is not None:
+        warnings.append({"where": where, "error": text})
+    return text
+
+
+def _with_store_warnings(res, store):
+    """存储层读清单/兼容目录的告警并入回执：损坏的 manifest 必须可见。"""
+    if store.warnings:
+        res["warnings"] = list(store.warnings)
+    return res
 
 
 def _arg(name, default=None):
@@ -84,15 +100,12 @@ def _engine_setup(gpu_mode, engine="eevee"):
                 try:
                     sc.display.shading.light = "STUDIO"
                     sc.display.shading.show_cavity = True
-                except Exception:
-                    pass
+                except (AttributeError, TypeError, ValueError) as e:
+                    _warn("engine.workbench_shading", e)
             except Exception as e:
                 info["engine_set_err"] = str(e)[:120]
-        info["ok"] = True
-        info["skipped"] = engine != "workbench"
-        info["configured"] = engine
-        info["after"] = {"engine": sc.render.engine}
-        info["fell_back_to_cpu"] = False
+        info.update({"ok": True, "skipped": engine != "workbench", "configured": engine,
+                     "after": {"engine": sc.render.engine}, "fell_back_to_cpu": False})
         return info
     if engine == "cycles":
         info.update(_gpu_setup(gpu_mode))
@@ -113,16 +126,16 @@ def _engine_setup(gpu_mode, engine="eevee"):
             if hasattr(ee, "ray_tracing_method"):
                 try:
                     ee.ray_tracing_method = "SCREEN"
-                except Exception:
-                    pass
+                except (AttributeError, TypeError, ValueError) as e:
+                    _warn("engine.ray_tracing_method", e)
             if hasattr(ee, "use_shadows"):
                 ee.use_shadows = True
             for attr, val in (("shadow_ray_count", 2), ("shadow_step_count", 8)):
                 if hasattr(ee, attr):
                     try:
                         setattr(ee, attr, val)
-                    except Exception:
-                        pass
+                    except (AttributeError, TypeError, ValueError) as e:
+                        _warn("engine.eevee_attr.%s" % attr, e)
             cur = getattr(ee, "taa_render_samples", 64) or 64
             if hasattr(ee, "taa_render_samples") and cur < 64:
                 ee.taa_render_samples = 64
@@ -140,7 +153,7 @@ def _engine_setup(gpu_mode, engine="eevee"):
 def _gpu_setup(mode):
     """mode: auto / true / false —— 与插件侧 GPU_PRELUDE 同语义"""
     import bpy
-    info = {"mode": mode}
+    info = {"mode": mode, "errors": []}
     if str(mode).lower() in ("false", "off", "none", "0"):
         info.update({"skipped": True, "ok": True})
         return info
@@ -154,7 +167,8 @@ def _gpu_setup(mode):
     def snap():
         try:
             devs = [d.name for d in prefs.devices if d.use and d.type != "CPU"]
-        except Exception:
+        except (AttributeError, TypeError, RuntimeError) as e:
+            _warn("gpu.snap_devices", e)
             devs = []
         return {"device_type": prefs.compute_device_type, "scene_device": getattr(sc.cycles, "device", None), "gpu_enabled": devs}
 
@@ -169,11 +183,12 @@ def _gpu_setup(mode):
                         d.use = (d.type != "CPU")
                     try:
                         sc.cycles.device = "GPU"
-                    except Exception:
-                        pass
+                    except (AttributeError, TypeError, RuntimeError) as e:
+                        _warn("gpu.scene_device", e)
                     info["configured"] = t
                     break
-            except Exception:
+            except Exception as e:
+                info["errors"].append("%s: %s" % (t, str(e)[:80]))
                 continue
         else:
             info["configured"] = None
@@ -188,9 +203,8 @@ def _gpu_setup(mode):
 def _run_boot(path):
     """执行 engine 拼好的启动前导（KERNEL_BOOTSTRAP + preload 模块源码）。
 
-    为什么放这里：worker 原来只注入 K/bpy，preload 模块（audit/qc/runner…）完全不存在，
-    于是热会话里 K.dsh_audit_api 等一律 AttributeError。engine 在 spawn 前把同一份前导写到
-    --boot 指定的 .py；这里在 ready 之前 exec 一次。
+    不跑这段，热会话里的 K.dsh_audit_api 等一律 AttributeError；engine 在 spawn 前把前导写到
+    --boot 指定的 .py，这里在 ready 之前 exec 一次。
     """
     global _boot_info
     if not path or not os.path.exists(str(path)):
@@ -210,6 +224,7 @@ def _run_boot(path):
         ok = False
         errmsg = "%s: %s" % (type(e).__name__, e)
         tb = traceback.format_exc()
+        _warn("boot.exec", e)
     _boot_info = {"ok": ok, "path": str(path), "stdout": out.getvalue()[-2000:],
                   "stderr": err.getvalue()[-2000:], "error": errmsg,
                   "traceback": (tb or "")[-2000:],
@@ -254,9 +269,8 @@ def _fit_requested(spec):
 def _fit_bbox(kind):
     """fit=object|scene|<对象名> → (bbox_min, bbox_max, 对象名列表)。
 
-    与 GUI 通道 view.py:_fit_objects 同语义：object/selected 取选中 mesh（没有则全部
-    可见 mesh），scene 取全部可见 mesh，其它字符串按 bpy.data.objects 名字查。
-    取世界角点用 matrix_world @ bound_box（含物体变换；修改器求值后的包围盒不保证）。
+    与 GUI 通道 view.py:_fit_objects 同语义；世界角点用 matrix_world @ bound_box
+    （含物体变换；修改器求值后的包围盒不保证）。
     """
     import bpy
     from mathutils import Vector
@@ -290,7 +304,8 @@ def _fit_bbox(kind):
             mw = ob.matrix_world
             for c in ob.bound_box:
                 pts.append(mw @ Vector((c[0], c[1], c[2])))
-        except Exception:
+        except (AttributeError, TypeError, ValueError) as e:
+            _warn("see.fit_bbox", e)
             continue
     if not pts:
         raise ValueError("对象没有可用的 bound_box")
@@ -350,10 +365,9 @@ def _see_fit(spec, width, height):
 def _see_saved(sc):
     """渲染前快照：成功和失败都要还原（worker 是常驻进程，场景状态不能漏）。"""
     return {"engine": sc.render.engine, "rx": sc.render.resolution_x, "ry": sc.render.resolution_y,
-            "pct": sc.render.resolution_percentage, "fp": sc.render.filepath,
+            "pct": sc.render.resolution_percentage, "fp": sc.render.filepath, "camera": sc.camera,
             "fmt": sc.render.image_settings.file_format, "cm": sc.render.image_settings.color_mode,
-            "transparent": bool(getattr(sc.render, "film_transparent", False)),
-            "camera": sc.camera}
+            "transparent": bool(getattr(sc.render, "film_transparent", False))}
 
 
 def _parse_vec3(val, field="vec3"):
@@ -398,8 +412,8 @@ def _see_render_setup(sc, spec, width, height, path):
     sc.render.filepath = path
     try:
         sc.render.film_transparent = True
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ValueError) as e:
+        _warn("see.film_transparent", e)
     try:
         sh = sc.display.shading
         sh.light = "STUDIO"
@@ -409,8 +423,8 @@ def _see_render_setup(sc, spec, width, height, path):
         sh.show_cavity = bool(spec.get("cavity", True))
         sh.show_shadows = bool(spec.get("shadows", False))
         sc.display.render_aa = str(spec.get("aa") or "8")
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ValueError) as e:
+        _warn("see.shading", e)
 
 
 def _see_coverage(bpy, path):
@@ -424,7 +438,8 @@ def _see_coverage(bpy, path):
         value = round(float((buf[3::4] > 0.5).mean()), 4)
         bpy.data.images.remove(img)
         return value
-    except Exception:
+    except Exception as e:
+        _warn("see.coverage", e)  # 覆盖率算不出来不中断出图，但回执里不能当"没算过"
         return None
 
 
@@ -436,8 +451,8 @@ def _see_restore(bpy, sc, saved, cam):
             bpy.data.objects.remove(cam, do_unlink=True)
             if cd is not None and cd.users == 0:
                 bpy.data.cameras.remove(cd)
-    except Exception:
-        pass
+    except Exception as e:
+        _warn("see.restore_camera", e)
     try:
         sc.render.engine = saved["engine"]
         sc.render.resolution_x = saved["rx"]
@@ -449,26 +464,21 @@ def _see_restore(bpy, sc, saved, cam):
         sc.render.film_transparent = saved["transparent"]
         sc.camera = saved["camera"]
         bpy.context.view_layer.update()
-    except Exception:
-        pass
+    except Exception as e:
+        _warn("see.restore_render_state", e)
 
 
 def _see(spec=None):
-    """无头离屏 see：临时相机 + bpy.ops.render.render + Workbench。
+    """无头离屏 see：临时相机 + bpy.ops.render.render + Workbench（与 geo.quick_views 同源）。
 
-    不走 view.py 的 GPUOffScreen.draw_view3d（需要 VIEW_3D），也不走 render.opengl（需要窗口）——
-    这条路径与 geo.quick_views 同源，blender -b 下可用（本机实测 512² 稳态 31–38 ms/帧）。
-
-    fit=object|scene|<对象名>：按对象世界 bbox 自动取景（数学在 framing.py）。
-    显式 from/look_at 优先，fit 只补缺失的那一项；ortho 且没给 ortho_scale 时也由 fit 补。
-    fit 失败不抛：退回默认机位，回执带 note（"不要静默给空图"）与 fit.error。
-    相机/渲染/还原的细节在 _see_camera / _see_render_setup / _see_restore。
+    fit=object|scene|<对象名>：按对象世界 bbox 自动取景（数学在 framing.py）；显式
+    from/look_at 优先，fit 只补缺失项；fit 失败不抛，退回默认机位并在回执里留 note/error。
     """
     global _seq
     import bpy
     try:
         from mathutils import Vector
-    except Exception:
+    except (ImportError, AttributeError):
         Vector = None
     spec = dict(spec or {})
     width = int(spec.get("width") or spec.get("max_size") or 560)
@@ -510,7 +520,6 @@ def _see(spec=None):
         _see_restore(bpy, sc, saved, cam)
 
 
-
 def _watch(spec=None):
     """无头帧序列观察：可选先跑 code，再逐帧 Workbench 离屏 see，回逐帧 hash + ≤6 帧图。"""
     import bpy
@@ -541,8 +550,8 @@ def _watch(spec=None):
             for x in raw:
                 try:
                     frames.append(int(x))
-                except Exception:
-                    pass
+                except (TypeError, ValueError) as e:
+                    _warn("watch.frame", e)
         elif spec.get("frame_start") is not None or spec.get("frame_end") is not None:
             fs = int(spec.get("frame_start") if spec.get("frame_start") is not None else sc.frame_start)
             fe = int(spec.get("frame_end") if spec.get("frame_end") is not None else sc.frame_end)
@@ -558,8 +567,8 @@ def _watch(spec=None):
                 if has_anim and fe > fs:
                     step = max(1, (fe - fs + 1) // max(1, total))
                     frames = list(range(fs, fe + 1, step))[:total]
-            except Exception:
-                pass
+            except (AttributeError, TypeError, ValueError) as e:
+                _warn("watch.frame_range", e)
         if not frames:
             frames = [int(getattr(sc, "frame_current", 1) or 1)] * total
             out["static_render"] = True
@@ -568,8 +577,8 @@ def _watch(spec=None):
         for i, f in enumerate(frames):
             try:
                 bpy.context.scene.frame_set(int(f))
-            except Exception:
-                pass
+            except (RuntimeError, TypeError, ValueError) as e:
+                _warn("watch.frame_set", e)
             r = _see(sh)
             if not r.get("ok"):
                 out["frames"].append({"i": i, "frame": f, "ok": False, "error": r.get("error"), "ms": r.get("ms")})
@@ -579,8 +588,8 @@ def _watch(spec=None):
             png = str(r.get("png_b64") or "")
             try:
                 digest = hashlib.md5(base64.b64decode(png)).hexdigest()[:12]
-            except Exception:
-                digest = "BAD"
+            except (TypeError, ValueError):
+                digest = "BAD"  # 回执里是显式 BAD，不冒充正常帧
             out["frames"].append({"i": i, "frame": f, "ok": True, "ms": r.get("ms"),
                                   "hash": digest, "width": r.get("width"), "height": r.get("height"),
                                   "path": r.get("path"), "coverage": r.get("coverage_estimate")})
@@ -588,10 +597,7 @@ def _watch(spec=None):
         hashes = [s["hash"] for s in shots]
         out["distinct"] = len(set(hashes))
         out["changed"] = out["distinct"] > 1
-        if len(shots) <= 6:
-            picks = shots
-        else:
-            picks = [shots[int(round(k * (len(shots) - 1) / 5))] for k in range(6)] if shots else []
+        picks = shots if len(shots) <= 6 else [shots[int(round(k * (len(shots) - 1) / 5))] for k in range(6)]
         for p in picks:
             out["picks"].append({"frame": p.get("frame"), "hash": p.get("hash"),
                                  "path": p.get("path"), "png_b64": p.get("png_b64")})
@@ -606,8 +612,8 @@ def _watch(spec=None):
     finally:
         try:
             bpy.context.scene.frame_set(saved_frame)
-        except Exception:
-            pass
+        except (RuntimeError, TypeError, ValueError) as e:
+            _warn("watch.frame_restore", e)
 
 
 def _reset():
@@ -623,23 +629,18 @@ def _reset():
 
 
 # ---------------------------------------------------------------- 7) checkpoint / revert （痛点8）
-# 「改一步看一眼」的成本全在"回滚只能手工另存 .blend"：现场为三个废案存了五个中间档。
 # worker 是常驻进程，天然有"当前场景"——这里给它一个文件级 checkpoint 栈：
 #   {"op":"checkpoint","spec":{"label":"s2"}}  → 存 <dir>/NN_s2.blend 并记账
 #   {"op":"revert","spec":{"label":"s1"|"last"}} → 读回该档（同一进程内生效）
-#   {"op":"checkpoints"}                         → 列栈
-# 保存用 copy=True：worker 自己的 filepath 不被改写，revert 前后状态可预测。
-# 目录布局 / 清单（manifest.json）/ 查找 / 回收全部来自 core/snapshots.py ——
-# 与 blender_session(action="txn") 的 <out_dir>/snapshots **同一份存储层**，两边互见。
+# 保存用 copy=True（worker 自己的 filepath 不被改写）；目录布局/清单/查找/回收全部来自
+# core/snapshots.py，与 blender_session(action="txn") 的 <out_dir>/snapshots 是同一份存储层。
 
 _CHECKPOINTS = []   # 兼容缓存：最近一次读到的合并视图（真源永远在磁盘清单里）
 
 
 def _snapshots():
-    """唯一存储层（core/snapshots.py）——按文件路径加载。
-
-    KERNEL_BOOTSTRAP 用 exec 注入模块（没有 __package__），相对导入在 worker 里不可用；
-    txn.py 用同一条加载路径，两边拿到同一个 sys.modules["dsh_snapshots"]。
+    """唯一存储层（core/snapshots.py）——按文件路径加载（exec 注入无 __package__，不能用相对导入）；
+    txn.py 用同一条路径，两边拿到同一个 sys.modules["dsh_snapshots"]。
     """
     mod = sys.modules.get("dsh_snapshots")
     if mod is not None:
@@ -655,22 +656,13 @@ def _snapshots():
     return mod
 
 
-def _worker_out_dir():
-    """txn 侧目录的根：K.out_dir（KERNEL_BOOTSTRAP 注入，GUI / headless / worker 同一个）。"""
-    K = kernel_or_none()
-    return str(getattr(K, "out_dir", None) or "")
-
-
 def _checkpoint_store(spec=None):
     """worker 侧视图：主目录 = 自己的 dsh-checkpoints（唯一写点）+ 只读兼容 txn 的 snapshots。"""
     snap = _snapshots()
     spec = dict(spec or {})
     primary = snap.worker_dir(spec.get("dir"), frame_dir=_frame_dir())
-    return snap.Store(primary, legacy=[snap.txn_dir(_worker_out_dir() or None)], source="worker")
-
-
-def _ck_dir(spec=None):
-    return _checkpoint_store(spec).primary
+    out_dir = str(getattr(kernel_or_none(), "out_dir", None) or "")
+    return snap.Store(primary, legacy=[snap.txn_dir(out_dir or None)], source="worker")
 
 
 def _ck_load(d, store=None):
@@ -683,7 +675,6 @@ def _ck_load(d, store=None):
 
 def _checkpoint(spec=None):
     import bpy
-    import re
     snap = _snapshots()
     spec = dict(spec or {})
     t0 = time.time()
@@ -702,23 +693,23 @@ def _checkpoint(spec=None):
         rec = store.write(label, _saver, objects=len(bpy.data.objects),
                           origin=(bpy.data.filepath or None))
     except Exception as e:
-        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e), "dir": d,
-                "path": attempted["path"], "traceback": traceback.format_exc()[-1200:]}
+        _warn("checkpoint.save", e)
+        return _with_store_warnings({"ok": False, "error": "%s: %s" % (type(e).__name__, e), "dir": d,
+                                     "path": attempted["path"], "traceback": traceback.format_exc()[-1200:]}, store)
     _ck_load(d, store)
-    return {"ok": True, "mode": "file-checkpoint", "dir": d, "checkpoint": rec,
-            "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
-            "revert": 'op=revert label="%s"' % rec["label"],
-            "store": "unified", "dirs": store.dirs(),
-            "manifest": os.path.join(d, snap.MANIFEST_NAME)}
+    return _with_store_warnings({"ok": True, "mode": "file-checkpoint", "dir": d, "checkpoint": rec,
+                                 "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
+                                 "revert": 'op=revert label="%s"' % rec["label"],
+                                 "store": "unified", "dirs": store.dirs(),
+                                 "manifest": os.path.join(d, snap.MANIFEST_NAME)}, store)
 
 
 def _revert(spec=None):
     """回滚到 checkpoint，并把**工作文件**放回原路径。
 
-    现场（反馈 5）：open_mainfile(checkpoint) 会把 bpy.data.filepath 改成 AppData 下的
-    快照副本；之后任何 save / 相对路径都落到运行目录。bpy.data.filepath 是只读的
-    （Blender 5.3 实测），所以这里显式 save_as_mainfile 回写原文件，并先给原文件留
-    一份 pre_revert 备份；原文件不可回写时如实报 file_changed=true + relocate。
+    open_mainfile(checkpoint) 会把 bpy.data.filepath 改成 AppData 下的快照副本，且它只读
+    （Blender 5.3 实测），所以这里显式 save_as_mainfile 回写原文件，并先留 pre_revert 备份；
+    原文件不可回写时如实报 file_changed=true + relocate。
     """
     import bpy
     snap = _snapshots()
@@ -733,17 +724,17 @@ def _revert(spec=None):
     if err:
         # 旧回执用 known 列可用档位；统一层给的是 have —— 两个键都留着，不打断已有读者
         err.setdefault("known", err.get("have"))
-        return err
+        return _with_store_warnings(err, store)
     path = str(rec.get("path") or "")
     before_file = bpy.data.filepath or None
     opened = snap.open_snapshot(rec, lambda p: bpy.ops.wm.open_mainfile(filepath=p))
     if opened.get("ok") is not True:
-        return {"ok": False, "error": opened.get("error"), "error_code": opened.get("error_code"),
-                "path": path, "traceback": traceback.format_exc()[-1200:]}
+        return _with_store_warnings({"ok": False, "error": opened.get("error"),
+                                     "error_code": opened.get("error_code"), "path": path,
+                                     "traceback": traceback.format_exc()[-1200:]}, store)
     _kernel_bootstrap()
     target = str(rec.get("file") or before_file or "") or None
-    backup = None
-    relocate_error = None
+    backup = relocate_error = None
     if target and os.path.normcase(os.path.abspath(target)) != os.path.normcase(os.path.abspath(path)):
         try:
             if os.path.isfile(target):
@@ -753,18 +744,18 @@ def _revert(spec=None):
                                        kind="pre_revert_backup", origin=target)["path"]
             bpy.ops.wm.save_as_mainfile(filepath=target, copy=False)
         except Exception as e:
+            _warn("revert.relocate", e)
             relocate_error = "%s: %s" % (type(e).__name__, e)
     file_after = bpy.data.filepath or None
     _ck_load(d, store)
-    return {"ok": True, "mode": "file-revert", "restored_from": rec, "path": path,
-            "file_before": before_file, "file": file_after,
-            "file_changed": bool(file_after != before_file),
-            "relocated": bool(target and file_after and os.path.normcase(os.path.abspath(file_after)) == os.path.normcase(os.path.abspath(target))),
-            "backup": backup, "relocate_error": relocate_error,
-            "next_save_goes_to": file_after,
-            "objects": len(bpy.data.objects),
-            "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
-            "store": "unified", "dirs": store.dirs()}
+    return _with_store_warnings({"ok": True, "mode": "file-revert", "restored_from": rec, "path": path,
+                                 "file_before": before_file, "file": file_after,
+                                 "file_changed": bool(file_after != before_file),
+                                 "relocated": bool(target and file_after and os.path.normcase(os.path.abspath(file_after)) == os.path.normcase(os.path.abspath(target))),
+                                 "backup": backup, "relocate_error": relocate_error,
+                                 "next_save_goes_to": file_after, "objects": len(bpy.data.objects),
+                                 "count": len(_CHECKPOINTS), "ms": int((time.time() - t0) * 1000),
+                                 "store": "unified", "dirs": store.dirs()}, store)
 
 
 def _relocate(spec=None):
@@ -787,9 +778,9 @@ def _relocate(spec=None):
     except Exception as e:
         return {"ok": False, "error": "%s: %s" % (type(e).__name__, e),
                 "traceback": traceback.format_exc()[-1200:], "file": before}
-    return {"ok": True, "mode": "relocate", "file_before": before,
-            "file": bpy.data.filepath or None, "next_save_goes_to": bpy.data.filepath or None,
-            "objects": len(bpy.data.objects)}
+    file_after = bpy.data.filepath or None
+    return {"ok": True, "mode": "relocate", "file_before": before, "file": file_after,
+            "next_save_goes_to": file_after, "objects": len(bpy.data.objects)}
 
 
 def _checkpoints(spec=None):
@@ -803,10 +794,7 @@ def _checkpoints(spec=None):
            "revert": 'op=revert label="%s"' % (out[-1].get("label") if out else ""),
            "store": "unified", "dirs": store.dirs(),
            "manifest": os.path.join(d, snap.MANIFEST_NAME)}
-    if store.warnings:
-        res["warnings"] = list(store.warnings)
-    return res
-
+    return _with_store_warnings(res, store)
 
 
 def _purge_modules(prefixes):
@@ -822,13 +810,10 @@ def _purge_modules(prefixes):
     return purged
 
 
-
 def _load_action_helper(K):
-    """Make K.action_fcurves available even when the worker booted without preload.
+    """把 K.action_fcurves 补齐：没有 preload 时最小 K 没有分层 action 助手。
 
-    The worker's minimal K historically skipped KERNEL_BOOTSTRAP when no preload was
-    requested, so the layered-action helper did not exist in a plain exec.  Load the
-    sibling kit.py once, lazily, and mirror its helper onto K.
+    按路径懒加载同目录 kit.py 一次，再把 helper 镜像到 K 上（失败走 _warn，不静默）。
     """
     try:
         if getattr(K, "action_fcurves", None) is not None:
@@ -840,8 +825,8 @@ def _load_action_helper(K):
         fn = getattr(getattr(K, "dsh_kit", None), "action_fcurves", None)
         if fn is not None:
             K.action_fcurves = fn
-    except Exception:
-        pass
+    except (OSError, SyntaxError, AttributeError, TypeError, ImportError) as e:
+        _warn("exec.kit_helper", e)
 
 
 DIGEST_ALGO = "sha256:12"
@@ -882,7 +867,8 @@ def _hash_mesh(ob, h, info, domains, budget):
                 try:
                     uv_c = uvdata[i].uv
                     h.update(("%.5f,%.5f;" % (uv_c.x, uv_c.y)).encode("utf-8"))
-                except Exception:
+                except (AttributeError, TypeError, ValueError) as e:
+                    _warn("digest.uv", e)
                     break
         if budget > 0 and nv * 3 <= budget:
             co = array.array("f", [0.0]) * (nv * 3)
@@ -893,6 +879,7 @@ def _hash_mesh(ob, h, info, domains, budget):
         dims = [round(float(v), 6) for v in getattr(ob, "dimensions", [])]
         h.update(("B|" + ",".join(str(v) for v in dims)).encode("utf-8"))
     except Exception as e:
+        info["truncated"] = True
         h.update(("E|" + str(e)[:120]).encode("utf-8"))
     return budget
 
@@ -901,7 +888,7 @@ def _sock_value(sock):
     """插座的 default_value → 可哈希标量/元组；不是所有插座都有值。"""
     try:
         val = getattr(sock, "default_value", None)
-    except Exception:
+    except (AttributeError, ReferenceError):
         return None
     if val is None:
         return None
@@ -910,19 +897,15 @@ def _sock_value(sock):
     except TypeError:
         try:
             return round(float(val), 5)
-        except Exception:
+        except (TypeError, ValueError):
             return str(val)[:80]
 
 
 def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
-    """节点树结构 + 节点输入值 + 连线。GN/材质/合成器共用。
+    """节点树结构 + 节点输入值 + 连线；GN/材质/合成器共用（只改一个 socket 值也要 changed）。
 
-    只改一个 socket 值（不动对象变换/网格）时，这层必须让 digest 变化；
-    只哈希节点数/名字会漏掉“值改了但拓扑没变”。
-
-    成本控制：同一次 digest 内按 as_pointer() 去重；材质树 >80 节点、GN 树 >400 节点
-    只哈希 (名称, 节点数, 类型直方图) 并返回 limited=True；每节点最多 48 个输入，
-    连线最多 2×节点数。调用方据此标 digest_limited。
+    成本控制：按 as_pointer() 去重；材质树 >80 / GN 树 >400 节点只哈希直方图；每节点最多
+    48 个输入、连线最多 2×节点数。读不出来时返回 limited=True，不冒充"树没变"。
     """
     if nt is None or depth > 3:
         return False
@@ -930,7 +913,7 @@ def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
         seen = set()
     try:
         key = nt.as_pointer()
-    except Exception:
+    except (AttributeError, RuntimeError):
         key = id(nt)
     if key in seen:
         return False
@@ -938,12 +921,12 @@ def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
     try:
         nodes = list(nt.nodes)
         links = list(nt.links)
-    except Exception:
-        return False
+    except (AttributeError, ReferenceError):
+        return True  # 节点树读不出来：标记 limited，不冒充"树没变"
     limit = 80 if kind == "material" else 400
     try:
         name = str(getattr(nt, "name", ""))
-    except Exception:
+    except (AttributeError, TypeError):
         name = ""
     if len(nodes) > limit:
         hist = {}
@@ -957,8 +940,8 @@ def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
     h.update(("NT|%s|%d|%d" % (name, len(nodes), len(links))).encode("utf-8"))
     try:
         nodes = sorted(nodes, key=lambda n: getattr(n, "name", ""))
-    except Exception:
-        pass
+    except (AttributeError, TypeError):
+        limited = True
     for node in nodes:
         h.update(("N|%s|%s|%s" % (getattr(node, "name", ""), getattr(node, "bl_idname", ""),
                                   getattr(node, "label", ""))).encode("utf-8"))
@@ -971,16 +954,16 @@ def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
                 val = _sock_value(sock)
                 if val is not None:
                     h.update(("I|%s|%s" % (getattr(sock, "name", ""), val)).encode("utf-8"))
-        except Exception:
-            pass
+        except (AttributeError, TypeError, ReferenceError):
+            limited = True
         # 一个节点组节点（Group）也可能嵌套；递归但限深。
         try:
             sub = getattr(node, "node_tree", None)
             if sub is not None and getattr(sub, "name", None) != getattr(nt, "name", None):
                 if _hash_node_tree(sub, h, depth + 1, seen, kind):
                     limited = True
-        except Exception:
-            pass
+        except (AttributeError, TypeError, ReferenceError):
+            limited = True
     try:
         max_links = max(1, 2 * len(nodes))
         if len(links) > max_links:
@@ -992,16 +975,14 @@ def _hash_node_tree(nt, h, depth=0, seen=None, kind="gn"):
                 getattr(getattr(link, "from_socket", None), "name", ""),
                 getattr(getattr(link, "to_node", None), "name", ""),
                 getattr(getattr(link, "to_socket", None), "name", ""))).encode("utf-8"))
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ReferenceError):
+        limited = True
     return limited
 
 
 def _hash_modifiers(ob, h, seen=None):
     """修改器参数（不只是类型）：bevel 的 width/segments、boolean 的 solver、array 的 count…
-
-    GN modifier 还要哈希 node_group 结构 + mod.properties.inputs 的 socket 值：
-    5.3 改 Offset 只动 properties.inputs，不改任何对象/网格标量。
+    GN modifier 还要哈希 node_group 结构 + mod.properties.inputs（5.3 改 Offset 只动它）。
     """
     bits = []
     limited = False
@@ -1009,8 +990,8 @@ def _hash_modifiers(ob, h, seen=None):
         parts = [str(mod.type)]
         try:
             props = mod.bl_rna.properties
-        except Exception:
-            props = []
+        except (AttributeError, ReferenceError):
+            props, limited = [], True
         for prop in props:
             name = getattr(prop, "identifier", "")
             if name in ("rna_type", "name"):
@@ -1019,17 +1000,17 @@ def _hash_modifiers(ob, h, seen=None):
                 continue
             try:
                 parts.append("%s=%s" % (name, round(float(getattr(mod, name)), 6)))
-            except Exception:
+            except (TypeError, ValueError, AttributeError):
                 try:
                     parts.append("%s=%s" % (name, getattr(mod, name)))
-                except Exception:
+                except (AttributeError, ReferenceError):
                     continue
         bits.append("/".join(parts))
         try:
             if _hash_node_tree(getattr(mod, "node_group", None), h, 0, seen, "gn"):
                 limited = True
-        except Exception:
-            pass
+        except (AttributeError, TypeError, ReferenceError):
+            limited = True
         try:
             inputs = getattr(getattr(mod, "properties", None), "inputs", None)
             if inputs is not None:
@@ -1037,11 +1018,11 @@ def _hash_modifiers(ob, h, seen=None):
                     item = inputs[key]
                     try:
                         val = item.to_dict()
-                    except Exception:
+                    except (AttributeError, TypeError, ValueError):
                         val = str(item)[:200]
                     h.update(("GI|%s|%s" % (key, json.dumps(val, sort_keys=True, default=str))).encode("utf-8"))
-        except Exception:
-            pass
+        except (AttributeError, TypeError, ValueError):
+            limited = True
     h.update(("D|" + "|".join(bits)).encode("utf-8"))
     return limited
 
@@ -1051,17 +1032,13 @@ def _hash_materials(mats, h, domains, seen=None, info=None):
     if not mats:
         return
     domains.append("materials")
-    import hashlib as _hl
     keys = ("Base Color", "Metallic", "Roughness", "IOR", "Alpha", "Emission Color",
             "Emission Strength", "Transmission Weight")
     for mat in mats:
-        m = _hl.sha256()
-        m.update(("N|%s" % mat.name).encode("utf-8"))
+        m = hashlib.sha256()
         try:
+            m.update(("N|%s" % mat.name).encode("utf-8"))
             m.update(("C|" + ",".join("%.4f" % float(c) for c in mat.diffuse_color)).encode("utf-8"))
-        except Exception:
-            pass
-        try:
             m.update(("U|%s" % bool(getattr(mat, "use_nodes", False))).encode("utf-8"))
             nt = getattr(mat, "node_tree", None)
             if _hash_node_tree(nt, m, 0, seen, "material") and info is not None:
@@ -1080,11 +1057,14 @@ def _hash_materials(mats, h, domains, seen=None, info=None):
                     except TypeError:
                         try:
                             val = round(float(val), 4)
-                        except Exception:
+                        except (TypeError, ValueError):
                             pass
                     m.update(("I|%s=%s" % (sock.name, val)).encode("utf-8"))
-        except Exception:
-            pass
+        except Exception as e:
+            domains.append("materials_unreadable")
+            if info is not None:
+                info["truncated"] = True
+            _warn("digest.material", e)
         h.update(m.digest())
 
 
@@ -1094,7 +1074,7 @@ def _hash_drivers(ad, h, tag="DR"):
         return
     try:
         drivers = list(getattr(ad, "drivers", []) or [])
-    except Exception:
+    except (AttributeError, TypeError, ReferenceError):
         return
     for drv in drivers:
         try:
@@ -1112,8 +1092,8 @@ def _hash_drivers(ad, h, tag="DR"):
                         getattr(getattr(tgt, "id", None), "name", ""),
                         getattr(tgt, "data_path", ""),
                         getattr(tgt, "transform_type", ""))).encode("utf-8"))
-        except Exception:
-            pass
+        except Exception as e:
+            h.update(("DE|%s|%s" % (tag, str(e)[:120])).encode("utf-8"))
 
 
 def _hash_shape_keys(ob, h):
@@ -1123,7 +1103,7 @@ def _hash_shape_keys(ob, h):
         return
     try:
         blocks = list(getattr(sk, "key_blocks", []) or [])
-    except Exception:
+    except (AttributeError, TypeError, ReferenceError):
         blocks = []
     h.update(("SK|%d" % len(blocks)).encode("utf-8"))
     for kb in blocks:
@@ -1132,8 +1112,8 @@ def _hash_shape_keys(ob, h):
                 kb.name, float(kb.value), float(getattr(kb, "slider_min", 0.0)),
                 float(getattr(kb, "slider_max", 1.0)), bool(getattr(kb, "mute", False)),
                 getattr(kb, "vertex_group", ""))).encode("utf-8"))
-        except Exception:
-            pass
+        except Exception as e:
+            h.update(("KE|%s|%s" % (str(e)[:120])).encode("utf-8"))
     _hash_drivers(getattr(sk, "animation_data", None), h, "SKD")
 
 
@@ -1150,8 +1130,8 @@ def _hash_pose(ob, h):
             for con in getattr(pb, "constraints", []) or []:
                 h.update(("PC|%s|%.5f" % (
                     getattr(con, "type", ""), float(getattr(con, "influence", 0.0)))).encode("utf-8"))
-        except Exception:
-            pass
+        except Exception as e:
+            h.update(("PE|%s|%s" % (str(e)[:120])).encode("utf-8"))
     _hash_drivers(getattr(ob, "animation_data", None), h, "POD")
 
 
@@ -1159,53 +1139,40 @@ def _hash_object(ob, h, info, domains, budget, seen=None):
     """对象域：名字/类型/变换（含 matrix_basis，赋值后立刻可见）/材质槽/修改器参数。"""
     info["objects"] += 1
     h.update(("O|%s|%s|%s" % (ob.name, ob.type, getattr(getattr(ob, "data", None), "name", ""))).encode("utf-8"))
-    try:
-        mw = [round(float(v), 6) for row in ob.matrix_world for v in row]
-        h.update(("M|" + ",".join(str(v) for v in mw)).encode("utf-8"))
-    except Exception:
-        pass
-    # matrix_world is cached and can lag behind an assignment; matrix_basis is the
-    # authoritative user transform (location/rotation/scale), so hash both.
-    try:
-        mw = [round(float(v), 6) for row in ob.matrix_basis for v in row]
-        h.update(("B|" + ",".join(str(v) for v in mw)).encode("utf-8"))
-    except Exception:
-        pass
-    try:
-        h.update(("P|" + str(getattr(getattr(ob, "parent", None), "name", ""))).encode("utf-8"))
-        h.update(("L|" + ",".join(sorted(c.name for c in ob.users_collection))).encode("utf-8"))
-    except Exception:
-        pass
-    try:
-        mats = [s.material.name if s.material else "" for s in ob.material_slots]
-        h.update(("A|" + ",".join(mats)).encode("utf-8"))
-    except Exception:
-        pass
-    try:
-        if _hash_modifiers(ob, h, seen):
-            info["truncated"] = True
-    except Exception:
-        pass
-    try:
-        _hash_shape_keys(ob, h)
-    except Exception:
-        pass
-    try:
-        _hash_pose(ob, h)
-    except Exception:
-        pass
-    try:
-        _hash_drivers(getattr(ob, "animation_data", None), h, "OB")
-    except Exception:
-        pass
+    reads = (
+        ("M", lambda: ",".join(str(round(float(v), 6)) for row in ob.matrix_world for v in row)),
+        # matrix_world is cached and can lag behind an assignment; matrix_basis is the
+        # authoritative user transform (location/rotation/scale), so hash both.
+        ("B", lambda: ",".join(str(round(float(v), 6)) for row in ob.matrix_basis for v in row)),
+        ("P", lambda: str(getattr(getattr(ob, "parent", None), "name", ""))),
+        ("L", lambda: ",".join(sorted(c.name for c in ob.users_collection))),
+        ("A", lambda: ",".join(s.material.name if s.material else "" for s in ob.material_slots)),
+    )
+    for tag, read in reads:
+        try:
+            h.update((tag + "|" + read()).encode("utf-8"))
+        except Exception as e:
+            domains.append("object_partial")
+            h.update(("%s|ERR|%s" % (tag, str(e)[:120])).encode("utf-8"))
+    for tag, read in (
+            ("modifiers", lambda: _hash_modifiers(ob, h, seen)),
+            ("shape_keys", lambda: _hash_shape_keys(ob, h)),
+            ("pose", lambda: _hash_pose(ob, h)),
+            ("drivers", lambda: _hash_drivers(getattr(ob, "animation_data", None), h, "OB"))):
+        try:
+            if read():
+                info["truncated"] = True
+        except Exception as e:
+            domains.append(tag + "_unreadable")
+            h.update(("ERR|%s|%s" % (tag, str(e)[:120])).encode("utf-8"))
     return _hash_mesh(ob, h, info, domains, budget)
 
 
 def _action_fcurves(act):
     """5.2+ layered action 的 fcurve 入口；旧版回退 Action.fcurves。
 
-    不要用 hasattr(act, "fcurves") 判版本：第三方 shim 可能只暴露第一个
-    channelbag，会把其它 slot 静默漏掉。结构判据是 act.layers。
+    结构判据是 act.layers，不要用 hasattr(act, "fcurves")：第三方 shim 可能只暴露第一个
+    channelbag，会把其它 slot 静默漏掉。
     """
     layered = getattr(act, "layers", None) is not None
     if layered:
@@ -1227,15 +1194,15 @@ def _action_fcurves(act):
                     seen.add(key)
                     curves.append(fc)
             return curves
-        except Exception:
-            pass
+        except (ImportError, AttributeError, TypeError, RuntimeError) as e:
+            _warn("digest.bpy_extras_fcurves", e)  # 退回 Action API，不静默当"没有动画"
         try:
             for layer in getattr(act, "layers", None) or []:
                 for strip in getattr(layer, "strips", None) or []:
                     for slot in slots:
                         try:
                             bag = strip.channelbag(slot)
-                        except Exception:
+                        except (AttributeError, TypeError, RuntimeError):
                             bag = None
                         if bag is None:
                             continue
@@ -1251,7 +1218,7 @@ def _action_fcurves(act):
             raise RuntimeError("layered action fcurves unreadable: %s" % exc)
     try:
         return list(act.fcurves)
-    except Exception:
+    except (AttributeError, TypeError):
         return []
 
 
@@ -1278,17 +1245,17 @@ def _hash_actions(actions, h, domains):
                         getattr(kp, "easing", ""))).encode("utf-8"))
                 for mod in getattr(fc, "modifiers", []) or []:
                     h.update(("FM|%s|%s" % (getattr(mod, "type", ""), getattr(mod, "mute", ""))).encode("utf-8"))
-        except Exception:
+        except Exception as e:
             # 动画域读失败必须可见：旧写法 pass，digest 假装稳定。
             domains.append("actions_unreadable")
+            _warn("digest.action", e)
 
 
 def _eval_stats(scene_objects):
     """depsgraph 评估后的 faces/verts + 有修改器的对象清单。
 
-    零分配优先：ob_eval.data.polygons/vertices 直接给评估计数（Array 6→30 实测）；
-    只有 data 不是 Mesh 时才 to_mesh() 兜底，并 finally 清理。对象/面/顶点有上限，
-    触顶返回 limited=True，digest 回执据此标 digest_limited，不冒充全量指纹。
+    零分配优先：ob_eval.data 直接给计数，只有不是 Mesh 才 to_mesh() 兜底并 finally 清理；
+    对象/面/顶点有上限，触顶返回 limited=True，不冒充全量指纹。
     """
     import bpy
     faces = 0
@@ -1298,7 +1265,8 @@ def _eval_stats(scene_objects):
     limits = {"objects": 500, "faces": 2000000, "verts": 2000000}
     try:
         dg = bpy.context.evaluated_depsgraph_get()
-    except Exception:
+    except Exception as e:
+        _warn("digest.depsgraph", e)
         return 0, 0, mods, False
     counted = 0
     for ob in scene_objects:
@@ -1326,14 +1294,14 @@ def _eval_stats(scene_objects):
                     ev.to_mesh_clear()
             faces += f
             verts += v
-        except Exception:
-            pass
+        except Exception as e:
+            _warn("digest.eval_object", e)
         try:
             names = [str(getattr(m, "type", "")) for m in getattr(ob, "modifiers", []) or []]
             if names:
                 mods.append({"object": ob.name, "modifiers": names})
-        except Exception:
-            pass
+        except Exception as e:
+            _warn("digest.eval_modifiers", e)
         if faces >= limits["faces"] or verts >= limits["verts"]:
             limited = True
             break
@@ -1342,8 +1310,7 @@ def _eval_stats(scene_objects):
 
 def _scene_digest():
     """场景**内容哈希**（不看 mtime）：对象/变换/材质/修改器 + 网格拓扑与（有上限的）顶点坐标。
-
-    判据只用于"改没改"，不用于交付指纹：超过顶点预算时 truncated=True，仍按拓扑与尺寸哈希。
+    判据只用于"改没改"：超过顶点预算时 truncated=True，仍按拓扑与尺寸哈希。
     """
     import bpy
 
@@ -1361,14 +1328,15 @@ def _scene_digest():
         # frame is NOT content: frame_set() is a read, and the same scene at 25 vs 1
         # must not report changed=true. Report it separately as frame/frame_after.
         frame = int(getattr(bpy.context.scene, "frame_current", 0) or 0)
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ValueError, ReferenceError) as e:
+        _warn("digest.scene_meta", e)
     # Scene content only: bpy.data.* also holds orphan/default datablocks (e.g. the
     # factory "Dots Stroke" material) that do not survive a save → digest of the same
     # scene changed after open_mainfile (found by the revert check).
     try:
         scene_objects = list(bpy.context.scene.objects)
-    except Exception:
+    except (AttributeError, TypeError, ReferenceError) as e:
+        _warn("digest.scene_objects", e)
         scene_objects = list(bpy.data.objects)
     seen = set()
     for ob in sorted(scene_objects, key=lambda o: o.name):
@@ -1380,45 +1348,42 @@ def _scene_digest():
                 if slot.material is not None:
                     used[slot.material.name] = slot.material
         mats = sorted(used.values(), key=lambda m: m.name)
-    except Exception:
+    except Exception as e:
+        domains.append("materials_unreadable")
+        _warn("digest.material_slots", e)
         mats = []
     try:
         _hash_materials(mats, h, domains, seen, info)
-    except Exception:
-        pass
+    except Exception as e:
+        domains.append("materials_unreadable")
+        _warn("digest.materials", e)
     try:
         acts = sorted(bpy.data.actions, key=lambda a: a.name)
-    except Exception:
+    except Exception as e:
+        domains.append("actions_unreadable")
+        _warn("digest.actions", e)
         acts = []
     _hash_actions(acts, h, domains)
     try:
         scene = bpy.context.scene
         _hash_node_tree(getattr(scene, "compositing_node_group", None) or getattr(scene, "node_tree", None), h, 0, seen, "material")
-    except Exception:
-        pass
+    except Exception as e:
+        domains.append("compositor_unreadable")
+        _warn("digest.compositor", e)
     try:
         ev_faces, ev_verts, mods, eval_limited = _eval_stats(scene_objects)
-    except Exception:
+    except Exception as e:
+        domains.append("eval_unreadable")
+        _warn("digest.eval_stats", e)
         ev_faces, ev_verts, mods, eval_limited = 0, 0, [], False
+    elapsed = int((time.time() - t0) * 1000)
     return {
-        "algo": DIGEST_ALGO,
-        "digest": h.hexdigest()[:12],
-        "scope": "scene",
-        "domains": domains,
-        "file": (getattr(bpy.data, "filepath", None) or None),
-        "objects": info["objects"],
-        "meshes": info["meshes"],
-        "verts": info["verts"],
-        "faces": info["faces"],
-        "eval_faces": ev_faces,
-        "eval_verts": ev_verts,
-        "modifiers": mods[:200],
-        "frame": frame,
-        "materials": len(mats),
-        "truncated": info["truncated"],
-        "limited": bool(info["truncated"] or eval_limited),
-        "ms": int((time.time() - t0) * 1000),
-        "digest_ms": int((time.time() - t0) * 1000),
+        "algo": DIGEST_ALGO, "digest": h.hexdigest()[:12], "scope": "scene", "domains": domains,
+        "file": (getattr(bpy.data, "filepath", None) or None), "materials": len(mats),
+        "objects": info["objects"], "meshes": info["meshes"], "verts": info["verts"], "faces": info["faces"],
+        "eval_faces": ev_faces, "eval_verts": ev_verts, "modifiers": mods[:200], "frame": frame,
+        "truncated": info["truncated"], "limited": bool(info["truncated"] or eval_limited),
+        "ms": elapsed, "digest_ms": elapsed,
     }
 
 
@@ -1440,31 +1405,21 @@ def _digest_fields(before, after, elapsed_ms, kit_source):
     file_before = b0.get("file")
     file_after = a0.get("file")
     return {
-        "digest_before": b,
-        "digest_after": a,
+        "digest_before": b, "digest_after": a,
         "changed": bool(b is not None and a is not None and b != a),
-        "faces_before": fb,
-        "faces_after": fa,
-        "faces_delta": fa - fb,
-        "eval_faces_before": efb,
-        "eval_faces_after": efa,
-        "eval_faces_delta": efa - efb,
-        "eval_verts_before": evb,
-        "eval_verts_after": eva,
-        "frame_before": b0.get("frame"),
-        "frame_after": a0.get("frame"),
+        "faces_before": fb, "faces_after": fa, "faces_delta": fa - fb,
+        "eval_faces_before": efb, "eval_faces_after": efa, "eval_faces_delta": efa - efb,
+        "eval_verts_before": evb, "eval_verts_after": eva,
+        "frame_before": b0.get("frame"), "frame_after": a0.get("frame"),
         "modifiers_after": a0.get("modifiers") or [],
         "verts_delta": int(a0.get("verts") or 0) - int(b0.get("verts") or 0),
         "objects_delta": int(a0.get("objects") or 0) - int(b0.get("objects") or 0),
-        "filepath_before": file_before,
-        "filepath_after": file_after,
+        "filepath_before": file_before, "filepath_after": file_after,
         "filepath_changed": file_before != file_after,
         "digest_scope": list(a0.get("domains") or b0.get("domains") or ["objects"]),
         "digest_algo": a0.get("algo") or b0.get("algo") or DIGEST_ALGO,
-        "restore_applied": False,
-        "auto_restore": False,
-        "kit_source": kit_source,
-        "elapsed_ms": int(elapsed_ms),
+        "restore_applied": False, "auto_restore": False,
+        "kit_source": kit_source, "elapsed_ms": int(elapsed_ms),
         "digest_truncated": bool(a0.get("truncated") or b0.get("truncated")),
         "digest_limited": bool(a0.get("limited") or b0.get("limited") or a0.get("truncated") or b0.get("truncated")),
         "digest_ms": int(a0.get("digest_ms") or a0.get("ms") or elapsed_ms),
@@ -1474,27 +1429,16 @@ def _digest_fields(before, after, elapsed_ms, kit_source):
 def _digest():
     d = _scene_digest()
     return {
-        "ok": True,
-        "digest": d["digest"],
-        "digest_scope": list(d.get("domains") or ["objects"]),
-        "scope": d["scope"],
-        "digest_algo": d["algo"],
-        "file": d["file"],
-        "objects": d["objects"],
-        "meshes": d["meshes"],
-        "verts": d["verts"],
-        "faces": d["faces"],
-        "eval_faces": d.get("eval_faces"),
-        "eval_verts": d.get("eval_verts"),
-        "modifiers": d.get("modifiers") or [],
-        "frame": d.get("frame"),
-        "materials": d["materials"],
-        "truncated": d["truncated"],
+        "ok": True, "scope": d["scope"], "digest": d["digest"],
+        "digest_scope": list(d.get("domains") or ["objects"]), "digest_algo": d["algo"],
+        "file": d["file"], "objects": d["objects"], "meshes": d["meshes"],
+        "verts": d["verts"], "faces": d["faces"],
+        "eval_faces": d.get("eval_faces"), "eval_verts": d.get("eval_verts"),
+        "modifiers": d.get("modifiers") or [], "frame": d.get("frame"),
+        "materials": d["materials"], "truncated": d["truncated"],
         "limited": bool(d.get("limited") or d.get("truncated")),
         "digest_ms": d.get("digest_ms") or d["ms"],
-        "kit_source": _kit_source(),
-        "auto_restore": False,
-        "restore_applied": False,
+        "kit_source": _kit_source(), "auto_restore": False, "restore_applied": False,
         "elapsed_ms": d["ms"],
     }
 
@@ -1528,7 +1472,8 @@ def _exec(code, timeout_ms=None, with_digest=False):
         _bpy = ns.get("bpy") or __import__("bpy")
         _file = getattr(_bpy.data, "filepath", None) or None
         _objects = len(_bpy.data.objects)
-    except Exception:
+    except (AttributeError, ImportError, TypeError, RuntimeError) as e:
+        _warn("exec.file_state", e)
         _file, _objects = None, None
     payload = {"ok": ok, "ms": int((time.time() - t0) * 1000), "stdout": stdout[-8000:], "stderr": err.getvalue()[-4000:],
                "result": result, "error": errmsg, "traceback": tb,
@@ -1542,12 +1487,11 @@ def _exec(code, timeout_ms=None, with_digest=False):
 def _status(gpu_info):
     import bpy
     K = kernel_or_none()
-    return {"ok": True, "version": WORKER_VERSION, "pid": os.getpid(),
+    return {"ok": True, "version": WORKER_VERSION, "pid": os.getpid(), "gpu": gpu_info,
             "uptime_s": int(time.time() - _started), "calls": _calls, "errors": _errors,
             "objects": len(bpy.data.objects), "file": bpy.data.filepath or None,
             "kernel_modules": sorted([a for a in dir(K) if K and a.startswith("dsh_") and a.endswith("_api")]),
-            "boot": _boot_info, "frame_dir": _frame_dir(),
-            "gpu": gpu_info}
+            "boot": _boot_info, "frame_dir": _frame_dir()}
 
 
 def main():
@@ -1603,26 +1547,20 @@ def main():
                         r["purged"] = _purged
                     resp = {"id": rid}; resp.update(r)
                 elif op == "see":
-                    r = _see(req.get("spec") or req.get("see") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_see(req.get("spec") or req.get("see") or {}))
                 elif op == "watch":
-                    r = _watch(req.get("spec") or req.get("watch") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_watch(req.get("spec") or req.get("watch") or {}))
                 elif op == "reset":
                     r = _reset()
                     resp = {"id": rid}; resp.update(r)
                 elif op == "checkpoint":
-                    r = _checkpoint(req.get("spec") or req.get("checkpoint") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_checkpoint(req.get("spec") or req.get("checkpoint") or {}))
                 elif op == "revert":
-                    r = _revert(req.get("spec") or req.get("revert") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_revert(req.get("spec") or req.get("revert") or {}))
                 elif op == "relocate":
-                    r = _relocate(req.get("spec") or req.get("relocate") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_relocate(req.get("spec") or req.get("relocate") or {}))
                 elif op == "checkpoints":
-                    r = _checkpoints(req.get("spec") or {})
-                    resp = {"id": rid}; resp.update(r)
+                    resp = {"id": rid}; resp.update(_checkpoints(req.get("spec") or {}))
                 elif op == "shutdown":
                     resp = {"id": rid, "ok": True, "bye": True}
                     f.write((_j(resp) + "\n").encode()); f.flush()
@@ -1634,17 +1572,17 @@ def main():
         except Exception as e:
             try:
                 f.write((_j({"ok": False, "error": "conn error: %s" % e}) + "\n").encode()); f.flush()
-            except Exception:
-                pass
+            except (OSError, ValueError):
+                pass  # 对端已断开：错误回执写不出去，连接即将关闭
         finally:
             try:
                 f.close(); conn.close()
-            except Exception:
-                pass
+            except (OSError, ValueError):
+                pass  # 关闭失败无需处理（进程退出时由 OS 回收）
     try:
         srv.close()
-    except Exception:
-        pass
+    except OSError:
+        pass  # 监听 socket 关闭失败不影响退出
     print("DSH_WORKER_STOP " + _j({"calls": _calls, "errors": _errors, "uptime_s": int(time.time() - _started)}), flush=True)
 
 
