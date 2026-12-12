@@ -130,7 +130,8 @@ def test_gateway_message_framing_and_dispatch(monkeypatch):
     try:
         server._handle_gateway_message(json.dumps({"type": "ping"}), sent.append)
         assert server.command_queue.qsize() == 1
-        assert server._drain_command_queue() == 0.05
+        # One command drained: the timer stays on the active interval.
+        assert server._drain_command_queue() == server_module.POLL_ACTIVE_SECONDS
         assert [json.loads(raw) for raw in sent] == [
             {"status": "success", "result": {"pong": True}},
         ]

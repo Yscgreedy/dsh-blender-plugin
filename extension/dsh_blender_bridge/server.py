@@ -69,6 +69,14 @@ RECV_POLL_SECONDS = 1.0
 RETRY_MIN_SECONDS = 1.0
 RETRY_MAX_SECONDS = 10.0
 HANDSHAKE_MESSAGE_TYPES = frozenset({"handshake_ok", "handshake_error"})
+# The main-thread timer polls fast only while commands are in flight, so an
+# idle Blender does not wake up 20 times a second just to look at an empty
+# queue. Housekeeping (project/pause/human-edit reporting) is throttled to 4 Hz
+# while idle; a drained command always housekeeps immediately.
+POLL_ACTIVE_SECONDS = 0.01
+POLL_IDLE_SECONDS = 0.05
+ACTIVE_WINDOW_SECONDS = 0.5
+HOUSEKEEPING_INTERVAL_SECONDS = 0.25
 
 
 # -- failure receipts ---------------------------------------------------------
@@ -116,6 +124,10 @@ class DSHBlenderBridgeServer(*command_mixins()):
         self._connection_lock = threading.Lock()
         self._project = ""
         self._reported_pause = False
+        # Adaptive polling state: the monotonic time of the last executed
+        # command, and of the last housekeeping round.
+        self._last_command_at = 0.0
+        self._last_housekeeping_at = 0.0
 
     # Credentials live in exactly one place: add-on preferences, with the
     # DSHBB_*/BLENDERMCP_* environment variables as fallback
@@ -406,24 +418,24 @@ class DSHBlenderBridgeServer(*command_mixins()):
 
         Registered once by start(); returns the poll interval so Blender keeps
         calling it. All bpy access happens here, on the main thread.
+
+        The interval is adaptive: 10 ms while a command was handled within the
+        last ACTIVE_WINDOW_SECONDS, 50 ms otherwise. Housekeeping only runs on a
+        drained command, the first tick, or every HOUSEKEEPING_INTERVAL_SECONDS,
+        so an idle Blender stops reporting project/pause/human-edit state 20
+        times a second.
         """
         if not self.running:
             return None
 
-        try:
-            self._project = self._current_project()
-            tick_activity()
-        except Exception:
-            pass
-        self._report_pause_change()
-        self._report_human_edits()
-
+        drained = 0
         while True:
             try:
                 command, send, request_id = self.command_queue.get_nowait()
             except queue.Empty:
                 break
 
+            drained += 1
             try:
                 response = self.execute_command(command)
             except Exception as exc:
@@ -438,7 +450,28 @@ class DSHBlenderBridgeServer(*command_mixins()):
             except Exception as exc:
                 print("DSH Blender Bridge: failed to send a Gateway response: %s" % str(exc))
 
-        return 0.05
+        now = time.monotonic()
+        if drained > 0:
+            self._last_command_at = now
+
+        due = (
+            drained > 0
+            or self._last_housekeeping_at == 0.0
+            or (now - self._last_housekeeping_at) >= HOUSEKEEPING_INTERVAL_SECONDS
+        )
+        if due:
+            try:
+                self._project = self._current_project()
+                tick_activity()
+            except Exception:
+                pass
+            self._report_pause_change()
+            self._report_human_edits()
+            self._last_housekeeping_at = now
+
+        if self._last_command_at > 0.0 and (now - self._last_command_at) < ACTIVE_WINDOW_SECONDS:
+            return POLL_ACTIVE_SECONDS
+        return POLL_IDLE_SECONDS
 
     # -- dispatch ------------------------------------------------------------
     def execute_command(self, command):

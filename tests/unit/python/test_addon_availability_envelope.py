@@ -155,7 +155,8 @@ def test_queue_dispatch_failure_is_a_queue_failure(monkeypatch):
     try:
         server._handle_gateway_message(
             json.dumps({"type": "ping", "requestId": "req-queue"}), sent.append)
-        assert server._drain_command_queue() == 0.05
+        # A drained command keeps the timer on the fast interval.
+        assert server._drain_command_queue() == server_module.POLL_ACTIVE_SECONDS
     finally:
         server.running = False
 
