@@ -1,6 +1,13 @@
 # -*- coding: utf-8 -*-
 """Split from visualreport.py; behavior preserved by the facade."""
-from .common import *  # noqa: F401,F403
+from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 sys.path
+
+import importlib
+
+try:
+    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+except ImportError:
+    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
 
 # ────────────────────────────── 读写图 / 掩膜 ──────────────────────────────
 def _srgb_from_linear(rgb):
@@ -61,21 +68,8 @@ def _bg_from_border(srgb):
 
 
 def _otsu(vals):
-    hist, _edges = np.histogram(np.clip(vals, 0.0, 1.0), bins=256, range=(0.0, 1.0))
-    hist = hist.astype(np.float64)
-    total = float(hist.sum())
-    if total <= 0:
-        return 0.10
-    p = hist / total
-    omega = np.cumsum(p)
-    idx = np.arange(256, dtype=np.float64)
-    mu = np.cumsum(p * idx)
-    mu_t = float(mu[-1])
-    sigma = (mu_t * omega - mu) ** 2 / np.maximum(omega * (1.0 - omega), 1e-12)
-    mx = float(np.nanmax(sigma))
-    ties = np.nonzero(sigma >= mx - 1e-12)[0]
-    k = int(ties[len(ties) // 2]) if len(ties) else int(np.nanargmax(sigma))
-    return float((k + 0.5) / 256.0)
+    """Otsu 阈值（0..1，超界值 clip）；空图 / 单色图返回 0.10 地板。实现见 core/otsu.py。"""
+    return float(otsu_threshold(vals, bins=256, value_range=(0.0, 1.0), empty_default=0.10, clip=True))
 
 
 def _mask_auto_own(srgb, alpha=None):

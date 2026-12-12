@@ -20,14 +20,24 @@ ops（都走 blender_op）：
 局限：照片类参考图没有 alpha 时靠 Otsu 亮度分割，前景/背景对比低会不准 —— 那种情况先抠图（rembg）再喂。
 """
 import hashlib as hashlib
+import importlib
 import json as json
 import math
 import os
+import sys
 import tempfile
 import time as time
 
 import bpy
 import numpy as np
+
+try:
+    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+except ImportError:
+    _PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if _PY_ROOT not in sys.path:
+        sys.path.insert(0, _PY_ROOT)
+    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
 
 IMG_VERSION = 2
 
@@ -132,22 +142,8 @@ def _gray(arr):
 
 
 def _otsu(g):
-    hist, _ = np.histogram(g, bins=256, range=(0.0, 1.0))
-    total = hist.sum()
-    if total == 0:
-        return 0.5
-    omega = np.cumsum(hist) / total
-    mu = np.cumsum(hist * np.arange(256)) / max(1.0, total)
-    mu_t = mu[-1]
-    denom = omega * (1.0 - omega)
-    denom[denom <= 0] = 1e-9
-    sigma_b = (mu_t * omega - mu) ** 2 / denom
-    # 并列平台要取**中位**索引：双峰图里 0..峰前 那一段 sigma_b 完全相等，argmax 会落到 0
-    # （阈值 0 ⇒ 掩膜全空 —— 实测踩到过）
-    mx = float(np.max(sigma_b))
-    idx = np.nonzero(sigma_b >= mx - 1e-12)[0]
-    k = int(idx[len(idx) // 2]) if len(idx) else 128
-    return k / 255.0
+    """灰度 Otsu 阈值（0..1）；空图 / 单色图返回 0.5。实现见 core/otsu.py（全仓唯一一份）。"""
+    return float(otsu_threshold(g, bins=256, value_range=(0.0, 1.0), empty_default=0.5))
 
 
 def _mask_of(arr, invert=False, threshold=None, use_alpha=True):

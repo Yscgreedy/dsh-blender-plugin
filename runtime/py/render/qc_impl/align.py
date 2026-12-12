@@ -1,6 +1,13 @@
 # -*- coding: utf-8 -*-
 """Split from qc.py; behavior preserved by the facade."""
-from .common import *  # noqa: F401,F403
+from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 sys.path
+
+import importlib
+
+try:
+    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+except ImportError:
+    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
 
 
 def _bbox(mask):
@@ -73,28 +80,18 @@ def qc_align_iou(ref_srgb, ref_mask, render_rgba, pad_frac=0.05):
 # ================================================================ 优化版：自适应掩膜 + 对齐搜索 + 可行动指标
 
 def _otsu(vals, bins=64):
+    """Otsu 阈值（动态上界 = 输入最大值）；空输入 / 全零返回 0.0。
+
+    实现已收敛到 core/otsu.py（全仓唯一一份）：值域仍按输入动态给到 [0, hi)，
+    这样"到背景色距离"这类没有固定量纲的输入不会被 0..1 直方图粗化。
+    """
     v = np.asarray(vals, dtype=np.float32).ravel()
     if v.size == 0:
         return 0.0
     hi = float(v.max())
     if hi <= 1e-9:
         return 0.0
-    hist, edges = np.histogram(v, bins=bins, range=(0.0, hi * 1.000001))
-    total = float(hist.sum())
-    if total <= 0:
-        return 0.0
-    w0 = np.cumsum(hist).astype(np.float64)
-    w1 = total - w0
-    idx = (np.arange(bins) + 0.5) * (hi / bins)
-    s0 = np.cumsum(hist.astype(np.float64) * idx)
-    st = s0[-1]
-    mu0 = s0 / np.maximum(w0, 1e-9)
-    mu1 = (st - s0) / np.maximum(w1, 1e-9)
-    var = w0 * w1 * (mu0 - mu1) ** 2
-    mx = float(np.nanmax(var))
-    ties = np.nonzero(var >= mx - 1e-12)[0]
-    k = int(ties[len(ties) // 2]) if len(ties) else int(np.nanargmax(var))
-    return float((edges[k] + edges[k + 1]) / 2.0)
+    return float(otsu_threshold(v, bins=bins, value_range=(0.0, hi * 1.000001), empty_default=0.0))
 
 
 def _bg_from_border(srgb, ring=2):
