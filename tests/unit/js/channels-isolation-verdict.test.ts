@@ -33,7 +33,12 @@ function payload(extra: Record<string, unknown> = {}): Record<string, unknown> {
 
 const ISOLATION_RECEIPT = {
   passed: {
-    device: { verdict: 'pass', reason: null, layer: '_dsh_ro_capture', main_view_layer_untouched: true },
+    device: {
+      verdict: 'pass',
+      reason: null,
+      layer: '_dsh_ro_capture',
+      main_view_layer_untouched: true,
+    },
     fallback: null,
     path_shift: null,
   },
