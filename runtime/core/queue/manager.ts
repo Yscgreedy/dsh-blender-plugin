@@ -104,6 +104,7 @@ export class JobQueue {
   private readonly store: JobStore
   private readonly executor: JobExecutor
   private readonly capacity: QueueCapacity
+  private readonly fixedHeadless: number | undefined
   private readonly reservedGpu: () => number
   private readonly poolLimits: () => SnapshotPoolLimits
   private readonly now: () => number
@@ -118,9 +119,8 @@ export class JobQueue {
     this.executor = opts.executor
     this.store = opts.store || new JsonJobStore()
     this.poolLimits = opts.poolLimits || defaultPoolLimits
-    // 无头池名额与槽位同时生效，缺省 0 = 不额外限流（既有 cpu/gpu 就是默认上限）。
-    const headless = opts.capacity?.headless ?? this.poolLimits().headless.limit
-    this.capacity = { ...DEFAULT_CAPACITY, ...opts.capacity, headless }
+    this.fixedHeadless = opts.capacity?.headless
+    this.capacity = { ...DEFAULT_CAPACITY, ...opts.capacity }
     this.reservedGpu = opts.reservedGpu || (() => 0)
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
@@ -386,17 +386,23 @@ export class JobQueue {
     const byState: Record<string, number> = {}
     for (const state of ['queued', 'assigned', 'running', 'completed', 'failed', 'canceled'])
       byState[state] = this.jobs.filter((job) => job.state === state).length
-    const snap = queueSnapshot(this.jobs, this.capacity, this.reservedGpu(), this.poolLimits())
+    const limits = this.poolLimits()
+    const cap = this.cap(limits)
+    const snap = queueSnapshot(this.jobs, cap, this.reservedGpu(), limits)
     return {
       pending: snap.pending,
       byState,
-      capacity: { ...this.capacity },
+      capacity: { ...cap },
       lanes: snap.lanes,
       slots: snap.slots,
-      // #31 PR2：两种实例池的名额与占用（GUI 池 / 无头池），perf 读的就是这一份。
       pools: snap.pools,
       oldestQueuedAt: this.oldestQueuedAt(),
     }
+  }
+
+  private cap(limits: SnapshotPoolLimits = this.poolLimits()): QueueCapacity {
+    const headless = this.fixedHeadless ?? limits.headless.limit
+    return headless === this.capacity.headless ? this.capacity : { ...this.capacity, headless }
   }
 
   private oldestQueuedAt(): number | null {
@@ -406,7 +412,7 @@ export class JobQueue {
 
   private pump(): void {
     for (;;) {
-      const admission = nextAdmission(this.jobs, this.capacity, this.reservedGpu(), this.now())
+      const admission = nextAdmission(this.jobs, this.cap(), this.reservedGpu(), this.now())
       if (!admission.job) {
         this.recordWaiting()
         return
@@ -424,7 +430,7 @@ export class JobQueue {
   private recordWaiting(): void {
     const head = admissionOrder(this.jobs, this.now()).rows[0]?.job
     if (!head) return
-    const next = explainWaiting(head, this.jobs, this.capacity, this.reservedGpu(), this.now())
+    const next = explainWaiting(head, this.jobs, this.cap(), this.reservedGpu(), this.now())
     if (JSON.stringify(head.decision) === JSON.stringify(next)) return
     head.decision = next
     this.persist()
@@ -558,7 +564,7 @@ export class JobQueue {
   private view(job: JobRecord): JobRecord {
     const snap = this.snapshot(job)
     if (snap.state !== 'queued') return snap
-    snap.decision = explainWaiting(job, this.jobs, this.capacity, this.reservedGpu(), this.now())
+    snap.decision = explainWaiting(job, this.jobs, this.cap(), this.reservedGpu(), this.now())
     return snap
   }
 

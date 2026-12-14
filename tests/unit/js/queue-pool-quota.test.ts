@@ -202,4 +202,33 @@ describe('capacity snapshot carries both pools (#31 PR2)', () => {
     const { queue } = setup({ capacity: { headless: 3 }, pools: poolLimits(4, 9) })
     expect(queue.perf().pools).toMatchObject({ headless: { limit: 3 } })
   })
+
+  it('picks up hot-reloaded poolLimits in both admission and perf when capacity.headless is not fixed', () => {
+    let dynamicHeadless = 1
+    const executor = new FakeExecutor()
+    let id = 0
+    const queue = new JobQueue({
+      executor,
+      store: new MemoryJobStore(),
+      capacity: { cpu: 8 },
+      poolLimits: () => poolLimits(4, dynamicHeadless),
+      id: () => 'job-' + ++id,
+      now: () => BASE_MS + id,
+    })
+    queue.submit(main, { kind: 'headless', script: 'print(1)' })
+    const second = queue.submit(main, { kind: 'headless', script: 'print(2)' })
+    expect(executor.starts).toHaveLength(1)
+    expect(second.decision).toMatchObject({ outcome: 'waiting', reason: 'headless_quota' })
+    expect(queue.perf().pools).toMatchObject({ headless: { used: 1, limit: 1, available: 0 } })
+
+    // 热更新配置：提高名额后 perf 立即反映，且后续提交按新上限准入。
+    dynamicHeadless = 3
+    expect(queue.perf().pools).toMatchObject({ headless: { used: 1, limit: 3, available: 2 } })
+    queue.submit(main, { kind: 'headless', script: 'print(3)' })
+    expect(executor.starts).toHaveLength(3)
+
+    // 热更新配置：调回 0（不设上限）后 perf 应回到 unlimited（available=null），而非被旧启动值遮蔽。
+    dynamicHeadless = 0
+    expect(queue.perf().pools).toMatchObject({ headless: { used: 3, limit: 0, available: null } })
+  })
 })
