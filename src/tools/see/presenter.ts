@@ -140,6 +140,41 @@ export function appendEmptyFrameWarning(t: string, raw: unknown): string {
   )
 }
 
+/**
+ * #17 PR2：细节像素不足的告警行。
+ *
+ * 为什么不只放进结构化字段：模型读回执时先看文本，文本里没有这句就会把"细节看不清"当成
+ * 自己的观察力问题，然后继续加大 max_size 白烧预算 —— 真正的解法是收窄 roi。
+ */
+export function appendResolutionWarning(t: string, raw: unknown): string {
+  const warning = asRecord(raw)
+  if (warning.code !== 'roi_below_resolution') return t
+  const suggest = asRecord(warning.suggest)
+  const roi = asRecord(suggest.roi)
+  return (
+    t +
+    LF +
+    '⚠ resolution_warning：' +
+    text(warning.why) +
+    LF +
+    '  标定 ' +
+    text(warning.px_per_mm) +
+    ' px/mm · 细节 ' +
+    text(warning.detail_mm) +
+    ' mm · 阈值 ' +
+    text(warning.threshold_px) +
+    ' px · 估算 ' +
+    text(warning.estimated_px) +
+    ' px' +
+    LF +
+    '  建议照这组再出一次：roi=' +
+    JSON.stringify(roi) +
+    '（该细节约 ' +
+    text(suggest.estimated_px) +
+    ' px）'
+  )
+}
+
 export function formatSequenceText(
   label: string,
   seconds: number,

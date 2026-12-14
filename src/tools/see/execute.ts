@@ -15,7 +15,9 @@ import { executeWorker } from '../shared/worker.js'
 import { mergeNestedArgs } from '../spec.js'
 import { captureCamera, captureFull, captureView } from './capture.js'
 import { executeSequence } from './sequence.js'
+import { roiPlan } from './roi.js'
 import {
+  dimsFor,
   invalidParams,
   normalizeShading,
   validate,
@@ -89,7 +91,8 @@ interface WorkerViewRoute {
 
 function workerViewRoute(args: Record<string, unknown>, mode: string): WorkerViewRoute | Failure {
   const raw = text(args.viewpoint).trim().toLowerCase()
-  const hasVectors = given(args.from) || given(args.look_at)
+  // roi 与 from/look_at 一样是"自定义机位"的信号（#17 PR2）：只给 roi 时不该落到 viewport 再被拒。
+  const hasVectors = given(args.from) || given(args.look_at) || given(args.roi)
   const viewpoint = raw || (hasVectors ? 'custom' : 'viewport')
   if (!isWorkerViewpoint(viewpoint))
     return invalidParams(
@@ -148,6 +151,27 @@ export function workerSeeRequest(rawArgs: Record<string, unknown>): WorkerSeeReq
   }
   const fitVal = args.fit ?? args.fit_object
   if (fitVal !== undefined && fitVal !== null) spec.fit = fitVal
+  // #17 PR2：worker 通道也认 roi —— 在这里换算成 worker 已经认识的 from/look_at(/lens|ortho_scale)，
+  // 不让 roi 在 worker 侧静默失效（PR1 的教训：参数收下了、效果没生效、回执也不说）。
+  const dims = dimsFor(text(args.aspect).trim() || '16:9', args.max_size)
+  const framed = roiPlan(
+    args,
+    { width: dims ? dims.width : 1024, height: dims ? dims.height : 576 },
+    route.viewpoint,
+  )
+  if (framed && 'text' in framed) return framed
+  if (framed) {
+    spec.from = framed.from
+    spec.look_at = framed.lookAt
+    delete spec.fit
+    if (framed.ortho) {
+      spec.ortho = true
+      spec.ortho_scale = framed.orthoScale
+    } else {
+      spec.ortho = false
+      spec.lens = framed.lens
+    }
+  }
   // 归一值覆盖透传值：worker 只认小写 viewpoint 与大写 shading 枚举。
   spec.viewpoint = route.viewpoint
   if (route.viewpoint === 'camera') spec.camera = route.camera

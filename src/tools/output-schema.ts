@@ -150,6 +150,9 @@ export const SEE_OUTPUT_SCHEMA = toolOutputSchema(
     image: NULLABLE_OBJECT,
     images: OPEN_ARRAY,
     evidence: NULLABLE_OBJECT,
+    // #17 PR2：单图预算块与「roi 细节像素不足」结构化告警（都是 capture 顶层字段）。
+    budget: NULLABLE_OBJECT,
+    resolution_warning: NULLABLE_OBJECT,
   },
 )
 

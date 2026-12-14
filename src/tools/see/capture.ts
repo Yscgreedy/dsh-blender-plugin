@@ -13,7 +13,14 @@ import { toAttachment } from '../../utils/image.js'
 import { toolError } from '../errors.js'
 import { frameKey } from '../shared/frame-key.js'
 import { publishView } from '../shared/session.js'
-import { appendEmptyFrameWarning, formatViewText, pngSize, type ViewLike } from './presenter.js'
+import {
+  appendEmptyFrameWarning,
+  appendResolutionWarning,
+  formatViewText,
+  pngSize,
+  type ViewLike,
+} from './presenter.js'
+import { roiResolutionWarning } from './roi.js'
 import type { FramePlan } from './validate.js'
 
 const DEFAULT_WIDTH = 1024
@@ -213,9 +220,14 @@ export async function captureView(
   let t = formatViewText(plan.viewpoint, dims, fv as unknown as ViewLike, spec)
   if (dedupe.dup) t += dedupeNote(dedupe.repeats)
   t = appendEmptyFrameWarning(t, mt.warning)
+  // #17 PR2：这一帧读不读得出 roi 里最窄那档细节 —— 用后端标定（meta.px_per_mm）算，
+  // 低于 8 px 就给结构化告警 + 可直接喂回的 roi；没有标定时不写（宁可不说，不编数字）。
+  const resolution = roiResolutionWarning(plan.roi, mt.px_per_mm, dims)
+  if (resolution) t = appendResolutionWarning(t, resolution)
   const out: Record<string, unknown> = { text: t }
   const budget = budgetPayload(assess(dims.width, dims.height, budgetFromMeta(mt)))
   if (budget) out.budget = budget
+  if (resolution) out.resolution_warning = resolution
   if (!dedupe.dup) {
     const img = await attach(
       ctx,

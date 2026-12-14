@@ -191,6 +191,7 @@ const TARGET_FILES = [
   'src/tools/see/validate.ts',
   'src/tools/see/sequence.ts',
   'src/tools/see/presenter.ts',
+  'src/tools/see/roi.ts',
   'src/tools/job/index.ts',
   'src/tools/job/execute.ts',
   'src/tools/job/presenter.ts',

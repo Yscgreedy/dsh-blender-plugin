@@ -17,7 +17,7 @@ function seeParameters(): Record<string, ToolParamDef> {
     framing: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description: '取景/视角参数（from/look_at/fit/lens/shading 等）',
+      description: '取景/视角参数（from/look_at/fit/roi/lens/shading 等）',
     },
     sequence: {
       type: 'json',
