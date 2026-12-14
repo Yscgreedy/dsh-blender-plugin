@@ -23,6 +23,20 @@ const CAMERA_MAX_SIZES = [544, 768, 1024, 1280]
 const DEFAULT_ASPECT = '16:9'
 
 const CUSTOM_ONLY = ['lens', 'ortho', 'ortho_scale', 'fit', 'fit_object'] as const
+
+/**
+ * 文档口径的 shading 枚举（docs/操作教程.md）。
+ *
+ * 现场 bug（Case 05）：这里原来把 shading 原样透传，worker 侧判
+ * `spec.get("shading") == "MATERIAL"`，于是 shading="material" 悄悄退化成
+ * Workbench SINGLE 灰模 —— 参数收下了、效果没生效、回执也不说。现在入参按枚举
+ * 归一（大小写不敏感），非法值直接 invalid_params，不静默、不猜近义词。
+ */
+const SHADING_VALUES = ['WIREFRAME', 'SOLID', 'MATERIAL', 'RENDERED'] as const
+export type Shading = (typeof SHADING_VALUES)[number]
+const SHADING_FIX =
+  'shading 只接受 WIREFRAME | SOLID | MATERIAL | RENDERED（大小写不敏感，会归一为大写）；' +
+  '要材质颜色给 MATERIAL，不给就按 Workbench 单色出图'
 const ASPECT_FIX =
   'aspect=1:1|4:3|16:9；max_size 必须是对应比例的固定档位（1:1: 544/768/1024/1280；4:3: 640/960/1280；16:9: 1024/1152/1280）'
 const VEC_FIX = '写法 from="7,-7,5" / "7, -7, 5" / [7,-7,5]（世界坐标 x,y,z，三个数字）'
@@ -89,12 +103,26 @@ export function dimsFor(aspect: string, maxSize?: unknown): Dims | null {
   return { aspect, maxSize: size, width: size, height: Math.round((size * ah) / aw) }
 }
 
-function invalidParams(message: string, fix: string): Failure {
+export function invalidParams(message: string, fix: string): Failure {
   return toolError('invalid_params', message, fix) as unknown as Failure
 }
 
 function has(v: unknown): boolean {
   return v !== undefined && v !== null && String(v).trim() !== ''
+}
+
+/**
+ * shading 归一：缺省 → undefined（不发明默认值）；大小写不敏感；
+ * 非法值 → 结构化 invalid_params（回显收到的值，不猜近义词）。
+ */
+export function normalizeShading(value: unknown): Shading | Failure | undefined {
+  if (!has(value)) return undefined
+  const upper = text(value).trim().toUpperCase()
+  for (const allowed of SHADING_VALUES) if (allowed === upper) return allowed
+  return invalidParams(
+    'shading 不合法：收到 ' + JSON.stringify(value) + '，只接受 ' + SHADING_VALUES.join(' | '),
+    SHADING_FIX,
+  )
 }
 
 /**
@@ -209,6 +237,8 @@ function buildSequence(
   if ('text' in dims) return dims
   const viewRejected = sequenceView(args, viewpoint)
   if (viewRejected) return viewRejected
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
   const vectors = viewpoint === 'custom' ? customVectors(args) : null
   if (vectors && 'text' in vectors) return vectors
   return {
@@ -220,7 +250,7 @@ function buildSequence(
     lens: args.lens === undefined ? undefined : Number(args.lens),
     ortho: args.ortho === undefined ? undefined : !!args.ortho,
     orthoScale: args.ortho_scale === undefined ? undefined : Number(args.ortho_scale),
-    shading: text(args.shading) || undefined,
+    shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     seconds: window.seconds,
     fps: window.fps,
@@ -236,6 +266,9 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
     )
   const rejected = rejectCustomOnly('camera', args)
   if (rejected) return rejected
+  // shading 也适用于相机视角（worker 侧相机出图走同一套 Workbench 参数）。
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
   // 反馈 6: camera used to reject aspect and always inherited the sensor ratio.
   // With aspect it renders at that ratio (Blender sensor fit, no distortion).
   if (has(args.aspect)) {
@@ -248,6 +281,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
       camera: cameraArg || undefined,
       dims,
       clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
+      shading,
       force: !!args.force,
     }
   }
@@ -263,6 +297,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
     viewpoint: 'camera',
     camera: cameraArg || undefined,
     clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
+    shading,
     force: !!args.force,
   }
 }
@@ -313,6 +348,8 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
     )
   const dims = dimsOrFailure(text(args.aspect).trim() || DEFAULT_ASPECT, args.max_size)
   if ('text' in dims) return dims
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
   const vectors = fit ? { from: [], lookAt: [] } : customVectors(args)
   if ('text' in vectors) return vectors
   return {
@@ -326,7 +363,7 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
     orthoScale: args.ortho_scale === undefined ? undefined : Number(args.ortho_scale),
     fit: fit || undefined,
     clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
-    shading: text(args.shading) || undefined,
+    shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     diagnostics: args.diagnostics === undefined ? undefined : !!args.diagnostics,
     force: !!args.force,
