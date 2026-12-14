@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from blockout.py; behavior preserved by the facade."""
+"""blockout 的 op 本体：base（模板 → primitive）、batch（多模型批量）、export（对已建场景补导）。"""
 from .common import *  # noqa: F401,F403
 from .templates import _dedupe_ids, _parse_export_opt, _parse_landmarks, _parse_part, _parse_render_opt, _template_parts
 from .geometry import _audit_objects, _bbox_bu, _bbox_mm, _export_objs, _render_views, _tris_base, _tris_eval

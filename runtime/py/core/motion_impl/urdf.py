@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from motion.py; behavior preserved by the facade."""
+"""运动域 · URDF 导出：关节树选择、类型 / 限位换算、网格写出与自检。"""
 from .common import *  # noqa: F401,F403
 
 

@@ -8,7 +8,7 @@ spec 字段：
     iterations / budget_ms      硬上限（必须给）
     interval                    每 tick 间隔秒（0 = 事件循环允许的最快速度）
     measure_every / minimize    测量频率 / 最小化还是最大化
-    patience                    平台期早停（v0.9.4）：连续这么多次 measure 没有刷新 best 就收工
+    patience                    平台期早停：连续这么多次 measure 没有刷新 best 就收工
                                 （0 = 关，默认关；stop_reason 记 "plateau"）。只影响"什么时候停"，
                                 不改每次迭代的行为 —— 实测 timer 地板 ≈5.7 ms/tick（176 tps），
                                 不做"动态调频率"（那个旋钮本来就是 measure_every）
@@ -32,7 +32,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("runner")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 def _clean(v):
     """把 ns 里的值转成可 JSON 化的形态（numpy 标量/数组、Vector 等）"""
     try:
@@ -158,7 +158,7 @@ def _track(st, spec, entry):
     prev = st["best"]
     if prev is None or (entry["score"] < prev["score"] if minimize else entry["score"] > prev["score"]):
         st["best"] = entry
-        st["last_improve_i"] = st["i"]      # v0.9.4：平台期判据只看"最后一次刷新 best 的迭代"
+        st["last_improve_i"] = st["i"]      # 平台期判据只看"最后一次刷新 best 的迭代"
     hist = st["history"]
     hist.append(entry["score"])
     if len(hist) > spec["history_max"]:
@@ -223,7 +223,7 @@ def _tick():
                          "t_ms": round((now - st["t0"]) * 1000.0, 1)}
                 st["last"] = entry["score"]
                 _track(st, spec, entry)
-                # v0.9.4：平台期早停 —— 只在"已经有 best"时判，避免 measure 一直没给 score 的循环被误杀
+                # 平台期早停 —— 只在"已经有 best"时判，避免 measure 一直没给 score 的循环被误杀
                 if (spec["patience"] > 0 and st["best"] is not None
                         and (st["i"] - int(st.get("last_improve_i") or 0)) >= spec["patience"]):
                     _finish(st, "plateau")
@@ -286,7 +286,7 @@ def dsh_loop_start(spec=None, **kw):
         "budget_ms": float(raw.get("budget_ms") or 10000),
         "interval": float(raw.get("interval") or 0.0),
         "measure_every": max(1, int(raw.get("measure_every") or 1)),
-        # v0.9.4平台期早停：连续 patience 次 measure 没刷新 best 就停（0 = 关，保持旧行为）
+        # 平台期早停：连续 patience 次 measure 没刷新 best 就停（0 = 关）
         "patience": max(0, int(raw.get("patience") or 0)),
         "minimize": bool(raw.get("minimize", True)),
         "top_k": int(raw.get("top_k") or 0),
@@ -313,7 +313,7 @@ def dsh_loop_start(spec=None, **kw):
             ns["np"] = _np
         except Exception:
             pass
-        # ★ 命名空间自引用（v1.0.3 修）：README / cookbook / 工具描述 / 食谱一律写 ns["params"] / ns["score"]，
+        # 命名空间自引用：README / cookbook / 工具描述 / 食谱一律写 ns["params"] / ns["score"]，
         #   而 exec(code, ns) 里 `ns` 这个名字**不会**自动存在 —— 少了这两行，step 第一行就
         #   NameError: name 'ns' is not defined，内环 1 个 tick 内 error 收工（best / board 全空）。
         #   实测（修复前）：start_ok=true → stop_reason="error" / i=0 / board_n=0（run-muu3oj9hlcjh）。
@@ -431,7 +431,7 @@ def _json_key(e):
 
 def dsh_loop_sync(spec=None, progress_path=None, stop_path=None, heartbeat_ms=500,
                   history=8, board=0, **kw):
-    """无头同步内环（v1.1.0）：不依赖 bpy.app.timers，阻塞跑完再返回。
+    """无头同步内环：不依赖 bpy.app.timers，阻塞跑完再返回。
 
     为什么需要：bpy.app.timers 在 blender -b 下不触发（runner selftest 一直手动 drive tick），
     而 GUI-only 的 loop 在 headless 主路径上不可用。这里复用 dsh_loop_start + _tick，
@@ -510,7 +510,7 @@ _K = kernel_or_none()
 def dsh_loop_selftest():
     """内环自检：真的起一次最小循环并**手动驱动 tick**（无头下 bpy.app.timers 不触发，所以直接调 st["timer"]）。
 
-    断言 measure 能拿到 `ns`、best 有值 —— 这正是 v1.0.3 修掉的回归：
+    断言 measure 能拿到 `ns`、best 有值 —— 缺了这条断言，命名空间回归会静默通过：
     旧版没有把 `ns` 绑进命名空间，文档贯用的 `ns["params"]` / `ns["score"]` 写法在第一个 tick 就
     NameError（循环 start_ok=true 但立刻 error 收工，best/board 全空）。旧自检只读 status/help、
     "不真起循环"，所以这条回归活了 6 个版本没人发现。
@@ -560,7 +560,7 @@ if _K is not None:
                        "help": dsh_loop_help, "bench": dsh_loop_bench,
         "sync": dsh_loop_sync, "selftest": dsh_loop_selftest})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
+# API 可调用化（93-B1/B2）：注册成 dict 子类实例，调用方拿到的已是解析好的 dict
 # 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
 # 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。

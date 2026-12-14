@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from blockout.py; behavior preserved by the facade."""
+"""blockout 的 refsheet 汇总 op：同机位视图、拼图与 refsheet.json，外加 selftest / help。"""
 from .common import *  # noqa: F401,F403
 from .templates import _parse_res
 from .geometry import _alpha_stats, _bbox_bu, _bbox_mm, _fit_camera, _make_sheet, _tan_half

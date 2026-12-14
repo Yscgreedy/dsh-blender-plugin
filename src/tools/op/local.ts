@@ -5,7 +5,7 @@
  * + 当前没有 ready 的 GUI 会话。三者缺一，行为与原来完全一致 —— 有会话就继续走 /plan
  * （GUI 优先），没 file 就继续要会话。
  *
- * 提交复用现有作业入口（POST /job 的 queue surface，与 blender_run action=submit 同一条门），
+ * 提交复用现有作业入口（POST /job 的 queue surface，与 blender_job action=submit 同一条门），
  * 不新增 HTTP 路由；op 名如何变成 Python 调用由 runtime/execution/local-op 决定。
  * 回执只说"作业已提交"：取回结果之前不是 pass，作业失败一律 degraded + evidence。
  */
@@ -25,7 +25,7 @@ import { requireReadySession } from '../shared/session.js'
 
 const LF = String.fromCharCode(10)
 const BLEND_END = '.blend'
-/** Gateway 不可达时的补救建议（与 blender_run 同一条提示，不各写一份）。 */
+/** Gateway 不可达时的补救建议（与 blender_job 同一条提示，不各写一份）。 */
 const LOCAL_LANE_HINT =
   'blender_session action=doctor 看 Gateway/addon；或 blender_job action=list 查作业是否已建'
 
@@ -65,7 +65,7 @@ function missingFile(file: string, hint: string): ResolvedFile {
 /**
  * args.file 预检：扩展名必须是 .blend，必须真的存在。
  *
- * 相对路径按会话工作区根解析（与 blender_run 的 file 同一口径）；解析不到就报
+ * 相对路径按会话工作区根解析（与 blender_job 的 file 同一口径）；解析不到就报
  * invalid_params 并列出试过的路径 —— 不静默转 headless，也不让 Blender 起来才报错。
  */
 export function resolveBlendFile(file: string, exec: unknown, ctx: HostContext): ResolvedFile {
@@ -112,7 +112,7 @@ export function opPayloadOf(payload: Record<string, unknown>): Record<string, un
   return out
 }
 
-/** 车道提交：复用 queue surface（与 blender_run submit 同一条门，不新增路由）。 */
+/** 车道提交：复用 queue surface（与 blender_job submit 同一条门，不新增路由）。 */
 async function submitLocalJob(input: {
   port: number
   op: string
@@ -122,7 +122,7 @@ async function submitLocalJob(input: {
   ctx: HostContext
 }): Promise<Record<string, unknown>> {
   const view = workspaceRoots(input.exec, input.ctx)
-  // 提交体与 blender_run 同源（shared/queue-job.ts）：surface / op=submit 只在那里写一次。
+  // 提交体与 blender_job 同源（shared/queue-job.ts）：surface / op=submit 只在那里写一次。
   const fields: Record<string, unknown> = {
     kind: 'headless',
     file: input.file,

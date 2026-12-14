@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from imgtools.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .analysis import _norm_roi, _rnd
 from .contour import _circle_from_hole, _holes_of

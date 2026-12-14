@@ -1,9 +1,8 @@
-// 3.1 GUI session registry: ownership, scope grants, presence, and the
-// session-level guard used by every Gateway write route.
+// GUI session registry: ownership, scope grants, presence, and the session-level guard every
+// Gateway write route goes through.
 //
-// This is intentionally in-memory: the Gateway owns the live process/session
-// state, and a Gateway restart recreates it from addon handshakes. No scene data
-// is stored here; presence only keeps caller-visible view poses and labels.
+// Intentionally in-memory: a Gateway restart rebuilds it from addon handshakes. No scene data
+// lives here — presence only keeps caller-visible view poses and labels.
 
 import { availabilityFailure } from '../availability.js'
 import type { AvailabilityFailure } from '../availability.js'
@@ -11,22 +10,16 @@ import type { ScopeSpec } from './scopes.js'
 import type { DisplayInstance, DisplayProvider } from '../../display/types.js'
 
 /**
- * Main-agent ownership TTL. Field retest: a main agent that attaches and then
- * waits ~10 minutes for a subagent lost ownership at 120 s — status showed
- * owner=null while grants still said session_in_use. A main session may sit idle
- * for a whole subagent round, so the TTL is 30 min; subagents keep their 30 s
- * stale window, and a same-host main can always force-release a dead one.
+ * Main-agent ownership TTL. A main agent that attaches then waits for a subagent round lost
+ * ownership at the old 120 s (status said owner=null while grants still said session_in_use),
+ * so it gets 30 min; subagents keep their 30 s window and a same-host main can force-release.
  */
 export const OWNER_TTL_MS = 1_800_000
 export const OWNER_HEARTBEAT_MS = 30_000
 /**
- * A subagent owner is reclaimed much faster than a main agent.
- *
- * field report 3.2.0-alpha.1（问题 2）: a subagent crashed mid-probe and its lease stayed
- * on the GUI session; every later attach/release (even force=true) answered
- * session_in_use until DSH was restarted. A subagent is short-lived and calls its
- * tools continuously, so 30 s without a call is evidence it is gone. A main agent
- * may legitimately sit idle for a whole subagent round, so it keeps 30 min.
+ * A subagent owner is reclaimed much faster than a main agent: it is short-lived and calls tools
+ * continuously, so 30 s of silence means it is gone. One that crashed mid-probe otherwise kept
+ * answering session_in_use (even force=true) until DSH restarted.
  */
 export const OWNER_STALE_SUBAGENT_MS = 30_000
 /** Default grant lifetime (10 min) and the hard cap a caller may request. */
@@ -94,10 +87,9 @@ export interface HumanEdit {
   revision: number
   at: number
   /**
-   * Known membership reported by the add-on (#27): for an object record the
-   * collections it belongs to, for a collection record its member objects. It is
-   * what makes the human_modified intersection object-level instead of
-   * "the whole scene was touched": a member conflicts, a sibling does not.
+   * Membership reported by the add-on: for an object record its collections, for a collection
+   * record its members. This is what keeps the human_modified intersection object-level — a
+   * member conflicts, a sibling does not.
    */
   members?: string[]
   /** Why the Gateway classified this record as data (add-on evidence + host decision). */
@@ -109,10 +101,9 @@ export interface HumanEdit {
 }
 
 /**
- * One record the Gateway **observed but does not block on** (#27 review G1):
- * updates produced inside an agent command window, or add-on records whose
- * evidence says "observation". They stay visible so a human edit that raced an
- * agent command is not silently lost, and the policy can tighten later.
+ * A record the Gateway observed but does not block on: edits produced inside an agent command
+ * window, or add-on records whose evidence says "observation". They stay visible so a human edit
+ * that raced an agent command is not silently lost.
  */
 export interface HumanObserved {
   kind: HumanEditKind | 'view'
@@ -157,34 +148,28 @@ export interface Owner {
   role?: 'main' | 'subagent'
   parentAgentId?: string
   /**
-   * Per-record stale window override (S-6).
-   *
-   * The role default answers "what kind of agent owns this"; it cannot answer
-   * "what is this owner doing right now". A subagent that started its own
-   * virtual-gui keeps working through a 120 s blender_run wait, so that record
-   * carries a 5 min window instead of the generic 30 s. Absent = role default,
-   * and every consumer (prune, receipts, stale_after_ms) reads it through
-   * ownerStaleMs so they can never disagree.
+   * Per-record stale window override. The role default answers "what kind of agent owns this",
+   * not "what is it doing right now": a subagent holding the virtual-gui it started works
+   * through a 120 s tool wait, so that record gets 5 min instead of 30 s. Absent = role default.
+   * Every consumer (prune, receipts, stale_after_ms) reads it through ownerStaleMs, so they
+   * cannot disagree.
    */
   staleMs?: number
 }
 
 /**
- * Post-ready budget verdict for one virtual-gui session (S-5b).
+ * Post-ready budget verdict for one virtual-gui session.
  *
- * Admission is a prediction made before the spawn; five seconds after the window
- * is ready the same budget is re-run with the free memory of that moment and the
- * instance count that now includes it. When it no longer holds, the verdict is
- * recorded here and nowhere else: the instance keeps running (a scene lives in
- * it), and the field is what makes the next admission and the session view speak
- * from measurement instead of the pre-spawn estimate.
+ * Admission is a pre-spawn prediction; five seconds after the window is ready the same budget is
+ * re-run with the free memory of that moment and the instance count that now includes it. The
+ * verdict is recorded here and nowhere else: the instance keeps running (a scene lives in it),
+ * and this field is what lets the next admission and the session view speak from measurement.
  */
 export interface SessionDegradation {
   /**
-   * Why the instance is over budget. Only memory pressure is a degradation: a
-   * 'limit' verdict would just mean the operator's own virtualGuiMax cap is doing
-   * its job (every session would be branded degraded at limit=1), so that case is
-   * not recorded — the cap is visible in `limit` and in the admission receipt.
+   * Why the instance is over budget. Only memory pressure counts: a 'limit' verdict just means
+   * virtualGuiMax is doing its job (at limit=1 every session would be branded degraded), so it is
+   * not recorded — the cap is already visible in `limit` and the admission receipt.
    */
   reason: 'memory'
   /** When the recheck ran (epoch ms). */
@@ -198,12 +183,11 @@ export interface SessionDegradation {
 }
 
 /**
- * The human-side signals of one session, redacted to names/revisions.
+ * Human-side signals of one session, redacted to names/revisions.
  *
- * Two different questions, two different keys: `humanModified` is "what the human
- * changed and an agent must re-read", `humanLocked` is "what the human fenced off"
- * (#27). Kept out of `sessionView` so its body stays a projection list, not a
- * nested formatter.
+ * Two questions, two keys: `humanModified` = what the human changed and an agent must re-read,
+ * `humanLocked` = what the human fenced off. Kept out of `sessionView` so that body stays a
+ * projection list instead of a nested formatter.
  */
 function humanSignalView(s: SessionRecord): {
   humanLocked: Record<string, unknown> | null
@@ -337,10 +321,9 @@ export function callerMatchesHolder(holder: CallerIdentity, c: CallerIdentity): 
 /**
  * Record one caller as the owner.
  *
- * `staleMs` overrides the role default for this record only (see
- * Owner.staleMs); omit it to keep 30 min for a main agent / 30 s for a subagent.
- * A non-positive or non-numeric override is ignored rather than written, so a
- * bad caller value can never produce a zero-length window.
+ * `staleMs` overrides the role default for this record only (see Owner.staleMs). A non-positive
+ * or non-numeric override is dropped rather than written, so a bad caller value can never
+ * produce a zero-length window.
  */
 export function ownerOf(c: CallerIdentity, staleMs?: number): Owner {
   const override = Number(staleMs)
@@ -368,10 +351,9 @@ export function sameHost(owner: Owner | null, c: CallerIdentity): boolean {
 /**
  * Family = the owner's own DSH session, or a subagent whose parent is that owner.
  *
- * DSH gives a subagent its own dshSessionId (field report 问题 1), so ownerMatches()
- * alone locks every subagent out. The parent link is the honest evidence that this
- * caller works for the same user in the same workspace; it grants read + viewer
- * presence, never a write.
+ * DSH gives a subagent its own dshSessionId, so ownerMatches() alone locks every subagent out.
+ * The parent link is evidence that this caller works for the same user in the same workspace;
+ * it grants read + viewer presence, never a write.
  */
 export function inOwnerFamily(owner: Owner | null, c: CallerIdentity): boolean {
   if (!owner || !sameHost(owner, c)) return false
@@ -388,12 +370,10 @@ export function readableBy(owner: Owner | null, c: CallerIdentity): boolean {
 }
 
 /**
- * Liveness window for one owner record.
- *
- * The record's own override wins (S-6: a subagent holds the virtual-gui it
- * started for 5 min across a long job wait), then the role default (subagent
- * 30 s / main 30 min). prune, release, status and stale_after_ms all ask here,
- * so the reclaim rule and the receipt always describe the same window.
+ * Liveness window for one owner record: the record's own override wins (a subagent holds the
+ * virtual-gui it started for 5 min across a long job wait), then the role default (subagent 30 s /
+ * main 30 min). prune, release, status and stale_after_ms all ask here, so the reclaim rule and
+ * the receipt always describe the same window.
  */
 export function ownerStaleMs(owner: Owner | null): number {
   const override = Number(owner?.staleMs)
@@ -454,8 +434,8 @@ export function grantView(g: GrantRecord): Record<string, unknown> {
     grantedBy: callerView(g.grantedBy),
     scopes: g.scopes,
     createdAt: g.createdAt,
-    // 台账 B：续期就是一次“在用”的证据 —— crew[].last_write_at 直接用这个心跳，
-    // 不再退回 createdAt（additive：既有字段与顺序不变）。
+    // 续期就是一次「在用」的证据：crew[].last_write_at 直接用这个心跳，不退回 createdAt
+    // （additive：既有字段与顺序不变）。
     heartbeatAt: g.heartbeatAt,
     expiresAt: g.expiresAt,
     expiresInMs: Math.max(0, g.expiresAt - Date.now()),
@@ -463,8 +443,8 @@ export function grantView(g: GrantRecord): Record<string, unknown> {
 }
 
 /**
- * 反馈 2（修正）: the complaint was not "no reclaim at all" but "15-20
- * minutes with no visible contract". Age + threshold make the countdown mechanical.
+ * Reclaim has to be visible while it happens: the complaint was never "no reclaim at all" but
+ * "15-20 minutes with no contract". Age + threshold make the countdown mechanical.
  */
 function ownerViewOf(s: SessionRecord): Record<string, unknown> | null {
   if (!s.owner) return null

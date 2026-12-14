@@ -5,7 +5,7 @@
  *
  * 断言：
  *   ① src/index.ts ≤ 150 行，且只含 import / export（可选 apply(...) 调用）——不得有业务逻辑；
- *   ② 6 个模型 tool handler 全部下沉到 src/tools/<tool>/index.ts（3.1 六工具面），
+ *   ② 7 个模型 tool handler 全部下沉到 src/tools/<tool>/index.ts，
  *      名称集合与 tests/fixtures/capability.lock.json 一致；
  *   ③ 架构文件全部存在；
  *   ④ src 内部相对 import 图无环（.js 说明符映射回 .ts）；

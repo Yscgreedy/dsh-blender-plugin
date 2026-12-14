@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from blockout.py; behavior preserved by the facade."""
+"""blockout 的场景呈现（turntable / refsheet 共用）：呈现状态存取、Workbench 环境、相机轨道、内置 FFMPEG 与外部 ffmpeg 两条出片路径。"""
 import subprocess
 from .common import *  # noqa: F401,F403
 from .templates import _parse_res

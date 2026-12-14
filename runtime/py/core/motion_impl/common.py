@@ -78,7 +78,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("motion")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 _kernel = kernel_or_none
 
 

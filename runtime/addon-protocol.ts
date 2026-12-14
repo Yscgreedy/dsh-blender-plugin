@@ -1,10 +1,9 @@
 /**
- * addon 协议 —— 只支持本仓 `DSH Blender Bridge` 的**扁平协议**（v2.3 起）。
+ * addon 协议 —— 只支持本仓 `DSH Blender Bridge` 的扁平协议。
  *
- * 历史（已删除）：v2.0 之前还支持上游 `MCP for Blender`（模块 `blender_mcp`）与
- * harveyxiacn `blender_mcp_addon`（category-action 协议）。v2.3 起选中/集合/activity
- * 都依赖本仓 addon v1.8，继续兼容旧 addon 只会让用户拿到"模型工具能用、新功能永远不可用"
- * 的半残状态，因此**旧 addon 支持与双名回退全部删除**；用户必须使用本仓 addon。
+ * 没有上游 `MCP for Blender` / harveyxiacn `blender_mcp_addon` 的 category-action 协议，
+ * 也没有双名回退：选中/集合/activity 都依赖本仓 addon v1.8，只兼容一半只会让用户拿到
+ * 「模型工具能用、新功能永远不可用」的半残状态。用户必须使用本仓 addon。
  *
  * 协议形状（扁平 / 无分帧）：
  *   请求  {"type":"get_scene_info","params":{}}
@@ -60,7 +59,7 @@ export const PROTOCOL_IDS = Object.keys(PROTOCOLS)
 
 /**
  * 探一次：发扁平 ping，有 JSON 回包即证明对面是本仓 addon。
- * @returns {Promise<{id:string, ms:number}|null>} null = addon 不在 / 端口不通
+ * 返回 null = addon 不在 / 端口不通。
  */
 export async function detectProtocol(
   host: string,
@@ -112,7 +111,6 @@ export function resetProtocolCache() {
 
 /**
  * 得到实际要用的协议描述符。只支持扁平协议 —— `prefer` 参数仅为兼容旧调用点，直接忽略。
- * @returns {Promise<{proto:object, from:'config'}>}
  */
 export interface ProtocolInfo {
   proto: AddonProtocol

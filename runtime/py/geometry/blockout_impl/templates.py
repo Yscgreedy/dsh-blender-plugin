@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from blockout.py; behavior preserved by the facade."""
+"""blockout 的内置比例模板（humanoid / vehicle，mm）与入参解析（parts / views / render / export）。"""
 from .common import *  # noqa: F401,F403
 
 

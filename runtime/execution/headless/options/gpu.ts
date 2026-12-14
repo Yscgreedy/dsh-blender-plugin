@@ -11,13 +11,13 @@ export interface HeadlessPreload {
 }
 
 export function buildHeadlessPreload(opts: HeadlessOpts, deps: HeadlessDeps): HeadlessPreload {
-  // preload: 把 runtime 里的 python 模块（view/perf/runner/contract/planner...）源码拼进脚本开头
+  // 把 runtime/py 里的模块源码拼进脚本开头（view/perf/runner/contract/planner…）
   const mods: unknown[] = Array.isArray(opts.preload)
     ? opts.preload
     : opts.preload
       ? String(opts.preload).split(',')
       : []
-  // ---- v0.9.3：shots=[…] 多视角渲染一体化 —— 自动带上 qc_render（渲染 harness 就在里面）
+  // shots=[…] 多视角渲染：自动补 qc_render（渲染 harness 在该模块里）
   const shotsSpec: Record<string, unknown> | null = Array.isArray(opts.shots)
     ? { views: opts.shots }
     : opts.shots && typeof opts.shots === 'object'
@@ -30,7 +30,7 @@ export function buildHeadlessPreload(opts: HeadlessOpts, deps: HeadlessDeps): He
   for (const m of mods) {
     const name = String(m).trim().replace(/\.py$/, '')
     if (!name) continue
-    // 同作业层，取 runtime/py/<domain>/ 的真实文件（旧路径是 shim）。
+    // 取 runtime/py/<domain>/ 下的真实模块文件，不走 shim。
     const f = pyModuleFile(name)
     if (!fs.existsSync(f)) throw new Error('preload 找不到模块：' + name + '（' + f + '）')
     pre += deps.preloadChunk(name) + '\n'
@@ -46,7 +46,7 @@ export interface HeadlessEngine {
 }
 
 export function buildEnginePrelude(opts: HeadlessOpts): HeadlessEngine {
-  // ---- 引擎前导（v0.8.0）：默认 eevee + 光追；可选 cycles / keep（向后兼容 gpu:"false"=keep）
+  // 引擎前导：默认 eevee + 光追，可选 cycles / keep；gpu:"false" 仍按 keep 处理。
   const engineMode = String(
     opts.engine === undefined || opts.engine === null ? 'eevee' : opts.engine,
   ).toLowerCase()

@@ -106,7 +106,7 @@ export function readModuleSource(name: string): string {
   return fs.readFileSync(pyModuleFile(name), 'utf8')
 }
 /**
- * v0.9.1（93-B3）：脚本路径解析。headless 的 `file=` 语义是 **.blend**（老成员误传 .py 会拿到
+ * 脚本路径解析。headless 的 `file=` 语义是 **.blend**（老成员误传 .py 会拿到
  * `File format is not supported`），现在：显式 `scriptFile=` 收 .py；`file=` 传 .py 时自动改当脚本并给提示。
  * Windows 路径（D:\ 或 \\wsl.localhost\）与 WSL 路径（/home/...）都能收。
  */
@@ -116,7 +116,7 @@ export function readScriptPath(p: unknown): { win: string; wsl: string } {
   return { win: isWin ? s : wslToWin(s), wsl: isWin ? winToWsl(s) : s }
 }
 /**
- * v0.9.0：preload 多个模块必须各占一个命名空间。
+ * preload 多个模块必须各占一个命名空间。
  * 旧实现把多个模块源码**拼进同一个 globals**，而每个 runtime 模块都定义 _j/_kernel/_store/_now →
  * 后一个模块把前一个的 helper 顶掉。实测 `preload="txn,deliver"` 直接把 txn 打崩（KeyError: 'marks'）。
  * 做法：每个模块 exec 到自己的 dict；私有名（_ 开头）不外泄，公开名与常用 import 照旧拷回 globals
@@ -342,7 +342,7 @@ const ensureGenerator = (d: KernelIoDeps) =>
 // geo：bootstrap 里已常驻（P2-8 的默认集合），但 plan 路由仍要一个 ensure —— 幂等，已在则直接返回。
 const ensureGeo = (d: KernelIoDeps) =>
   injectModule(d, needFile(GEO_PATH, 'geo'), 'GEO_READY', 'GEO_VERSION')
-// v0.9.6（上游整合）：五个新模块都走 needFile —— 还没落盘时给清楚的错，而不是 ENOENT
+// 五个新模块都走 needFile —— 还没落盘时给清楚的错，而不是 ENOENT
 const ensureSculpt = (d: KernelIoDeps) =>
   injectModule(d, needFile(SCULPT_PATH, 'sculpt'), 'SCULPT_READY', 'SCULPT_VERSION')
 const ensureFix = (d: KernelIoDeps) =>

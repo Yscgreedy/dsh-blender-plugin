@@ -59,7 +59,7 @@ import time as time
 
 import bpy
 import bmesh
-import numpy as np  # noqa: F401  # re-exported to the split blockout modules
+import numpy as np  # noqa: F401  # 同包模块经 common 取 np（re-export）
 from mathutils import Euler as Euler, Matrix, Vector as Vector
 from dsh_kernel_boot import require_kit, kernel_or_none
 

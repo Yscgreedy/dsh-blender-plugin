@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from surface_orig.py; behavior preserved by the facade."""
+"""surface 的公开 op 装配点：M3 fit / M5 blend / offset 的包装（后端字段如实标 approximate）、GLB 导出、M4 自检与注册。"""
 from .advmath import fit_loft_sections, offset_vertices
 from .common import *  # noqa: F401,F403
 from .objects import (_bbox_mm, _create_object, _faces_to_tris, _mm_mesh_from_source,

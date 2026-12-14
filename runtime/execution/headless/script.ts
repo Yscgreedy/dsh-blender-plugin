@@ -18,20 +18,17 @@ export interface BuiltHeadlessScript {
   sp: ReturnType<typeof writeHeadlessScript> | null
 }
 
-/**
- * Assemble the Python prelude/body and Blender argv. Pure string construction except for
- * the temporary script file written by writeHeadlessScript (which is the staging seam).
- */
+/** 拼 Python 前导/主体与 Blender argv；除 writeHeadlessScript 落临时脚本（staging 接缝）外纯字符串构造。 */
 export function buildHeadlessScript(p: PreparedHeadless): BuiltHeadlessScript {
   const opts = p.opts
   const headParts: string[] = []
-  // ---- v0.9.1（93-B4）：env 注入必须在 K 内核之前 —— PATH_HELPERS 里的 K.args/K.run_id 是从 os.environ 读的，
-  // 而 WSL→Windows 的 env 跨界不可靠（实测 DSH_* 会被吃掉）→ 直接在脚本里 setdefault 一遍。
+  // env 注入必须排在 K 内核之前：PATH_HELPERS 的 K.args/K.run_id 读的是 os.environ，而 WSL→Windows
+  // 的 env 跨界不可靠（实测 DSH_* 会被吃掉），所以在脚本里再 setdefault 一遍。
   headParts.push(envPrelude(p.envPairs))
   if (opts.bootstrap !== false) headParts.push(KERNEL_BOOTSTRAP)
   headParts.push('_dsh_stage_emit("engine-prelude")')
-  // 基线：记下进入脚本前的 render.filepath（--factory-startup 的默认值本身就是 '/tmp\\' 这类
-  // POSIX 串）—— 只有**脚本把它改成了 POSIX 绝对路径**才值得报警，否则全是假阳性。
+  // 基线 render.filepath：--factory-startup 的默认值本身就是 '/tmp\\' 这类 POSIX 串，
+  // 只有脚本把它改成 POSIX 绝对路径才值得报警，否则全是假阳性。
   headParts.push(
     [
       'try:',
@@ -41,7 +38,7 @@ export function buildHeadlessScript(p: PreparedHeadless): BuiltHeadlessScript {
     ].join(String.fromCharCode(10)),
   )
   if (p.gpuPre) headParts.push(p.gpuPre)
-  // v0.8.10：workdir → 脚本内 chdir + sys.path 首位（Blender 是 Windows 进程，必须过 K.win_path）
+  // workdir → 脚本内 chdir + sys.path 首位（Blender 是 Windows 进程，路径必须过 K.win_path）
   if (opts.workdir) headParts.push(workdirBlock(slipFixPath(String(opts.workdir), null)))
   if (p.scriptFileInfo) headParts.push(scriptFileBlock(p.scriptFileInfo.resolved))
   const expectPre = p.exp
@@ -62,7 +59,7 @@ export function buildHeadlessScript(p: PreparedHeadless): BuiltHeadlessScript {
       ].join(String.fromCharCode(10))
     : ''
   const NL = String.fromCharCode(10)
-  // v0.9.3：shots 走 qc_render_views —— outdir 用 Windows 形态（Blender 侧），其余键由调用方定
+  // shots 走 qc_render_views：outdir 用 Windows 形态（Blender 侧），其余键由调用方定
   const shotsPre = p.shotsWanted
     ? shotsBlock(
         Object.assign({ engine: 'keep', lock: true, warmup: true, tag: 'shot' }, p.shotsSpec, {
@@ -89,8 +86,8 @@ export function buildHeadlessScript(p: PreparedHeadless): BuiltHeadlessScript {
         '_dsh_stage_emit("done")' +
         NL
       : ''
-  // F-14：done 之后冲刷 stdout/stderr 再 os._exit(0)（跳过 Blender 退出拆解；hardExit=false 回旧行为）。
-  // 空 body 不追加（与 2745 的 `if (body)` 同守卫）：无脚本的运行不该凭空多出一个"只有退出行"的 --python。
+  // done 之后冲刷 stdout/stderr 再 os._exit(0)，跳过 Blender 的退出拆解；hardExit=false 走普通退出。
+  // 空 body 不追加（与下面的 if (body) 同守卫）：无脚本的运行不该凭空多出一个「只有退出行」的 --python。
   if (body) body += hardExitSyncTail(opts, NL)
   const args: string[] = ['-b']
   if (p.fileOpt && !p.fileLooksPython) args.push(wslToWin(String(p.fileOpt)))

@@ -67,7 +67,7 @@ if _K is not None:
                          "selftest": motion_selftest, "reset": motion_reset,
                          "ops": motion_ops})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
+# API 可调用化（93-B1/B2）：注册成 dict 子类实例，调用方拿到的已是解析好的 dict
 # 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
 # 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。

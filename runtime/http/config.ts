@@ -58,7 +58,7 @@ export const stats: HttpStats = {
   startedAt: Date.now(),
 }
 
-/** v0.9.4：各路由最近 20 次耗时的 p50/p95 —— 只观测，不自动重启。 */
+/** 各路由最近 20 次耗时的 p50/p95 —— 只观测，不自动重启。 */
 const RTT_N = 20
 export const RTT: Record<string, number[]> = {
   frame: [],

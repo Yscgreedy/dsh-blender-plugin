@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from qc.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .pnggif import _gif_first_frame
 from .align import qc_align_iou

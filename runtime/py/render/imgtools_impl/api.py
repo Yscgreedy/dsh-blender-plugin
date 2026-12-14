@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from imgtools.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .ops_basic import img_annotate, img_crop, img_diff, img_rectify, img_scan
 from .hough import _fit_scale, _parse_known_lengths, _spec_px

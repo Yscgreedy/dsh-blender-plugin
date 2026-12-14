@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""DSH 网格体检（v0.9.1）+ 同名资源审计—— 把"脚本能判的对错"变成一等公民。
+"""DSH 网格体检 + 同名资源审计 —— 把"脚本能判的对错"变成一等公民。
 
 为什么有它（外部反馈 00-G-1 / 93 §4）：airframe-smith 自己写了 af_geom.validate()，**抓到翼盒 13 处自交、
 前缘襟翼 39 处零面积面、P03 非流形 56 边、雷达罩环点数 60 vs 78 不一致**；没有它会把这些带进权威场景，返工更晚。
 sys-smith / qc-smith 各自也造了一遍。这里收敛成通用能力。
 
-v0.9.1（rifle-build《93 反馈》）：**文件级算子** —— 不再"什么都得先在会话里注册"。
+**文件级算子**（rifle-build《93 反馈》）：不再"什么都得先在会话里注册"。
     audit_overlap       跨件/跨文件 面-对重叠（pairs / pair_count / intersection_bbox / per_object）
     audit_interference  跨件/跨文件 交集体体积 mm³（Monte-Carlo 射线奇偶，不用 bpy boolean）
     audit_connectivity / audit_gate / audit_measure 全部新增 file=<.blend>（临时加载 → 跑 → finally 删净）
@@ -19,7 +19,7 @@ API 挂 K.dsh_audit_api；入口：
     blender_op(op="audit_connectivity", args={file:".../07_handguard.blend"})
     blender_op(op="audit_duplicates")
     blender_op(op="audit_purge_orphans")      # users==0 的灯/相机/网格/材质/图像
-无头里也可 preload="audit" 后直接 K.dsh_audit_api["mesh"]({...})，或 K.dsh_audit_api("mesh", {...})（v0.9.1 起
+无头里也可 preload="audit" 后直接 K.dsh_audit_api["mesh"]({...})，或 K.dsh_audit_api("mesh", {...})（
 dict 子类可调用，返回已解析的 dict；api["dispatch"](op, json_str) 仍返回 str —— 引擎契约不变）。
 
 **硬规则**：对象集合里 0 个 mesh ⇒ ok=false（外部反馈的"静默空产出"事故就在这一条上）；
@@ -39,7 +39,7 @@ AUDIT_VERSION = 3
 _KIT = require_kit("audit")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 
 # 批量射线内核 helper（全仓唯一的 ray_cast 循环；本域内是普通 import）
 from ..raycast_batch import ON_SURFACE_COUNT, ds_ray_parity  # noqa: E402
@@ -49,7 +49,7 @@ _kernel = kernel_or_none
 
 
 def _tris(me):
-    # v2.6.1（性能实测，太空电梯 137k 面）：逐面 len(p.vertices) 走 RNA 要 54–59 ms；
+    # 性能实测（太空电梯 137k 面）：逐面 len(p.vertices) 走 RNA 要 54–59 ms；
     # 先把 loop_total 批量读进 list 再求和只要 14–15 ms（约 3.8×）。小网格保留原路径，避免固定开销。
     n = len(me.polygons)
     if n == 0:
@@ -84,7 +84,7 @@ def _bounds(objs):
 def _pick(objects=None, scope=None):
     """挑对象：objects=[名字] 优先；否则 scope（集合名）里的；再否则全场景可见 mesh。
 
-    容错（v0.8.10）：把 {"objects": [...]} 这样的包装字典直接传进来也能用 —— 别让参数作用域坑再咬人。
+    容错：把 {"objects": [...]} 这样的包装字典直接传进来也能用 —— 别让参数作用域坑再咬人。
     """
     if isinstance(objects, dict):
         _w = objects
@@ -315,7 +315,7 @@ def _shell_verdict(shells, ambiguous):
 
 
 def _shell_normals(bm):
-    """逐连通壳判朝向（v0.9.6 复审修复）。
+    """逐连通壳判朝向。
 
     为什么不能只看整体有符号体积：`bm.calc_volume(signed=True)` 把所有壳**相加** ——
     一个大的正向壳（+8）配一个分离的小反向壳（−1），总和仍是 +7 > 0，于是"法线朝外"被误报为真。
@@ -357,15 +357,11 @@ def _shells_brief(shells, limit=12):
                      "nested": bool(s.get("nested")), "relation": s.get("relation") or "",
                      "state": s.get("state")})
     return rows
-#         * 大网格：超上限一律 analyzed=false；**未分析绝不能读成已连通**
-#         * 单位：所有 mm 口径阈值按场景 scale_length 换算，返回里带 units 块
-# ============================================================================
+
 
 VISIBLE_SPAN_FRACTION = 0.01
 MICRO_GAP_MM = 0.3
 CONN_MAX_TRIS = 0                # **0 = 不设上限（默认全跑）**；显式 env DSH_CONN_MAX_TRIS / 参数 max_tris 才启用
-
-
 
 
 __all__ = [name for name in list(globals()) if not name.startswith("__")]

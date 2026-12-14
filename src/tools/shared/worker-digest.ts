@@ -1,5 +1,5 @@
 /**
- * blender_run action=worker 的 digest / exec 回执（从 worker.ts 拆出，保持单文件行预算）。
+ * 热无头 Worker（target=worker）的 digest / exec 回执（从 worker.ts 拆出，保持单文件行预算）。
  *
  * 工单 7 的口径不变：auto_restore / restore_applied 恒为 false —— 本插件从不自动回滚；
  * changed 只看内容哈希（digest_before !== digest_after），不看 mtime。

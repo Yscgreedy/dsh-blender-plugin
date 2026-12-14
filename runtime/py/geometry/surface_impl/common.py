@@ -39,7 +39,7 @@ import bpy as bpy
 import numpy as np
 from dsh_kernel_boot import kernel_or_none, require_kit
 
-SURFACE_VERSION = 2   # 2：M3 fit / M5 blend+offset 从"诚实拒绝"变为纯 numpy 近似（quality=approximate）
+SURFACE_VERSION = 2   # 2：M3 fit / M5 blend+offset 是纯 numpy 近似（回执 quality=approximate）
 KINDS = ("loft", "sweep", "patch")
 CONTINUITY = ("G0", "G1", "G2")
 ORIENTATIONS = ("auto", "up_z", "up_y", "fixed")

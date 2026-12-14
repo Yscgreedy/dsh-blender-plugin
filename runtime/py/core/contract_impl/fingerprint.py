@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Split from contract.py; behavior preserved by the facade."""
+"""契约域 · 指纹与证据账本：几何指纹、漂移降级、evidence / ledger / verify 三态、Markdown 报告。"""
 from .common import *  # noqa: F401,F403
 
-
-# ---------------------------------------------------------------- 几何指纹 / 判定漂移（v0.9.0）
 
 def _r4(x):
     try:
@@ -148,7 +146,7 @@ def c_evidence(label, view=None, note="", objects=None, scope=None):
     if not info.get("ok"):
         return _j({"ok": False, "error": info})
     h = hashlib.md5(open(path, "rb").read()).hexdigest()
-    # v0.9.0：证据绑几何指纹 —— 源一改，这条证据自动被 ledger 判 stale
+    # 证据绑几何指纹 —— 源一改，这条证据自动被 ledger 判 stale
     fp = _fingerprint(objects, scope)
     fp_objs = ([str(x) for x in (objects if isinstance(objects, (list, tuple)) else [objects])]
                if objects else None)
@@ -242,7 +240,7 @@ def c_verify(conn_id, err=None, tolerance=None, identifiable=None, probe_err=Non
         return _j({"ok": False, "error": "至少要给 err+tolerance 或 probe_err+probe_tolerance"})
     ev = [{"label": e["label"], "md5": e["md5"], "path": e["path"]} for e in st["evidence"]
           if not evidence_labels or e["label"] in evidence_labels]
-    # v0.9.0：判定绑 bbox 快照 → 之后几何漂移（中心>10%对角线 / 尺寸>20%）会自动降级为 unresolved
+    # 判定绑 bbox 快照 → 之后几何漂移（中心>10%对角线 / 尺寸>20%）会自动降级为 unresolved
     drifted, drift_detail = _drift_of(conn)
     if drifted:
         why.append("注意：上一版判定的几何已漂移（%s）→ 本次为重判" % drift_detail.get("why"))
@@ -338,9 +336,7 @@ def c_report(path=None):
     return _j({"ok": True, "path": None, "text": text})
 
 
-# ============================================================================
-# v0.9.0：装配级判据（配合门 / 装配特征库 / 干涉报告）
-# ----------------------------------------------------------------------------
+# 装配级判据（配合门 / 装配特征库 / 干涉报告）
 # 来源：SpatiaOS/Procedura（MIT）
 #   * src/motion/geometry.ts —— analyzeContactRegion / analyzeMateRegistration / computeMeshVolume
 #   * OpenSCAD lib/assembly.scad —— 9 个配合特征 + asm_fit 四档 + asm_lead + ISO 273 间隙孔

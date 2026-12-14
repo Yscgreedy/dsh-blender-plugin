@@ -1,14 +1,10 @@
 /**
- * 声明式 env schema —— DSH_BLENDER_* 的唯一真源。
+ * 声明式 env schema —— DSH_BLENDER_* 的唯一真源（只解决「读了没声明的键」，不解决顺序）。
  *
- * 待办收益审计（docs/待办收益审计-2026-11-30.md）把「配置看着对但不生效」归到两件事：解析顺序
- * 不可见、**读了没声明的键**。这一层解决第二件，也只解决第二件：
- *
- *   · 每个键先在这里声明（名字 → 文件键 / 默认值 / 谁在读 / 文档是否覆盖），
- *     `EnvName` 是从这张表推出的联合类型：runtime/config.ts 只能读声明过的名字，
- *     读错了 tsc 直接拒绝，不必等到真机上「配了没用」；
- *   · 表同时是文档与 doctor 的对齐点 —— config-env.test.ts 把「绕过 readEnv 直接
- *     process.env 直读」和「声明了却没进 docs/配置参考.md」都锁成显式失败。
+ *   · 每个键先在这里声明（名字 → 文件键 / 默认值 / 谁在读 / 文档是否覆盖），`EnvName` 是从
+ *     这张表推出的联合类型：runtime/config.ts 只能读声明过的名字，读错 tsc 直接拒绝；
+ *   · 表同时是文档与 doctor 的对齐点 —— config-env.test.ts 把「绕过 readEnv 直接读
+ *     process.env」和「声明了却没进 docs/配置参考.md」都锁成显式失败。
  *
  * 边界（谁解析谁声明，名字只在这里登记一次）：
  *   · 队列容量四个键（DSH_BLENDER_QUEUE_GPU/CPU/PENDING/OWNER_QUOTA）由
@@ -21,21 +17,16 @@
  * config-env.test.ts 扫 runtime/** 与 src/**，任何出现表外 DSH_ 名字的地方都会变红。
  * WSL_DISTRO_NAME / LOCALAPPDATA 不是配置键：平台事实在 runtime/config/platform.ts。
  *
- * `.env` 边界（2026-12-05 现场）：DSH 宿主的 env 分层加载器把**整个 `DSH_` 前缀**当
- * bootstrap-only —— `~/.dsh/.env` 或工程目录 `.env` 里出现任何 `DSH_*` 名字，宿主在启动期
- * 直接抛错（loadLayeredEnv → DesktopHostFatalError），进程起不来。因此本表里的键一律不能
- * 靠 `.env` 生效，只有两条合法路径：
- *   ① **启动环境导出**（cmd `set X=… && dsh.exe` / PowerShell `$env:X=…` / bash `export X=…`）；
- *   ② 声明了 `fileKey` 的键走**插件配置文件**（`~/.dsh/dsh-blender.config.json`）。
- * 判据：凡是「运行期可改、不决定进程怎么启动」的开关都必须给 fileKey —— 否则它唯一的入口
- * 就是启动环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路。
- * 因此 3.4.1 起删掉了一批**只有启动环境一个入口**的隐藏开关（它们的自然写法恰好是唯一会炸的
- * `.env`）：等 GUI 就绪窗口改走 `POST /launch` 请求体 `waitMs`，virtual-gui 握手超时改走配置文件
- * `features.virtualGuiHandshakeMs`，`/doctor` 的 forceNoAddon 只留查询参数/工具参数。
- * 对应地，运行时能改的开关一律补了 fileKey（见下表），删掉的是没有安全入口的那些。
+ * `.env` 边界：DSH 宿主的 env 分层加载器把整个 `DSH_` 前缀当 bootstrap-only —— `~/.dsh/.env`
+ * 或工程目录 `.env` 里出现任何 `DSH_*` 名字，宿主启动期直接抛错（loadLayeredEnv →
+ * DesktopHostFatalError），进程起不来。所以本表里的键一律不能靠 `.env` 生效，只有两条路径：
+ *   ① 启动环境导出（cmd `set X=… && dsh.exe` / PowerShell `$env:X=…` / bash `export X=…`）；
+ *   ② 声明了 `fileKey` 的键走插件配置文件（`~/.dsh/dsh-blender.config.json`）。
+ * 判据：运行期可改、又不决定进程怎么启动的开关都必须给 fileKey —— 否则它唯一的入口就是启动
+ * 环境，而用户最容易想到的 `.env` 恰好是唯一会炸的那条路。
  *
- * Trace（调用统计）自 #78 起已彻底移出环境变量与 `dsh-blender.config.json`，统一收口到
- * `~/.dsh/dsh-blender.trace.json` 并由面板管理。
+ * Trace（调用统计）不在环境变量与 `dsh-blender.config.json` 里：统一收口到
+ * `~/.dsh/dsh-blender.trace.json`，由面板管理。
  */
 
 /** 一条环境变量的声明。表里每个字段都要能被单测对拍，不许写「仅供参考」的字段。 */

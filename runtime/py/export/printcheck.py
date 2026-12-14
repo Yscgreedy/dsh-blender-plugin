@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 制造检查（v0.9.6 · 上游整合）—— 3D 打印/加工口径的壁厚与悬垂。
+"""DSH 制造检查（上游整合）—— 3D 打印/加工口径的壁厚与悬垂。
 
 旧 runtime 里 thin wall / overhang 关键词 = 0 命中；audit_* 只管干涉/连通/包络，不管"能不能造出来"。
 本模块不依赖 Blender 的 3D Print Toolbox 插件（那是上游 blend-ai 的做法），自己用 BVH 射线测壁厚、
@@ -13,7 +13,7 @@ ops：
 
 口径：1 Blender 单位 = 1 m（默认场景），mm = 单位 * scale_length * 1000；可用 mm_per_unit 覆盖。
 
-v1.0.5（issue #14）：悬垂默认**排除贴床面** —— 平底零件不再恒判 overhang_ok=false。
+悬垂默认**排除贴床面**（issue #14）—— 平底零件不再恒判 overhang_ok=false。
     贴床面单列 bed_area_mm2；老口径（含贴床面）保留在 overhang_area_incl_bed_mm2，
     exclude_bed=False 可整体回退。判据见 print_overhang 的 docstring 与 print_help 的 bed_caliber。
 """
@@ -32,7 +32,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("printcheck")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 def _num(v, name, lo=None, hi=None, default=None):
     if v is None:
         if default is None:
@@ -145,7 +145,7 @@ def print_walls(objects=None, scope="ACTIVE", min_mm=1.0, max_samples=4000, mm_p
             n.normalize()
             fsize = math.sqrt(max(float(p.area), 0.0))
             sizes.append(fsize)
-            # v0.9.6（标定抓到）：原来 off = 0.25*面尺寸（40x30 面的 off≈8.7mm）**比板厚还大**
+            # 标定抓到：原来 off = 0.25*面尺寸（40x30 面的 off≈8.7mm）**比板厚还大**
             # ⇒ 射线起点跑到零件外面，薄板一个样本都采不到（40x30x0.3mm 实测报 30mm、thin=0）。
             # 改为：起点只避开自己这一面片（极小偏移），用**命中面法线**区分「同一表面片」与「对壁」：
             #   同向（n·hn > 0）⇒ 还是同一片，继续往前找；反向（n·hn < -0.5）⇒ 找到对壁，取该距离。
@@ -164,7 +164,7 @@ def print_walls(objects=None, scope="ACTIVE", min_mm=1.0, max_samples=4000, mm_p
                 hit = bvh.ray_cast(origin, -n, 1e9)
             if hit is None or hit[3] is None:
                 continue
-            # v0.9.6（标定抓到 · 第二个真 bug）：各向异性缩放不能用平均 scale ——
+            # 标定抓到的第二个真 bug：各向异性缩放不能用平均 scale ——
             # 底板 z 缩 0.1（3mm→0.3mm）时 sc≈0.7，会把 0.3mm 算成 2.1mm ⇒ 薄壁漏判。
             # 正确做法：把命中点与面心都用**世界矩阵**变换后再量距离（对任意仿射都成立）。
             _mw = ob.matrix_world
@@ -190,7 +190,7 @@ def print_walls(objects=None, scope="ACTIVE", min_mm=1.0, max_samples=4000, mm_p
                "thin_ratio": round(len(thin) / float(n), 4),
                "skipped_self_hits": self_hits,
                "resolution_mm": round((sorted(sizes)[len(sizes)//2] if sizes else fsize0) * sc * mmu, 4),
-               # 射线法本身能分辨到多细（v0.9.6 新逻辑：起点只避开本面片）—— 与上面的**几何**分辨率区分开
+               # 射线法本身能分辨到多细（起点只避开本面片）—— 与上面的**几何**分辨率区分开
                "ray_precision_mm": round(max(1e-6, (sorted(sizes)[len(sizes)//2] if sizes else fsize0) * 1e-3) * sc * mmu, 6),
                "worst": sorted(worst, key=lambda r: r["mm"])[:10]}
         res_mm = rec["resolution_mm"]
@@ -256,7 +256,7 @@ def _oh_parse(objects, scope, max_angle_deg, up, mm_per_unit, min_area_mm2, excl
 def _oh_faces(obs, cfg):
     """第一遍：每个面的（标高 / 面积 / 法线朝下程度）+ 集合最低点；返回 (faces, lowest)。"""
     # 标高用面心（水平面的面心标高即该层标高）；最低点用真实顶点（min 模式要的是物理平台）。
-    # v1.0.5 修两个各向异性缩放的旧账（复核实测，v1.0.4 就有）：
+    # 两个各向异性缩放的旧账（复核实测，v1.0.4 就有）：
     #   ① 法线必须用**逆转置**（(M⁻¹)ᵀ @ n）—— 原来 M.to_3x3() @ n 在 scale(2,1,1) 下把
     #      真角度 16° 的面算成 49° ⇒ 整块面被丢出悬垂集（漏判）；旋转/等比缩放下两者等价。
     #   ② 面积按**世界坐标三角扇**算 —— 原来 p.area × (_scale_avg × mmu)² 在 scale(2,1,1) 下
@@ -373,7 +373,7 @@ def _oh_row(ob, a, cfg, bed, used, lowest, bed_warning):
             bed_area, (100.0 * bed_area / tot) if tot > 0 else 0.0)
     rec = {"name": ob.name, "ok": not over_min, "up": cfg["upv"], "max_angle_deg": cfg["ang"],
            "faces": len(ob.data.polygons), "total_area_mm2": round(tot, 4),
-           # 主口径（v1.0.5 起）：不含贴床面的净悬垂
+           # 主口径（默认）：不含贴床面的净悬垂
            "overhang_area_mm2": round(bad_area, 4),
            "overhang_ratio": round(bad_area / tot, 4) if tot > 0 else None,
            # 贴床面单列（issue #14 建议 3）
@@ -409,7 +409,7 @@ def print_overhang(objects=None, scope="ACTIVE", max_angle_deg=45.0, up="Z", min
                    bed_mode="flat", bed_horiz_deg=1.0, bed_band_mm=1.0):
     """悬垂：面法线与"正下方"的夹角 <= max_angle_deg 视为需要支撑（0° = 正朝下）。
 
-    v1.0.5（issue #14）：**贴床面默认不再计入悬垂面积** —— 平底零件不再恒判 overhang_ok=false。
+    **贴床面默认不再计入悬垂面积**（issue #14）—— 平底零件不再恒判 overhang_ok=false。
       贴床面须同时满足两条：① 水平朝下（法线与正下方夹角 <= bed_horiz_deg，默认 1°）；
       ② 标高落在平台面 ±bed_tol_mm 内。平台面标高由 bed_mode 决定：
         flat（默认）= 面积最大的「水平朝下」层的标高（抗体素碎面/倒角把标高拉低）；
@@ -443,7 +443,7 @@ def print_report(objects=None, scope="ACTIVE", min_mm=1.0, max_angle_deg=45.0, u
                  exclude_bed=True, bed_tol_mm=0.2, bed_mode="flat", bed_horiz_deg=1.0, bed_band_mm=1.0):
     """汇总回执：壁厚 + 悬垂 + 网格可造性，给一个总判定（供交付门用）。
 
-    v1.0.5（issue #14）：悬垂一道默认排除贴床面（口径见 print_overhang 的 docstring）；
+    悬垂一道默认排除贴床面（issue #14；口径见 print_overhang 的 docstring）；
     贴床面积单列在 objects[].bed_area_mm2，老口径在 objects[].overhang_area_incl_bed_mm2。
     """
     w = json.loads(print_walls(objects=objects, scope=scope, min_mm=min_mm, max_samples=max_samples,
@@ -460,17 +460,17 @@ def print_report(objects=None, scope="ACTIVE", min_mm=1.0, max_angle_deg=45.0, u
         rows.append({"name": a.get("name"), "ok": bool(a.get("ok") and b.get("ok")),
                      "min_mm": a.get("min_mm"), "thin_samples": a.get("thin_samples"),
                      "overhang_area_mm2": b.get("overhang_area_mm2"), "overhang_ratio": b.get("overhang_ratio"),
-                     # v1.0.5（issue #14）：贴床面积单列 + 老口径对照，门判据可以只用净悬垂
+                     # 贴床面积单列 + 老口径对照（issue #14）：门判据可以只用净悬垂
                      "bed_area_mm2": b.get("bed_area_mm2"), "bed_level_mm": b.get("bed_level_mm"),
                      "overhang_area_incl_bed_mm2": b.get("overhang_area_incl_bed_mm2"),
                      # 平台面判据的自证警告必须能到达聚合层 —— 只留 detail 里等于对门隐形
                      "bed_warning": b.get("bed_warning")})
     _thin_total = sum(int(a.get("thin_samples") or 0) for a in w.get("objects", []))
     _mins = [a.get("min_mm") for a in w.get("objects", []) if a.get("min_mm") is not None]
-    # v1.0.5：overhang 那一侧的自证警告（平台面判据可能判错）必须在顶层可见 —— 门/交付脚本读顶层与 rows
+    # overhang 那一侧的自证警告（平台面判据可能判错）必须在顶层可见 —— 门/交付脚本读顶层与 rows
     _owarn = sorted(set(str(b["bed_warning"]) for b in o.get("objects", []) if b.get("bed_warning")))
     return _j({"ok": all(r["ok"] for r in rows), "objects": rows,
-               # v0.9.6（整合方案）：门友好汇总 —— 判据用顶层字段，别让 gate spec 去翻 objects[]
+               # 门友好汇总（整合方案）—— 判据用顶层字段，别让 gate spec 去翻 objects[]
                "walls_ok": all(bool(a.get("ok")) for a in w.get("objects", [])),
                "overhang_ok": all(bool(b.get("ok")) for b in o.get("objects", [])),
                "thin_samples_total": _thin_total,

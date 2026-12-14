@@ -23,9 +23,8 @@ import { callerMatchesHolder } from '../../core/sessions/types.js'
 import type { CallerIdentity, SessionRecord } from '../../core/sessions/types.js'
 // HTTP 路由 /act：Python 执行
 /**
- * The scopes this call declares. The owner path used to pass null to the engine, so
- * an owner declaring aspect:lights was treated as exclusive and the audit never ran.
- * "No declared scope" stays null (exclusive); "declared but not passed" is gone.
+ * 本次调用声明的 scope。owner 路径必须把它们真的传给 engine：传 null 会让声明了
+ * aspect:lights 的 owner 被当成 exclusive，审计根本不跑。未声明才是 null（= exclusive）。
  */
 export function declaredWriteScopes(payload: Record<string, unknown>): ScopeSpec[] {
   return parseScopeTokens(payload.write_scope ?? payload.write_scopes ?? payload.scope).scopes

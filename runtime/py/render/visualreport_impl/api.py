@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from visualreport.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .image import _load_rgb_alpha, _rgba_from_rgb, _save_png_rgba, _write_defect_crop
 from .process import _fix_hint, _parse_box, _parse_targets, _process_view

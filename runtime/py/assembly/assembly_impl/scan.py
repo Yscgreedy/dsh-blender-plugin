@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""全对全穿模/包含/接触/间隙/浮空分类扫描（asm_scan，只读）：AABB 候选 → 三角面/射线 → 逐对分类。"""
 from .common import *  # noqa: F401,F403
 from .manifest import _allow_match, _effective_spec, _load_manifest, _manifest_counts, _manifest_md5, _manifest_validate, _obj_part_map
 
@@ -348,7 +348,7 @@ def _classify_pair(i, j, names, md, contain_ij, contain_ji, aabb_gap_m, is_candi
         if tri > 0:
             return _cp_tri_hit(rec, ma, mb, a, b, tri, deep_map, invalid, allow_rec,
                                max_depth, max_vol, depth_eps_mm, floor_mm3)
-        # ---- 三角面不相交：先补"完全包含"分支（旧实现会在这里 continue，漏判） ----
+        # ---- 三角面不相交：先判"完全包含"（直接 continue 会把包含件漏成 gap） ----
         if (contain_ij or contain_ji) and not invalid:
             got = _cp_contained(rec, ma, mb, a, b, contain_ij, allow_rec, max_depth, max_vol, mmu)
             if got is not None:

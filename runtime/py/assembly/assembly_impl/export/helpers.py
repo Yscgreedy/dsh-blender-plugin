@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""asm_export 常量与辅助函数（从 export.py 原样搬移，行为不变）。"""
+"""asm_export 的常量与辅助函数：交付名安全化、格式归一化、md5 与文件真实性校验、单次导出、账本追加。"""
 from ..common import *  # noqa: F401,F403
 
 _ASM_EXPORT_FORMATS = ("glb", "fbx", "obj")
 
-# 交付去向预设：目标引擎吃哪套导出器关键字。none（默认）不产生任何额外关键字，行为与拆分前一致。
+# 交付去向预设：目标引擎吃哪套导出器关键字。none（默认）不产生任何额外关键字。
 _ASM_EXPORT_USE_CASES = ("none", "unity", "unreal", "godot", "web")
 # 认识但本路径写不出来的去向：必须 ok:false + 指路，绝不静默落到 glb/fbx/obj。
 _ASM_EXPORT_USE_CASES_REJECTED = ("print", "ar")

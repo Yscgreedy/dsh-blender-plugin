@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""装配修复（asm_repair）：规划 → 快照 → apply → 复扫 → 重规划；默认只规划，clash/contained/float 的实际改动都在这里。"""
 from .common import *  # noqa: F401,F403
 from .manifest import _load_manifest, _manifest_validate
 from .scan import _pair_key, asm_scan

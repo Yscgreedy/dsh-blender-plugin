@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""img_digest 阶段 5：verdict 与 未知/待确认/下一步（行为与拆分前一致）。"""
+"""img_digest 阶段 5：verdict 与 未知/待确认/下一步。"""
 from ..common import *  # noqa: F401,F403
 
 

@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from imgtools.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from dsh_kernel_boot import kernel_or_none
 

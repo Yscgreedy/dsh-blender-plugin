@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from motion.py; behavior preserved by the facade."""
+"""运动域 · USDA 导出：材质与 Xform 层级写出，附结构自检。"""
 from .common import *  # noqa: F401,F403
 from .urdf import _build_tree, _group_conflicts, _select_joints, _urdf_type
 

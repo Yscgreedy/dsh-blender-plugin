@@ -35,7 +35,7 @@ export function createHostApi(E: EngineApiDeps) {
       await addon.ensure()
       return true
     },
-    // v0.9.4：worker 现在是多实例 —— 关后端时要把**所有**实例收干净（原来只杀单例）
+    // worker 现在是多实例 —— 关后端时要把**所有**实例收干净（原来只杀单例）
     stop() {
       clearWorkerReaper()
       addon.close()

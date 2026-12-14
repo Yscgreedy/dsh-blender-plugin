@@ -19,7 +19,7 @@ export function collectArtifacts(
   t0: number,
   includeNoise: unknown,
 ): ArtifactCollection {
-  // ---- 产物清单：默认过滤噪音
+  // 噪音条目默认不进清单，只计进 noiseFiltered。
   const isNoise = (n: string): boolean =>
     n.indexOf('__pycache__') === 0 ||
     /\.pyc$/.test(n) ||

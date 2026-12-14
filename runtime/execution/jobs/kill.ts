@@ -39,7 +39,7 @@ export function jobKill(ctx: JobsCtx, id: unknown): Record<string, unknown> {
   }
   const led = ctx.ledger.ledgerList(200).find((x) => x.id === key)
   const rec = led ? ctx.ledger.reconcileLedger(led) : null
-  // v0.9.3：未知 id **不抛错** —— 旧版回 unknown 让调用方流程中断
+  // 未知 id **不抛错** —— 旧版回 unknown 让调用方流程中断
   return {
     id: key,
     ok: true,

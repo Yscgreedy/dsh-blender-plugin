@@ -4,19 +4,19 @@
  * Behavior coverage matrix checker.
  *
  * Two matrices, one source of truth:
- *   tests/BEHAVIOR_MATRIX.md   human-readable behavior rows (346 rows: model tools,
+ *   tests/BEHAVIOR_MATRIX.md   human-readable behavior rows (375 rows: model tools,
  *                              model-facing addon commands, plan ops, HTTP routes and
  *                              fixed protocol/lifecycle/config/install/security/env rows).
  *   tests/BEHAVIOR_MATRIX.json machine-readable aspect matrices generated from the
- *                              executable gates: tool matrix (15 tools x 7 aspects),
- *                              route matrix (29 routes x 5 aspects) and the addon
- *                              command matrix (25 registered commands + ping = 26 wire).
+ *                              executable gates: tool matrix (7 tools x 7 aspects),
+ *                              route matrix (26 routes x 5 aspects) and the addon
+ *                              command matrix (23 registered commands + ping = 24 wire).
  *
  * Live source of truth compared against both matrices:
  *   - model tools: every vTool registration under src (the schema-diagnostic duplicate
  *     is not a model-facing tool and is skipped)
- *   - addon commands: extension/dsh_blender_bridge/command_registry.py (25 registered + ping
- *     = 26 wire) and lib/runtime/catalog/commands.js COMMAND_CATALOG (25 model-facing entries)
+ *   - addon commands: extension/dsh_blender_bridge/command_registry.py (23 registered + ping
+ *     = 24 wire) and lib/runtime/catalog/commands.js COMMAND_CATALOG (23 model-facing entries)
  *   - plan ops: lib/runtime/catalog/data.js PLAN_CATALOG (one row per op entry)
  *   - HTTP routes: CONTRACT_ROUTES from lib/runtime/http/routes/index.js
  *

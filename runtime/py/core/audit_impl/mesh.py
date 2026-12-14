@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 网格体检：拓扑 / 法线 / 自交 / 朝向量测，产出 audit_mesh / audit_scene / audit_duplicates 与孤儿清理。"""
 from .common import *  # noqa: F401,F403
 from .conn_helpers import _file_extras, _nm, _objs_with_optional_file
 from .scene_profile import GATE_HINT, resolve_scene_profile
@@ -136,7 +136,7 @@ def _mesh_topology(bm, info, eps_area):
     info["nonmanifold_edges"] = int(sum(1 for e in bm.edges if not e.is_manifold))
     info["degenerate_faces"] = int(sum(1 for f in bm.faces if f.calc_area() <= float(eps_area)))
     info["loose_verts"] = int(sum(1 for v in bm.verts if not v.link_edges))
-    # v0.9.6（复审修复）：Blender 5.2 的 MeshEdge **没有** link_faces（上面 hasattr 永远假）⇒
+    # Blender 5.2 的 MeshEdge **没有** link_faces（上面 hasattr 永远假）⇒
     # loose_edges 恒为 None、汇总恒为 0（"没查"被当成"没有"）。改从 bmesh 实算。
     if info["loose_edges"] is None:
         info["loose_edges"] = int(sum(1 for e in bm.edges if not e.link_faces))
@@ -165,7 +165,7 @@ def _mesh_normals(bm, info):
         _out, _nstate = None, "n/a"        # 开放网格：整体朝向无意义
         _nreason = ""
     info["normals_state"] = _nstate
-    # v2.6（本轮反馈 #5）：多壳但各壳朝向可确证 —— 独立第五态，不降级
+    # 多壳但各壳朝向可确证（本轮反馈 #5）—— 独立第五态，不降级
     info["multi_shell"] = bool(_nstate == "pass_multi_shell")
     info["normals_outward"] = _out
     info["normals_shell_count"] = len(_shells or [])
@@ -302,7 +302,7 @@ def _mesh_object_state(info):
     else:
         info["state"] = "pass"
         if info.get("normals_state") == "pass_multi_shell":
-            info["state_detail"] = "pass_multi_shell"   # v2.6：pass 的子态，门照常通过
+            info["state_detail"] = "pass_multi_shell"   # pass 的子态：门照常通过，不算缺陷
 
 
 def _mesh_object_info(ob, eps_area, self_intersect, max_issues, min_dist,
@@ -438,9 +438,9 @@ def _mesh_payload(objs, parts, total, missing, env, summary_only, self_intersect
 def audit_mesh(objects=None, scope=None, envelope=None, eps_area=1e-9, self_intersect=True,
                max_issues=20, min_dist=1e-6, summary_only=False,
                island_split=False, min_island_verts=0, file=None):
-    """单对象/一组对象的网格体检；file=<.blend> 时临时加载该文件再跑（v0.9.1 file_mode）。
+    """单对象/一组对象的网格体检；file=<.blend> 时临时加载该文件再跑。
 
-    v0.9.6（现场反馈 #1）：island_split=true 时把自交按**连通岛**分栏（同岛/跨岛），
+    现场反馈 #1：island_split=true 时把自交按**连通岛**分栏（同岛/跨岛），
     min_island_verts=N 时忽略"任一侧面属于 <N 顶点小岛"的相交 —— 铆钉/小五金按工艺压入宿主
     必然相交，那是良性的；这一栏就是现场手工做过的归因实验（肩甲 1640 对里大部分是这种）。
 
@@ -514,10 +514,10 @@ def audit_scene(envelope=None, limit=40, eps_area=1e-9, summary_only=None, top_k
                 self_intersect=None, profile="screen"):
     """全场景体检：先给你"哪几个对象最脏"，再按需 audit_mesh 深挖。
 
-    v0.9.6（瘦身）：summary_only=true 只回判据字段；top_k=N 只回最脏的 N 个（默认沿用 limit）。
-    v0.9.6（复审修复）：自交检查**默认不跑**（保持"一次便宜的初筛"这个性能契约），但这时结论只能是
+    瘦身：summary_only=true 只回判据字段；top_k=N 只回最脏的 N 个（默认沿用 limit）。
+    自交检查**默认不跑**（保持"一次便宜的初筛"这个性能契约），但这时结论只能是
         **degraded**（clean=false）——"跳过检查"不许读成"没问题"。
-    v3.2（门档）：profile="gate" 强制 self_intersect=True + summary_only=True，回执 gate_ready=true；
+    门档：profile="gate" 强制 self_intersect=True + summary_only=True，回执 gate_ready=true；
         profile="screen"（默认）是初筛，gate_ready=false 且回执带 next —— 别把初筛读成门，也别为
         一个"没跑的检查"去改几何。
     """
@@ -692,7 +692,7 @@ def audit_duplicates(limit=30, top_k=None, objects=None, prefix=None):
         out["meshes"].append({"base": base, "variants": [m.name for m in items], "distinct_signatures": len(sigs),
                               "users": [int(m.users) for m in items]})
     out["count"] = {"materials": len(out["materials"]), "meshes": len(out["meshes"])}
-    # v0.9.6：limit/top_k 原来收了参数却没用（静默失效）—— 现在真正生效并回报被截断的总数
+    # limit/top_k 曾经收了参数却没用（静默失效）—— 现在真正生效并回报被截断的总数
     for _key in ("materials", "meshes"):
         if len(out[_key]) > k:
             out[_key + "_total"] = len(out[_key])

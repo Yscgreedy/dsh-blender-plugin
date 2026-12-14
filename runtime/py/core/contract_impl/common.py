@@ -25,7 +25,7 @@ API 挂在持久内核上：K.dsh_contract_api（与 K.dsh_perf_api 同一个约
   flip(conn_id, to, why)      假设翻转（记历史，不删旧判定）
   advance(conn_id, status, why)  手动推进状态（proposed → testing → supported/refuted）
 
-装配级判据（v0.9.0，全部在**真实网格**上量，不再用 bbox）：
+装配级判据（全部在**真实网格**上量，不再用 bbox）：
   mate_check(conn_id, fit, nominal, tol_mm, samples, contact_max_mm, depth_eps_mm)
       配合门：面积加权采样 + BVH 最近点 → 接触面积占比 / 接触锚点 / 接触法向 / 单边间隙(mm)
       / 穿透深度(mm) → supported / refuted / unresolved（三态纪律：证据不足不许二选一）
@@ -65,12 +65,12 @@ DESTRUCTIVE_OPS = (
     "geo_boolean", "geo_hole_cut", "geo_slots_cut", "geo_mirror", "geo_join", "geo_apply_mods",
     "geo_sculpt_apply", "geo_sculpt_filter",
 )
-# v0.9.0（Procedura 融合 #8）：判定随几何失效的门限 —— 中心漂移 > 对角线 10% 或尺寸漂移 > 20%
+# 判定随几何失效的门限（Procedura 融合 #8）—— 中心漂移 > 对角线 10% 或尺寸漂移 > 20%
 # → 旧判定自动降级为 unresolved（上游 assembly-seed.ts 的 DRIFT_CENTER/SIZE_FRACTION）
 DRIFT_CENTER_FRACTION = 0.10
 DRIFT_SIZE_FRACTION = 0.20
 
-# --- v0.9.0：装配级阈值（来源见文件下方 段的说明块；改数值必须同时改那里的理由） ---
+# --- 装配级阈值（来源见 fingerprint.py 的说明块；改数值必须同时改那里的理由） ---
 CONTACT_SAMPLE_CAP = 4000              # 采样硬上限（上游 CONTACT_SAMPLE_CAP=4000，同口径）
 CONTACT_MIN_POINTS = 8                 # 证据下限：接触点 < 8 一律 unresolved（上游 CONTACT_MIN_POINTS）
 DEFAULT_CONTACT_DISTANCE_FRAC = 0.015  # 接触距离 = 1.5% × 合并 bbox 对角线（上游 DEFAULT_CONTACT_DISTANCE_FRAC）

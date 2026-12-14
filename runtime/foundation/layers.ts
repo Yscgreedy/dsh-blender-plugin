@@ -1,11 +1,9 @@
 /**
- * H1（热更新不重启）：两层「已装载 vs 磁盘」自证 —— 宿主层 + 运行时层。
+ * 两层「已装载 vs 磁盘」自证 —— 宿主层 + 运行时层。
  *
- * 现状问题：/status.provenance 原来只对 lib/runtime/engine.js 做 sha256:12 比对，
- * 宿主层（lib/tools/**、lib/host/**、lib/constants.js…）被改时它仍然报 current，
- * 下游只能拿 gateway.pid 猜「这次改的东西到底上线了没有」。
- *
- * 这里把两层都做成「已装载快照 vs 磁盘清单」的逐文件差异：
+ * 只比对 lib/runtime/engine.js 时，宿主层（lib/tools/**、lib/host/**、lib/constants.js…）被改
+ * 也照样报 current，下游只能拿 gateway.pid 猜「这次改的东西到底上线了没有」。这里把两层都做成
+ * 「已装载快照 vs 磁盘清单」的逐文件差异：
  *   - runtime 层：Gateway 进程启动那一刻把 lib/runtime/** 逐文件哈希记进内存（RUNTIME_SELF）。
  *   - host   层：宿主插件启动那一刻把 lib/**（不含 lib/runtime）算成清单文件，路径通过
  *               DSH_BLENDER_HOST_MANIFEST 传给 Gateway；Gateway 读它当「已装载」。
@@ -287,11 +285,10 @@ export interface HostManifestMeta {
 /**
  * 两个根路径是不是同一处（Win 大小写不敏感、分隔符/尾斜杠无关）。
  *
- * 为什么必须比：清单文件在**共享目录**（workDir/logs 或 OS tmpdir），一台机器上只要还有一个
- * 进程从别处装载过这个插件（仓库开发副本 / 隔离副本 / 另一个 profile），它写下的清单就会和本
- * 安装共用同一个路径。旧实现只信 `manifest.root`，于是 Gateway 会拿**别人那份**清单当自己的
- * 「已装载」—— 2026-11-19 现场：manifest.root=仓库 lib、Gateway 的宿主层=profile 安装副本，
- * 两边各自自证 current，而宿主 fiber 跑的其实是旧代码（假绿，重启 Gateway 与 reload 都说 noop）。
+ * 清单文件在共享目录（workDir/logs 或 OS tmpdir），同机只要还有别的进程从别处装载过本插件
+ * （仓库开发副本 / 隔离副本 / 另一个 profile），它写下的清单就与本安装同路径。只信
+ * `manifest.root` 的话，Gateway 会拿别人那份清单当自己的「已装载」，于是两边各自自证 current，
+ * 而宿主 fiber 跑的其实是旧代码（重启与 reload 都说 noop）。
  */
 export function sameRoot(a: unknown, b: unknown): boolean {
   const norm = (v: unknown): string => {
@@ -341,12 +338,11 @@ export function writeLayerManifest(
 }
 
 /**
- * 写宿主层清单（H1 的接线点）：宿主插件在**装载那一刻**把 lib/** scan 成清单落盘，
- * 路径经 DSH_BLENDER_HOST_MANIFEST 传给 Gateway；Gateway 每次都读这份文件当「已装载」。
+ * 写宿主层清单（宿主侧接线点）：宿主插件在装载那一刻把 lib/** scan 成清单落盘，路径经
+ * DSH_BLENDER_HOST_MANIFEST 传给 Gateway；Gateway 每次读这份文件当「已装载」。
  *
- * 为什么必须是「装载那一刻」而不是「每次 spawn 时现扫」：只重启 Gateway 时，
- * 现扫会读到磁盘上的新代码 → 宿主层自证成 current —— 那正是旧实现（HOST_SELF）的洞。
- * 清单由宿主 fiber 写，fiber 不换，清单就不换，宿主层就一直是 stale。
+ * 必须是「装载那一刻」而不是「每次 spawn 现扫」：只重启 Gateway 时现扫会读到磁盘上的新代码，
+ * 宿主层就自证成 current。清单由宿主 fiber 写，fiber 不换清单就不换，宿主层才一直是 stale。
  *
  * 失败返回 null，绝不抛：没有清单 = Gateway 降级回扫盘自证（不是致命错）。
  */
@@ -452,8 +448,8 @@ export function hostLayerSnapshot(opts: HostLayerSnapshotOptions = {}): LayerSna
 /** 一份「已装载」清单 vs 磁盘：归属校验（root）+ 逐文件对拍 + 三态判定。 */
 function hostSnapshotFromManifest(manifest: LayerManifest, expected: string): LayerSnapshot {
   if (expected && !sameRoot(manifest.root, expected)) {
-    // 现场（2026-11-19）：manifest.root = 仓库开发副本 lib，本 Gateway 从 profile 安装副本跑。
-    // 旧实现照单全收 → 仓库 lib 对仓库 lib = current，宿主 fiber 的旧代码永远"已是最新"。
+    // 他处的清单不能给自己发合格证：仓库副本 lib 与本 Gateway 的 profile 副本会各自自证 current，
+    // 宿主 fiber 的旧代码就永远"已是最新"。
     return unavailableHost(
       expected,
       '宿主层判不了：这份清单属于另一处装载（manifest.root=' +

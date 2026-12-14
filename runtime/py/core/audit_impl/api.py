@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 API 装配：audit_dispatch / audit_help / gate 自检，把子 op 挂成 K.dsh_audit_api。"""
 from .common import *  # noqa: F401,F403
 from .mesh import audit_duplicates, audit_mesh, audit_scene, audit_selftest, purge_orphans
 from .connectivity import audit_connectivity, audit_gate

@@ -1,9 +1,9 @@
 /**
  * 队列作业的唯一传输面：POST /job，请求体统一带 surface=queue。
  *
- * 为什么要一个构造器：提交体原来在 src/tools/run/execute.ts 与 src/tools/op/local.ts 里各手写一遍
- * （surface 写两次、op="submit" 写两次、Gateway 不可达的回执写两份）。改一次 submit 语义就要同改两处，
- * 漏一处就是两个车道对同一个后端说不同的话 —— 而两者共用同一条 queue surface。
+ * 为什么要一个构造器：提交体原来在两个车道里各手写一遍（surface 写两次、op="submit" 写两次、
+ * Gateway 不可达的回执写两份）。改一次 submit 语义就要同改两处，漏一处就是两个车道对同一个后端
+ * 说不同的话 —— 而两者共用同一条 queue surface。
  *
  * 边界：这里只造请求体与传输失败回执；作业语义（排队/租约/台账）在 runtime/core/queue。
  */
@@ -18,7 +18,7 @@ export function queueJobBody(fields: Record<string, unknown>): Record<string, un
   return { surface: QUEUE_SURFACE, ...fields }
 }
 
-/** 作业提交体：op="submit" 只在这里写（blender_run submit 与本地无头车道共用）。 */
+/** 作业提交体：op="submit" 只在这里写（blender_job submit 与本地无头车道共用）。 */
 export function jobSubmitBody(fields: Record<string, unknown>): Record<string, unknown> {
   return queueJobBody({ op: 'submit', ...fields })
 }

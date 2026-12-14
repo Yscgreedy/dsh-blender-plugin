@@ -50,13 +50,14 @@ export function prepareJobArgs(E: JobsDeps, opts: Record<string, unknown> = {}):
   const runId = /^[A-Za-z0-9_-]{1,64}$/.test(String(opts.runId || ''))
     ? String(opts.runId)
     : 'run-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
-  // ---- script_file（与 headless 同一套语义：显式收 .py；file= 传 .py 自动改当脚本）
+  // script_file 与 headless 同一套语义：显式收 .py；file= 传 .py 时自动改当脚本
   let scriptFileInfo: ScriptFileInfo | null = null
   let script = opts.script ? String(opts.script) : ''
-  // 痛点2：与 headless 同一条预检 —— 相对路径先按 workdir → 会话工作区 → 工作区 env → cwd 解析，
-  // 不存在就在排队/起进程之前报 input_missing（不再让 Blender 起来后才 Cannot read file）。
+  // 与 headless 同一条预检：相对路径先按 workdir → 会话工作区 → 工作区 env → cwd 解析，
+  // 不存在就在排队/起进程之前报 input_missing，不让 Blender 起来后才 Cannot read file。
   const bases = inputPathBaseList(opts.workdir, process.env, opts.workspace)
-  let fileOpt = validateFileOpt(opts.file) // F-09：空串/类型错显式报错，不再静默当"没传"
+  // 空串/类型错显式报错，不再静默当「没传」
+  let fileOpt = validateFileOpt(opts.file)
   const fileLooksPython = !!(fileOpt && /\.py$/i.test(String(fileOpt)))
   if (opts.scriptFile || fileLooksPython) {
     const given = String(opts.scriptFile || fileOpt)
@@ -81,7 +82,7 @@ export function prepareJobArgs(E: JobsDeps, opts: Record<string, unknown> = {}):
   const inputFileInfo =
     fileOpt && !fileLooksPython
       ? fileFingerprint(wslToWin(String(fileOpt)), winToWsl(String(fileOpt)))
-      : describeMissingInput(fileOpt, fileLooksPython) // F-09：null → {given,opened,reason}（形态冻结：truthy 分支一字未动）
+      : describeMissingInput(fileOpt, fileLooksPython) // null → {given,opened,reason}；形态已冻结
   const args: string[] = ['-b']
   if (fileOpt && !fileLooksPython) args.push(wslToWin(String(fileOpt)))
   if (opts.factoryStartup !== false) args.push('--factory-startup')
@@ -96,7 +97,7 @@ export function prepareJobArgs(E: JobsDeps, opts: Record<string, unknown> = {}):
     const envIn = opts.env as Record<string, unknown>
     for (const k of Object.keys(envIn)) envPairs[String(k)] = String(envIn[k])
   }
-  if (scriptFileInfo) envPairs.DSH_SCRIPT_FILE = scriptFileInfo.resolved // 反馈 #4
+  if (scriptFileInfo) envPairs.DSH_SCRIPT_FILE = scriptFileInfo.resolved
   return {
     id,
     outdirWin,

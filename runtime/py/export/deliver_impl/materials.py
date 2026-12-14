@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from deliver.py; behavior preserved by the facade."""
+"""交付域 · 材质与写出：Principled 取值、材质去重、OBJ / MTL / STL 文本写出与单位块。"""
 from .common import *  # noqa: F401,F403
 
 

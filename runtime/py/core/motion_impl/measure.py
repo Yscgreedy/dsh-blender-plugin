@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from motion.py; behavior preserved by the facade."""
+"""运动域 · 量测：装配间距与穿透探针、扫掠采样，产出 motion_measure。"""
 from .common import *  # noqa: F401,F403
 from .infer import _chain_names
 from .transforms import TOL_MAT, _mat_of, _phase_values, _restore_transforms, _snap_transforms

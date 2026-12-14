@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 判定漂移：源几何（.blend / STL）与当前网格的距离采样，服务 audit_drift。"""
 from .common import *  # noqa: F401,F403
 from .conn_helpers import _r, _units, _world_tris
 

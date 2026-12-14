@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 参考图量具（v0.9.6 · 整合方案）—— 把"看不清"变成"不用看"。
+"""DSH 参考图量具 —— 把"看不清"变成"不用看"。
 
 现场问题（flash 层级）：参考图细节看不见 —— 视觉编码器先降采样，小于某个像素尺度的特征在编码阶段就丢了，
 计数与小目标识别也是 VLM 的已知弱项。**提高分辨率没用**；有效的是：把参考图**量成数字**、把要判的区域
@@ -7,6 +7,7 @@
 
 ops（都走 blender_op）：
     img_scan(path, rois=None, invert=False, top_lines=5, sample_points=None)   # 只读：轮廓/bbox/长宽比/主轴角/直线角/取色
+    img_rectify(path, quad, out_w, out_h, aspect, known_w_mm)                  # 四角点单应校正（斜视照片 → 正视矩形，量尺寸前先做）
     img_crop(path, x, y, w, h, scale=2.0, out=None)                            # ROI 裁剪 + 上采样（喂给看图工具）
     img_annotate(path, lines=[], boxes=[], crosses=[], grid=None, out=None)    # 把量到的坐标/比例线画回图
     img_diff(a, b, out=None)                                                   # 轮廓差分 + IoU + 各轴剖面差

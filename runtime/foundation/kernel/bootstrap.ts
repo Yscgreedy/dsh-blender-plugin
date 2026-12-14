@@ -17,7 +17,7 @@ export const KERNEL_BOOTSTRAP = [
   // kit 在 prelude 里是**内联 exec**（没有 __file__）：把 kernel_boot 的绝对路径预置到 K 上，
   // 让 kit 尾部能装载共享入口；否则 GUI execute_code 路径里 `from dsh_kernel_boot import …` 会 ModuleNotFoundError。
   'K.kernel_boot_path = ' + JSON.stringify(KERNEL_BOOT_PATH),
-  // v1.0.1（2026-09-30 实测反馈）：PRELOAD_MODULES（runtime/py/<domain>/<name>.py）的 API 挂在
+  // PRELOAD_MODULES（runtime/py/<domain>/<name>.py）的 API 挂在
   // K.dsh_<name>_api 上，但**没 preload 的模块就是不存在** —— 裸的 AttributeError
   // 不会告诉 agent"要用 preload"，实测 4 个 agent 独立在这一步卡过一轮。
   // 给内核模块挂 PEP 562 的 __getattr__，把"缺模块"变成"告诉你怎么装 + 已装了什么"。
@@ -34,7 +34,7 @@ export const KERNEL_BOOTSTRAP = [
   '        raise AttributeError(_name)',
   '    K.__getattr__ = _dsh_kernel_getattr',
   'import bpy, math, mathutils',
-  // ---- v2.6（本轮反馈 #3/#7）：多灯卫生 + 对象归属路由（任何通道都在）----
+  // 多灯卫生 + 对象归属路由（任何通道都在）
   'def _dsh_light_hygiene(apply=False, max_shadow=4):',
   '    import json as _j, bpy as _b',
   '    lights = [o for o in _b.data.objects if o.type == "LIGHT"]',

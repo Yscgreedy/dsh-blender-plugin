@@ -10,15 +10,15 @@ export function renderOne(_args: unknown, value: unknown): CardBlock[] {
   return blocks
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
- * v0.9.3：结构化回执 —— **两个 text block**
+/*
+ * 结构化回执 = **两个 text block**。
  *   block 0 = 单行 JSON 信封（可直接 JSON.parse，字段稳定；不必再手写正则从
  *             "中文前言 + stdout 尾 + result: {...}" 里抠）
- *   block 1 = 人读摘要（原样保留旧版的叙述性文本）
+ *   block 1 = 人读摘要（叙述性文本）
  * 为什么用两个 block：宿主对 tool 结果只透传 ContentBlock[]（text/image/file），
  * 没有 json block；而**每个 text block 在 provider 侧是一个独立的 text part**，
  * 所以"第一块就是纯 JSON"等价于"调用方拿得到一个可解析的结构化回执"。
- * ──────────────────────────────────────────────────────────────────────────── */
+ */
 
 /** 安全 JSON.stringify（循环引用/大对象不炸；超长返回 null 由调用方给路径） */
 export function safeStringify(v: unknown): string | null {
@@ -56,15 +56,15 @@ export function renderStructured(_args: unknown, value: unknown): CardBlock[] {
   return blocks
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
- * v2.6.1（工具卡片）：presentCall / presentResult —— **只管给人看的卡片**，模型侧回执
- * （render 的输出）一个字节都不动。宿主（dsh-TUI / Web）没有这两个方法时显示的是
- * 'Blender_rt_do({"code":"import bpy\n…"})' 这种整段 JSON 参数 + 原始回执（含单行 JSON 信封）。
+/*
+ * 工具卡片：presentCall / presentResult —— **只管给人看的卡片**，模型侧回执（render 的
+ * 输出）一个字节都不动。宿主（dsh-TUI / Web）没有这两个方法时显示的是
+ * 'blender_py({"code":"import bpy\n…"})' 这种整段 JSON 参数 + 原始回执（含单行 JSON 信封）。
  *   - 调用卡片：标题写成「Blender <动作> · <要点>」；带代码的调用把代码放进卡片正文。
  *   - 结果卡片：去掉 renderStructured 的单行 JSON 信封（那是给模型 JSON.parse 的），
  *     人读摘要放最前（TUI 折叠态只显示前 3 行），代码附在后面，图片块原样透传。
  * 纯函数、只依赖 args / result（宿主回放会话日志时也会调）；任何异常都回 undefined ⇒ 宿主退回通用卡片。
- * ──────────────────────────────────────────────────────────────────────────── */
+ */
 const CARD_DETAIL_MAX = 48
 /** 卡片正文里代码的上限（头 + 尾，中间省略）：几千行脚本不该把卡片撑爆 */
 const CARD_CODE_HEAD = 3000

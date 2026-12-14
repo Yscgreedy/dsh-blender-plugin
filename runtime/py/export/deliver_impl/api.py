@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from deliver.py; behavior preserved by the facade."""
+"""交付域 API 装配：d_selftest / d_ops 与 export、verify 两个端口的注册。"""
 from .common import *  # noqa: F401,F403
 from .export import deliver_export
 from .verify import d_dispatch, deliver_help, deliver_verify
@@ -54,7 +54,7 @@ if _dv_K is not None:
                           "export": deliver_export, "verify": deliver_verify, "help": deliver_help,
         "selftest": d_selftest})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
+# API 可调用化（93-B1/B2）：注册成 dict 子类实例，调用方拿到的已是解析好的 dict
 # 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
 # 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。

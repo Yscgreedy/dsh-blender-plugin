@@ -38,7 +38,7 @@ export function spawnJobChild(
   const child: ChildProcess = spawn(exe as string, p.args, spawnOpts)
   j.child = child
   j.pid = child.pid
-  // v0.9.3：stage 扫描 + 行数/字节计数（stdout 仍然 pipe 到日志文件）
+  // stage 扫描 + 行数/字节计数（stdout 仍然 pipe 到日志文件）
   const scanOut = makeStageScanner(j),
     scanErr = makeStageScanner(j)
   if (child.stdout)

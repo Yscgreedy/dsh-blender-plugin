@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 人脸比例门（v0.9.6 精简版）：把「脸像不像」变成可优化的数字。
+"""DSH 人脸比例门：把「脸像不像」变成可优化的数字。
 
 landmarks（像素坐标，上原点）由调用方给 —— 模型自己标，或 MediaPipe/EMOCA 出：
   top chin face_l face_r eye_l eye_r nose_base mouth_l mouth_r
@@ -23,7 +23,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit  # pyright: ignore[repor
 _KIT = require_kit("faceeval")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 def _pt(lm, k):
     v = lm.get(k)
     if not isinstance(v, (list, tuple)) or len(v) < 2:
@@ -182,7 +182,7 @@ def face_dispatch(op, args_json):
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
 
 
-_DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
+_DshApi = _KIT.Api
 
 _K = kernel_or_none()
 if _K is not None:

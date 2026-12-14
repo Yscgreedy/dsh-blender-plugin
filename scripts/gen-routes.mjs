@@ -8,7 +8,7 @@
  *   - runtime/contracts/routes.generated.ts (GUI addon dispatch table, contract layer)
  *
  * The host-side worker mapping table was removed in 3.1 together with the worker
- * plan channel; `blender_run` submits scripts through the job queue instead.
+ * plan channel; `blender_job` submits scripts through the job queue instead.
  * The output carries the sha256 of the source and the regeneration command.
  * `node scripts/check-routes.mjs` (npm run check:routes) fails when the checked-in
  * generated file no longer matches the source (or was hand-edited).

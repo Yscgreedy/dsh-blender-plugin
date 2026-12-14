@@ -142,7 +142,7 @@ STEPS = [
 _KIT = require_kit("shapegen")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 
 
 # ── 跨域：shell_ops 端口 ────────────────────────────────────────────────────────
@@ -150,8 +150,7 @@ _j = _KIT.j  # 共享内核（原自带实现已删，见 S1）
 # 分块、按缝分件 —— 与"车"无关，只是先在那落地）。geometry 只认**端口名** shell_ops，
 # payload = {"op": "sections|loft|fit|regions|panels", "args": {…}}；提供方在
 # runtime/py/assembly/vehicle_impl/api.py 尾部 register_port("shell_ops", _port_shell, VEHICLE_VERSION)。
-# 这条边以前是按内核属性名直接取 vehicle 的私有 API —— 名字藏在字符串里，import 图看不见，
-# 于是 geometry → assembly 成了一条隐藏的产品级依赖（B8）。改端口后消费侧不认识提供方的模块与子 op。
+# 按内核属性名直接取 vehicle 的私有 API，会让 geometry → assembly 成为藏在字符串里的跨域依赖。
 SHELL_PORT = "shell_ops"
 
 
@@ -680,7 +679,7 @@ def shape_dispatch(op, args_json):
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
 
 
-_DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
+_DshApi = _KIT.Api
 
 _K = kernel_or_none()
 if _K is not None:

@@ -65,9 +65,9 @@ export async function tryLaunchAgent(
   }
 }
 /**
- * addon 自动探测的**名字提示**：只认本仓 `DSH Blender Bridge`（模块 `dsh_blender_bridge`、前缀 `dshbb_*`）。
- * v2.3 起不再扫描/兼容旧 `MCP for Blender`（模块 `blender_mcp`）。
- * LAUNCH_BOOT_PY 里由 JSON.stringify 内联成**同一个**列表，`addonNameHit()` 是它的 JS 同口径镜像（测试用）。
+ * addon 自动探测的名字提示：只认本仓 `DSH Blender Bridge`（模块 `dsh_blender_bridge`、前缀
+ * `dshbb_*`），不扫描上游 `MCP for Blender`（模块 `blender_mcp`）。
+ * LAUNCH_BOOT_PY 里由 JSON.stringify 内联成同一个列表，`addonNameHit()` 是它的 JS 同口径镜像（测试用）。
  */
 export const ADDON_NAME_HINTS = ['blender_bridge', 'dshbb', 'dsh_blender_bridge']
 

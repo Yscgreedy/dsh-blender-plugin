@@ -39,7 +39,7 @@ export function classifyFailure(
   gpuFailed: boolean,
   lastException: string | null,
 ): FailureClass {
-  // ---- v0.9.1（93-A4）：失败语义分档 —— "客户端超时"不等于"任务失败"，且要能按 runId 回收
+  // 失败语义分档：「客户端超时」不等于「任务失败」，两者要能按 runId 分开回收。
   return res.spawnErr
     ? 'blender_exe_missing'
     : res.timedOut

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 材质节点图（v0.9.6 · 上游整合）—— 把"每次手写节点连线"变成一次 op 调用。
+"""DSH 材质节点图 —— 把"每次手写节点连线"变成一次 op 调用。
 
 实测动机（工作区 7,182 个脚本）：ShaderNode/nodes.new 命中 **2,732 次 / 204 个文件** ——
 每个 build 脚本都各自写一遍 TexCoord → Mapping → Noise → ColorRamp → Principled 的连线，

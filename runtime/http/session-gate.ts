@@ -1,14 +1,12 @@
-// Write gate for the 3.1 session/ownership model.
+// Write gate for the session/ownership model.
 //
-// Requests from the DSH host carry caller headers. When they do, the registry
-// decides whether this caller owns the GUI session and holds a covering scope
-// grant. Legacy clients without headers keep the 3.0 lease behaviour until the
-// six-tool surface replaces them (slice 7).
+// Requests from the DSH host carry caller headers; when they do, the registry decides whether this
+// caller owns the GUI session and holds a covering scope grant. Clients without headers keep the
+// lease behaviour.
 //
-// The registry is an argument, never module state (audit R1): a module-level
-// service locator made the gate depend on assembly order, and a missing wiring
-// silently downgraded attributed writes to the LEASE rules. A caller header with
-// no registry now fails closed.
+// The registry is an argument, never module state: a module-level service locator made the gate
+// depend on assembly order, and missing wiring silently downgraded attributed writes to the LEASE
+// rules. A caller header with no registry now fails closed.
 
 import { currentCaller } from './caller.js'
 import { availabilityFailure } from '../core/availability.js'
@@ -35,12 +33,9 @@ export function writeScopesFor(payload: Record<string, unknown>, fallback: unkno
 }
 
 /**
- * No registry while the caller is host-attributed: nothing can authorize this
- * write, so it must not reach the scene.
- *
- * Fail-closed used to be fail-open — the old code returned null here, turning an
- * attributed write into a LEASE-only decision, so a caller that owned no session
- * still wrote whenever nobody held the lease.
+ * No registry while the caller is host-attributed: nothing can authorize this write, so it must not
+ * reach the scene. Returning null here is fail-open: the attributed write degrades into a LEASE-only
+ * decision, and a caller that owns no session still writes whenever nobody holds the lease.
  */
 function registryUnavailable(
   caller: CallerIdentity,
@@ -79,9 +74,8 @@ function registryUnavailable(
 /**
  * The single write-authorization entry for host-attributed requests.
  *
- * @param payload  route body (sessionId / write_scope / py)
- * @param registry the Gateway's session registry, passed explicitly
- * @returns null = allowed, otherwise the structured refusal
+ * payload 是路由体（sessionId / write_scope / py），registry 显式传入；
+ * 返回 null = 放行，否则是结构化拒绝。
  */
 export function sessionWriteGate(
   payload: Record<string, unknown> | null | undefined,

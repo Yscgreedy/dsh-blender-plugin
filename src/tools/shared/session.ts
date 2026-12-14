@@ -1,11 +1,10 @@
 /**
- * Shared plumbing for the six model tools (3.1).
+ * Shared plumbing for the model tools that need a GUI session.
  *
- * Every tool that needs a GUI session asks the same questions: which sessions
- * exist, is one ready, and how does a Gateway availability failure become a
- * tool result with the four-question envelope (stage / root cause / fix /
- * fallback)? Keeping that in one module stops the six tools from growing six
- * slightly different session gates.
+ * Every such tool asks the same questions: which sessions exist, is one ready,
+ * and how does a Gateway availability failure become a tool result with the
+ * four-question envelope (stage / root cause / fix / fallback)? Keeping that in
+ * one module stops each tool from growing its own slightly different session gate.
  */
 import type { AvailabilityStage } from '../../contracts/availability.js'
 import { asRecord, isRecord, text } from '../../contracts/dynamic.js'

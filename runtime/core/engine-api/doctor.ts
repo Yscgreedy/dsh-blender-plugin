@@ -29,9 +29,9 @@ import { virtualGuiSection, virtualGuiView } from './doctor-virtualgui.js'
 /**
  * /status 的 bpy 往返（REGION_CODE）预算：2.5s。
  *
- * extension/bpy 的硬超时 <=3s，首调失败的第 95 百分位 <=3s；Gateway 路径的传输诊断是
- * 同步的实例表判定（不再串 legacy 9876 的 ~2.5s diagnose），所以半开 addon 的
- * /status 稳态 = 2.5s + 路由开销，落在预算内。
+ * extension/bpy 的硬超时 <=3s，首调失败的第 95 百分位 <=3s；Gateway 路径的传输诊断是同步的
+ * 实例表判定，不串一次 ~2.5s 的 diagnose 往返，所以半开 addon 的 /status 稳态
+ * = 2.5s + 路由开销，落在预算内。
  */
 export const ADDON_STATUS_TIMEOUT_MS = 2500
 /** /doctor 的 status 阶段预算：2.5s；复用 statusView 的同源 readiness，不重复探测。 */

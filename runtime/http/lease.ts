@@ -44,17 +44,17 @@ const LEASE: LeaseRec = {
   expiresAt: null,
   ttlMs: CFG.leaseTtlMs,
   renewals: 0,
-  // v2.6（本轮反馈 #7）：写作用域的**第二维** —— 不只有"谁在写"，还有"写到哪"。
+  // 写作用域的**第二维** —— 不只有"谁在写"，还有"写到哪"。
   scope: null,
 }
 /**
- * v0.9.4：租约持有者**是否还活着**（实测踩到：DSH 会话崩了/被关掉之后，它的租约在内存里
+ * 租约持有者**是否还活着**（实测踩到：DSH 会话崩了/被关掉之后，它的租约在内存里
  * 继续生效到 TTL（默认 1 h），把别的会话的写通道整段挡死 —— 而那个会话早就不存在了）。
  * holder 约定是 `plugin-pid-<pid>`（插件前端 HOLDER，见 src/index.ts），后端与它同机 → 能直接探活。
  * 返回 true/false；**查不出来返回 null**（按"活着"处理，绝不误抢别人的租约）。
  */
 /**
- * v2.6（本轮反馈 #7）：把写作用域声明规范化成 [{kind:'collection'|'prefix', value}]。
+ * 把写作用域声明规范化成 [{kind:'collection'|'prefix', value}]。
  *
  * 现场：子代理只有单一集合的写权限，于是灯（LGT-*）被迫塞进资产集合，装配时再逐个人工搬 ——
  * 「写作用域」只按集合一刀切，和「对象名前缀」这个真正的归属信号脱节。
@@ -176,7 +176,7 @@ function leaseGate(
   if (sessionFailure) return gateResponse(sessionFailure)
   const h = String(payloadRec.holder || payloadRec.lease || '')
   const force = !!payloadRec.force
-  // v0.9.4：先回收"持有者进程已经不存在"的租约（否则会话崩了会把写通道挡到 TTL 结束）
+  // 先回收"持有者进程已经不存在"的租约（否则会话崩了会把写通道挡到 TTL 结束）
   releaseStaleLease('写请求到达时按 plugin-pid-<pid> 探活发现进程不存在')
   const v = leaseView()
   if (v.active && v.holder !== h && !force) {

@@ -1,7 +1,7 @@
 /**
  * blender_inspect：只读命令目录 + 单条只读命令执行。
  *
- * 命令面真源：addon command registry（25 registered / 26 wire）。host 侧只保留
+ * 命令面真源：addon command registry（23 registered / 24 wire）。host 侧只保留
  * 目录（description/access/gate）与迁移提示，不复制参数表。
  */
 import { BACKEND_HINT } from '../../constants.js'

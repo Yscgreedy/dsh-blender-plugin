@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 交付导出（v0.9.0 / #13）—— 把"场景里看着对"变成"文件能被别人打开、且能反推原始尺度"。
+"""DSH 交付导出（#13）—— 把"场景里看着对"变成"文件能被别人打开、且能反推原始尺度"。
 
 API 挂 K.dsh_deliver_api（DELIVER_VERSION = 1），入口：
     blender_inspect(command=""...") / K.dsh_deliver_api["export"](...)

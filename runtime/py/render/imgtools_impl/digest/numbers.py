@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""img_digest 阶段 4：数字表（全部带 provenance，行为与拆分前一致）。"""
+"""img_digest 阶段 4：数字表（全部带 provenance）。"""
 from ..common import *  # noqa: F401,F403
 from ..analysis import _rnd
 

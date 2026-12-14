@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 连通性：累积分量 / 微缝确认 / 浮块判定，产出 audit_connectivity 与 audit_gate 的三态回执。"""
 from .common import *  # noqa: F401,F403
 from .conn_helpers import _box_fields, _conn_max_tris, _exc_body, _file_extras, _named_boxes, _nm, _objs_with_optional_file, _r, _units, _world_tris
 from .drift import BVH_MAX_TRIS, _sample
@@ -196,7 +196,7 @@ def _conn_mesh(stats, tris, comp, ncomp, micro_units, mesh_mode, micro_gap_mm):
     tree_cache = {}
     for s in stats:
         if ncomp == 1:
-            # v0.9.6（现场反馈 #2 收口）：浮块的定义是"这个分量与其它分量都不相接"——
+            # 浮块的定义（现场反馈 #2 收口）："这个分量与其它分量都不相接" ——
             # 整个范围**只有 1 个连通分量**时这条判据无从成立（内含的壳要么共享顶点、要么**正好相贴**
             # 被 _components 按 precision 焊接在一起）。原先会把"整体焊成一块"误报成 1 个可见浮块：
             # 实测两块正好相贴（gap=0.00 mm）⇒ 旧逻辑 fail；现在是 pass。
@@ -297,7 +297,7 @@ def _conn_analyze(objs, precision=5, visible_frac=VISIBLE_SPAN_FRACTION, micro_g
                   max_tris=None, limit=24, name_of=None):
     """连通分量分析内核：返回 dict（含 numpy 细节，供 snap 复用；公开 op 只暴露格式化结果）。
 
-    name_of（v0.9.1，可选）：{会话内名字 → 上报名}。file= 模式下加载进来的对象会被 Blender 改名
+    name_of（可选）：{会话内名字 → 上报名}。file= 模式下加载进来的对象会被 Blender 改名
     （重名加 .001），而反馈要的是"对象名与文件内一致" → 所有对外名字都经它映射；会话模式下为 None，
     行为与老版本逐字节一致。
     """
@@ -319,7 +319,7 @@ def _conn_analyze(objs, precision=5, visible_frac=VISIBLE_SPAN_FRACTION, micro_g
     ncomp = int(comp.max()) + 1
     stats, model_span = _conn_stats(tris, comp, ncomp, owner, objs, name_of, mm_per_unit)
     _conn_gaps(stats, mm_per_unit, micro_gap_mm, visible_frac)
-    # 判据（v0.9.0 修正）：不再用「最大体积分量=主体、其余都是浮块」—— 两个等大零件时那条规则会
+    # 判据：不再用「最大体积分量=主体、其余都是浮块」—— 两个等大零件时那条规则会
     # 随便挑一个当浮体（自检抓到过）。物理上要问的是：**这个分量有没有跟别的分量相接**。
     micro_units = float(micro_gap_mm) / mm_per_unit
     mesh_mode = "mesh(BVH)" if (BVH_MAX_TRIS <= 0 or len(tris) <= BVH_MAX_TRIS) else "bbox-only"
@@ -343,14 +343,14 @@ def audit_connectivity(objects=None, scope=None, include_hidden=False, visible_f
                        per_object=False):
     """连通分量体检：这堆对象到底连成几块？哪几块是"看得见的浮块"？归因到哪个对象？
 
-    v0.9.1：新增 file=<.blend 路径> —— 把该文件里的对象**临时**追加进会话，跑同一条分析链路，
+    新增 file=<.blend 路径> —— 把该文件里的对象**临时**追加进会话，跑同一条分析链路，
     跑完（无论成败）在 finally 里删干净；返回体的 source / file_load / cleanup 说明来源、加载了什么、
     删了什么。此时 objects/scope 当"文件内的**对象名**"筛选（append 不带集合成员关系）。
     报告里的对象名一律是**文件里的原名**（重名追加时 Blender 会加 .001，用 object_names 核对）。
     老签名与老返回键一个没动，只做加法。
     """
     if per_object and not file:
-        # v0.9.6（现场反馈 #2）：整体 3M 面 ⇒ 全局只能 bbox-only（degraded）。逐对象跑，每件通常
+        # 整体 3M 面（现场反馈 #2）⇒ 全局只能 bbox-only（degraded）。逐对象跑，每件通常
         # 在 BVH_MAX_TRIS 之内，于是拿得回 mesh(BVH) 级结论，而不是一句"降级"。
         objs0, missing0, err0 = _pick(objects, scope)
         if err0:
@@ -444,7 +444,7 @@ def audit_connectivity(objects=None, scope=None, include_hidden=False, visible_f
 
 
 def _verdict_of(ok, state):
-    """v0.9.6（现场反馈 #2）：三态**显式**成一个字段，消费方永远读 verdict，别读 ok/state 再自己推。"""
+    """三态**显式**成一个字段（现场反馈 #2）：消费方永远读 verdict，别读 ok/state 再自己推。"""
     if ok is True or state == "pass":
         return {"verdict": "pass"}
     if ok is None or state == "degraded":
@@ -504,7 +504,7 @@ def audit_gate(objects=None, scope=None, include_hidden=False, envelope=None, vi
                micro_gap_mm=MICRO_GAP_MM, max_floater_span_fraction=None, max_tris=None, file=None):
     """出厂门：连通 + （可选）包络 + 三态。任何"未分析"都降级为 degraded，绝不给通过。
 
-    v0.9.1：新增 file=<.blend 路径>（临时加载 → 跑同一条链路 → finally 删净；source/file_load/
+    新增 file=<.blend 路径>（临时加载 → 跑同一条链路 → finally 删净；source/file_load/
     cleanup 上报来源与收尾）。包络检查用的 per-object bbox 在 file= 模式下以**文件原名**上报。
     老签名与老返回键一个没动，只做加法（新增 object_names / aabb / source / file_load / cleanup）。
     """

@@ -1,8 +1,7 @@
-// The single scope_violation receipt text.
+// scope_violation 的唯一回执文案。
 //
-// Two layers used to build this sentence independently: engine actOutcome (the
-// returned failure reason) and the /act route (the HTTP error field). Keeping one
-// formatter means a new scope kind or datablock class only changes this file.
+// engine 的 actOutcome（失败 reason）与 /act 路由（HTTP error 字段）各拼一份的话，新增一个
+// scope kind 或 datablock 类就要改两处；一个 formatter 就只改这里。
 
 /** String names from an unknown array, dropping empties. */
 function names(value: unknown): string[] {

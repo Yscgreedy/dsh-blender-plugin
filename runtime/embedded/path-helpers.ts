@@ -161,7 +161,7 @@ export const PATH_HELPERS_TEMPLATE = [
   '# v0.8.8：runtime 目录也注入（qc.py 据此现场加载同目录模块，如 qc_render.py）',
   'K.runtime_dir = __RUNTIME_DIR__',
   'K.workdir = K.out_dir',
-  // v0.9.1（93-B4）：参数/环境契约 —— 子进程里 K.args / K.env / K.run_id 直接可读，
+  // 参数/环境契约 —— 子进程里 K.args / K.env / K.run_id 直接可读，
   // 不必再靠"把参数挤进 argv"或全局变量传参（headless 注入了 DSH_ARGS/DSH_OUTDIR/DSH_RUN_ID/DSH_SESSION）。
   'try:',
   '    import os as _os_env, json as _json_env',
