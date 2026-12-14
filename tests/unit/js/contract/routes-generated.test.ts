@@ -1,10 +1,10 @@
-import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const PACKAGE = pkgPath()
 const CHECK = path.join(PACKAGE, 'scripts', 'check-routes.mjs')
@@ -25,11 +25,8 @@ function fixture(): string {
   return root
 }
 
-function check(root: string, extraArgs: string[] = []) {
-  const result = spawnSync(process.execPath, [CHECK, '--json', '--root', root, ...extraArgs], {
-    cwd: PACKAGE,
-    encoding: 'utf8',
-  })
+async function check(root: string, extraArgs: string[] = []) {
+  const result = await runGate(CHECK, ['--json', '--root', root, ...extraArgs])
   let report: Record<string, unknown> | null
   try {
     report = JSON.parse(result.stdout)
@@ -48,12 +45,13 @@ function writeRouting(root: string, routing: Record<string, unknown>): void {
 }
 
 afterAll(() => {
+  closeGateWorker()
   for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true })
 })
 
 describe('generated route tables', () => {
-  it('keeps the checked-in tables fresh against config/routing.json', () => {
-    const result = check(PACKAGE)
+  it('keeps the checked-in tables fresh against config/routing.json', async () => {
+    const result = await check(PACKAGE)
     expect(result.status).toBe(0)
     expect(result.report?.ok).toBe(true)
     expect(result.report?.routes).toBeGreaterThan(30)
@@ -70,51 +68,48 @@ describe('generated route tables', () => {
     }
   })
 
-  it('fails when a routing row is removed without regenerating', () => {
+  it('fails when a routing row is removed without regenerating', async () => {
     const root = fixture()
     const routing = readRouting(root)
     const rows = routing.routes as unknown[]
     expect(rows.length).toBeGreaterThan(1)
     rows.splice(0, 1)
     writeRouting(root, routing)
-    const result = check(root)
+    const result = await check(root)
     expect(result.status).toBe(1)
     expect(result.report?.ok).toBe(false)
     expect(String(result.report?.failures)).toContain('stale')
   })
 
-  it('fails when a generated table is hand-edited', () => {
+  it('fails when a generated table is hand-edited', async () => {
     const root = fixture()
     fs.appendFileSync(path.join(root, GENERATED[0]), '// hand edit\n', 'utf8')
-    const result = check(root)
+    const result = await check(root)
     expect(result.status).toBe(1)
     expect(String(result.report?.failures)).toContain('stale')
   })
 
-  it('fails when a generated table is missing', () => {
+  it('fails when a generated table is missing', async () => {
     const root = fixture()
     fs.rmSync(path.join(root, GENERATED[0]))
-    const result = check(root)
+    const result = await check(root)
     expect(result.status).toBe(1)
     expect(String(result.report?.failures)).toContain('is missing')
   })
 
-  it('fails when routing.json violates the schema', () => {
+  it('fails when routing.json violates the schema', async () => {
     const root = fixture()
     const routing = readRouting(root)
     const rows = routing.routes as Array<Record<string, unknown>>
     rows[0].kind = 'magic'
     writeRouting(root, routing)
-    const result = check(root)
+    const result = await check(root)
     expect(result.status).toBe(1)
     expect(String(result.report?.failures)).toContain('kind')
   })
 
-  it('rejects unknown CLI arguments with exit 2', () => {
-    const result = spawnSync(process.execPath, [CHECK, '--nonsense'], {
-      cwd: PACKAGE,
-      encoding: 'utf8',
-    })
+  it('rejects unknown CLI arguments with exit 2', async () => {
+    const result = await runGate(CHECK, ['--nonsense'])
     expect(result.status).toBe(2)
   })
 })

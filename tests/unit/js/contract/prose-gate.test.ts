@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 /**
  * 用户/运维文档的散文门（scripts/check-agent-prose.mjs）。
@@ -23,6 +23,7 @@ function tmpDir(): string {
 }
 
 afterAll(() => {
+  closeGateWorker()
   for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -45,12 +46,10 @@ function fixture(relPath: string, body: string): string {
   return root
 }
 
-function run(root: string): { status: number | null; stderr: string; stdout: string } {
-  const result = spawnSync(process.execPath, [SCRIPT], {
-    cwd: root,
-    encoding: 'utf8',
-    env: { ...process.env, DSH_PROSE_ROOT: root },
-  })
+async function run(
+  root: string,
+): Promise<{ status: number | null; stderr: string; stdout: string }> {
+  const result = await runGate(SCRIPT, [], { cwd: root, env: { DSH_PROSE_ROOT: root } })
   return {
     status: result.status,
     stderr: String(result.stderr || ''),
@@ -59,8 +58,8 @@ function run(root: string): { status: number | null; stderr: string; stdout: str
 }
 
 describe('check-agent-prose covers the active user docs', () => {
-  it('keeps the checked-in repository clean', () => {
-    const result = run(pkgPath())
+  it('keeps the checked-in repository clean', async () => {
+    const result = await run(pkgPath())
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toContain('check-agent-prose: PASS')
   })
@@ -75,8 +74,8 @@ describe('check-agent-prose covers the active user docs', () => {
     'docs/给第三方的安装清单.md',
     'skills/blender-modeling/README.md',
     'skills/blender-modeling/NOTICE.md',
-  ])('%s rejects the retired blender_run tool', (relPath) => {
-    const result = run(fixture(relPath, '# doc\n\nUse `blender_run` to submit jobs.\n'))
+  ])('%s rejects the retired blender_run tool', async (relPath) => {
+    const result = await run(fixture(relPath, '# doc\n\nUse `blender_run` to submit jobs.\n'))
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('blender_run')
     expect(result.stderr).toContain(relPath)
@@ -84,8 +83,10 @@ describe('check-agent-prose covers the active user docs', () => {
 
   it.each(['README.md', 'docs/zh/README.md', 'docs/操作教程.md'])(
     '%s rejects the retired action="txn"',
-    (relPath) => {
-      const result = run(fixture(relPath, '# doc\n\nblender_session(action="txn", op="mark")\n'))
+    async (relPath) => {
+      const result = await run(
+        fixture(relPath, '# doc\n\nblender_session(action="txn", op="mark")\n'),
+      )
       expect(result.status).toBe(1)
       expect(result.stderr).toContain('blender_tx')
     },
@@ -93,8 +94,8 @@ describe('check-agent-prose covers the active user docs', () => {
 
   it.each(['README.md', 'docs/zh/README.md', 'docs/AI-安装提示词.md', 'docs/配置参考.md'])(
     '%s rejects a stale tool count',
-    (relPath) => {
-      const result = run(fixture(relPath, '# doc\n\nThe plugin exposes 6 model tools.\n'))
+    async (relPath) => {
+      const result = await run(fixture(relPath, '# doc\n\nThe plugin exposes 6 model tools.\n'))
       expect(result.status).toBe(1)
       expect(result.stderr).toContain('tool count')
     },
@@ -102,26 +103,26 @@ describe('check-agent-prose covers the active user docs', () => {
 
   it.each(['llms.txt', 'extension/README.md', 'docs/操作教程.md'])(
     '%s rejects retired selection-push commands and routes',
-    (relPath) => {
-      const cmdRes = run(fixture(relPath, '# doc\n\nCall `send_selection_to_dsh`.\n'))
+    async (relPath) => {
+      const cmdRes = await run(fixture(relPath, '# doc\n\nCall `send_selection_to_dsh`.\n'))
       expect(cmdRes.status).toBe(1)
       expect(cmdRes.stderr).toContain('selection-push')
-      const routeRes = run(fixture(relPath, '# doc\n\nPOST `/host/selection/latest`\n'))
+      const routeRes = await run(fixture(relPath, '# doc\n\nPOST `/host/selection/latest`\n'))
       expect(routeRes.status).toBe(1)
       expect(routeRes.stderr).toContain('/host/selection')
     },
   )
 
-  it('accepts the current 7-tool wording', () => {
+  it('accepts the current 7-tool wording', async () => {
     const root = fixture(
       'README.md',
       '# doc\n\nThe plugin exposes 7 model tools: `blender_job`, `blender_tx`.\n',
     )
-    const result = run(root)
+    const result = await run(root)
     expect(result.status, result.stderr).toBe(0)
   })
 
-  it('leaves historical records alone (CHANGELOG / MIGRATIONS / archive)', () => {
+  it('leaves historical records alone (CHANGELOG / MIGRATIONS / archive)', async () => {
     const root = fixture(
       'CHANGELOG.md',
       '# CHANGELOG\n\n- v3.0: 6 tools, `blender_run`, `blender_session(action="txn")`.\n',
@@ -141,7 +142,7 @@ describe('check-agent-prose covers the active user docs', () => {
         'utf8',
       )
     }
-    const result = run(root)
+    const result = await run(root)
     expect(result.status, result.stderr).toBe(0)
   })
 })

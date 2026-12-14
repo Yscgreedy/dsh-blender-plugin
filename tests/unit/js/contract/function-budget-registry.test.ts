@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const SCRIPT = pkgPath('scripts', 'check-function-budget.mjs')
 const REGISTRY = 'config/function-budget-allowlist.json'
@@ -86,28 +86,25 @@ function entry(overrides: Partial<Entry> = {}): Entry {
   }
 }
 
-function run(
+async function run(
   root: string,
   extra: string[] = [],
   jsonOnly = true,
-): { status: number | null; report: Report | null } {
-  const result = spawnSync(
-    process.execPath,
-    [SCRIPT, '--root', root, ...(jsonOnly ? ['--json'] : []), ...extra],
-    { cwd: pkgPath(), encoding: 'utf8' },
-  )
+): Promise<{ status: number | null; report: Report | null }> {
+  const result = await runGate(SCRIPT, ['--root', root, ...(jsonOnly ? ['--json'] : []), ...extra])
   const stdout = String(result.stdout || '').trim()
   const report = jsonOnly && stdout ? (JSON.parse(stdout) as Report) : null
   return { status: result.status, report }
 }
 
 afterAll(() => {
+  closeGateWorker()
   for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 })
 
 describe('function budget soft-band registry', () => {
-  it('passes on the checked-in registry and emits the whole band', () => {
-    const { status, report } = run(pkgPath())
+  it('passes on the checked-in registry and emits the whole band', async () => {
+    const { status, report } = await run(pkgPath())
     expect(status).toBe(0)
     expect(report).not.toBeNull()
     expect(report!.ok).toBe(true)
@@ -121,43 +118,43 @@ describe('function budget soft-band registry', () => {
     expect(unique.size).toBe(report!.counts.band)
   })
 
-  it('fails when a band function is not registered', () => {
+  it('fails when a band function is not registered', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/band.ts', 'bandFn', 90)
     writeRegistry(root, [])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.counts.band).toBe(1)
     expect(report!.violations.map((row) => row.why).join('\n')).toContain('not registered')
   })
 
-  it('fails when a registered function reviewBy is expired', () => {
+  it('fails when a registered function reviewBy is expired', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/band.ts', 'bandFn', 90)
     writeRegistry(root, [entry({ reviewBy: '2020-01-01' })])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.registryFailures.join('\n')).toContain('expired')
   })
 
-  it('fails when a registry entry uses an unregistered classification', () => {
+  it('fails when a registry entry uses an unregistered classification', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/band.ts', 'bandFn', 90)
     writeRegistry(root, [entry({ classification: 'permanent-warning' })])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.registryFailures.join('\n')).toContain('classification')
   })
 
-  it('fails and reports a stale entry for a function outside the band', () => {
+  it('fails and reports a stale entry for a function outside the band', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/band.ts', 'bandFn', 90)
     writeFunction(root, 'src/small.ts', 'smallFn', 40)
     writeRegistry(root, [entry(), entry({ file: 'src/small.ts', name: 'smallFn' })])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.counts.stale).toBe(1)
@@ -165,18 +162,18 @@ describe('function budget soft-band registry', () => {
     expect(report!.violations.map((row) => row.kind)).toContain('stale-function')
   })
 
-  it('fails for a function over 120 lines even when registered', () => {
+  it('fails for a function over 120 lines even when registered', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/hard.ts', 'hardFn', 121)
     writeRegistry(root, [entry({ file: 'src/hard.ts', name: 'hardFn' })])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.counts.hard).toBe(1)
     expect(report!.violations.map((row) => row.why).join('\n')).toContain('120-line hard limit')
   })
 
-  it('emits the full band even beyond the old 20-item hidden slice', () => {
+  it('emits the full band even beyond the old 20-item hidden slice', async () => {
     const root = tmpRoot()
     const entries: Entry[] = []
     for (let index = 0; index < 21; index += 1) {
@@ -185,14 +182,14 @@ describe('function budget soft-band registry', () => {
       entries.push(entry({ name }))
     }
     writeRegistry(root, entries)
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(0)
     expect(report!.ok).toBe(true)
     expect(report!.counts.band).toBe(21)
     expect(report!.bandFunctions.length).toBe(21)
   })
 
-  it('skips AUTO-GENERATED sources and keeps them out of the ledger', () => {
+  it('skips AUTO-GENERATED sources and keeps them out of the ledger', async () => {
     const root = tmpRoot()
     const target = path.join(root, 'src', 'generated.ts')
     fs.mkdirSync(path.dirname(target), { recursive: true })
@@ -209,17 +206,17 @@ describe('function budget soft-band registry', () => {
       'utf8',
     )
     writeRegistry(root, [])
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(0)
     expect(report!.ok).toBe(true)
     expect(report!.counts.band).toBe(0)
   })
 
-  it('rewrites the ledger with --refresh and requires classification afterwards', () => {
+  it('rewrites the ledger with --refresh and requires classification afterwards', async () => {
     const root = tmpRoot()
     writeFunction(root, 'src/band.ts', 'bandFn', 90)
     writeRegistry(root, [])
-    const refreshed = run(root, ['--refresh'], false)
+    const refreshed = await run(root, ['--refresh'], false)
     expect(refreshed.status).toBe(0)
     const raw = JSON.parse(fs.readFileSync(path.join(root, REGISTRY), 'utf8')) as {
       version: number
@@ -230,7 +227,7 @@ describe('function budget soft-band registry', () => {
     expect(raw.functions[0].file).toBe('src/band.ts')
     expect(raw.functions[0].name).toBe('bandFn')
     expect(raw.functions[0].classification).toBe('unclassified')
-    const gate = run(root)
+    const gate = await run(root)
     expect(gate.status).toBe(1)
     expect(gate.report!.registryFailures.join('\n')).toContain('classification')
   })
