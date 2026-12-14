@@ -413,6 +413,10 @@ export function formatPerf(perf: Record<string, unknown>): string {
   const slots = asRecord(perf.slots)
   const gpu = asRecord(slots.gpu)
   const cpu = asRecord(slots.cpu)
+  const lanes = asRecord(perf.lanes)
+  const interactive = asRecord(lanes.interactive)
+  const heavy = asRecord(lanes.heavy)
+  const headless = asRecord(slots.headless)
   const lines = [
     'RUN perf · pending=' + text(perf.pending),
     'byState  ' +
@@ -429,6 +433,20 @@ export function formatPerf(perf: Record<string, unknown>): string {
       text(cpu.used) +
       '/' +
       text(cpu.total),
+    // #35 PR1 增量：两条车道的排队/在跑计数（interactive 先走，heavy 靠老化翻上来）。
+    'lanes    interactive queued=' +
+      text(interactive.queued ?? 0) +
+      ' active=' +
+      text(interactive.active ?? 0) +
+      ' · heavy queued=' +
+      text(heavy.queued ?? 0) +
+      ' active=' +
+      text(heavy.active ?? 0),
+    // #35 PR1 增量：两种实例槽位 —— virtual-gui 预留的 GPU 槽、headless 真能立刻起的槽。
+    'reserve  virtual-gui reserved=' +
+      text(gpu.reserved || 0) +
+      ' · headless available=' +
+      text(headless.available ?? 0),
     'oldestQueuedAt ' + iso(perf.oldestQueuedAt),
   ]
   return lines.join(LF)

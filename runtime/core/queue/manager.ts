@@ -7,7 +7,7 @@ import { canManageJob, jobOwnerFromCaller, jobPermissionFailure } from '../sessi
 import type { JobManageAction } from '../sessions/job-owner.js'
 import { evictTerminalJobs, retentionPolicy, type RetentionPolicy } from './retention.js'
 import { JsonJobStore } from './store.js'
-import { DEFAULT_CAPACITY, TERMINAL_STATES } from './types.js'
+import { DEFAULT_CAPACITY, TERMINAL_STATES, laneFor } from './types.js'
 import type {
   JobExecutor,
   JobHandle,
@@ -18,7 +18,15 @@ import type {
   QueueCapacity,
   SubmitInput,
 } from './types.js'
-import { explainWaiting, nextAdmission, pendingCount, slotFor, slotUse } from './scheduler.js'
+import {
+  admissionOrder,
+  explainWaiting,
+  nextAdmission,
+  pendingCount,
+  queuedAheadCount,
+  queueSnapshot,
+  slotFor,
+} from './scheduler.js'
 
 const LOG_CAP = 65536
 const WAIT_DEFAULT_MS = 120000
@@ -185,6 +193,7 @@ export class JobQueue {
       params: { ...input },
       state: 'queued',
       priority: clampPriority(input.priority),
+      lane: laneFor(kind, input),
       slot: null,
       owner: jobOwnerFromCaller(caller),
       createdAt: this.now(),
@@ -203,14 +212,9 @@ export class JobQueue {
     delete job.params.kind
     job.params.kind = kind
     this.events(job, null, 'queued', 'submitted')
-    // 入队位置：同一优先级按创建时间 FIFO；只在 submit 回执里给（未持久化，避免过期数字）。
+    // 入队位置：与准入同一套排序分（priority + 车道 + 老化）；未持久化、不落事件链。
     // 必须在 push/pump 之前算：pump 会立刻把前面的作业提成 running，事后数会少。
-    const queuedAhead = this.jobs.filter(
-      (other) =>
-        other.state === 'queued' &&
-        (other.priority > job.priority ||
-          (other.priority === job.priority && other.createdAt < job.createdAt)),
-    ).length
+    const queuedAhead = queuedAheadCount(this.jobs, job, this.now())
     this.jobs.push(job)
     this.persist()
     this.pump()
@@ -366,22 +370,18 @@ export class JobQueue {
     return page.map((job) => this.view(job))
   }
 
+  /** perf 视图（#35 PR1）：`lanes` 是车道计数，`slots` 是预留后的可用槽；既有字段语义不变。 */
   perf(): Record<string, unknown> {
     const byState: Record<string, number> = {}
     for (const state of ['queued', 'assigned', 'running', 'completed', 'failed', 'canceled'])
       byState[state] = this.jobs.filter((job) => job.state === state).length
+    const snap = queueSnapshot(this.jobs, this.capacity, this.reservedGpu())
     return {
-      pending: pendingCount(this.jobs),
+      pending: snap.pending,
       byState,
       capacity: { ...this.capacity },
-      slots: {
-        gpu: {
-          used: slotUse(this.jobs, 'gpu'),
-          total: this.capacity.gpu,
-          reserved: this.reservedGpu(),
-        },
-        cpu: { used: slotUse(this.jobs, 'cpu'), total: this.capacity.cpu },
-      },
+      lanes: snap.lanes,
+      slots: snap.slots,
       oldestQueuedAt: this.oldestQueuedAt(),
     }
   }
@@ -393,7 +393,7 @@ export class JobQueue {
 
   private pump(): void {
     for (;;) {
-      const admission = nextAdmission(this.jobs, this.capacity, this.reservedGpu())
+      const admission = nextAdmission(this.jobs, this.capacity, this.reservedGpu(), this.now())
       if (!admission.job) {
         this.recordWaiting()
         return
@@ -409,11 +409,9 @@ export class JobQueue {
   }
 
   private recordWaiting(): void {
-    const head = this.jobs
-      .filter((job) => job.state === 'queued')
-      .sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt)[0]
+    const head = admissionOrder(this.jobs, this.now()).rows[0]?.job
     if (!head) return
-    const next = explainWaiting(head, this.jobs, this.capacity, this.reservedGpu())
+    const next = explainWaiting(head, this.jobs, this.capacity, this.reservedGpu(), this.now())
     if (JSON.stringify(head.decision) === JSON.stringify(next)) return
     head.decision = next
     this.persist()
@@ -547,7 +545,7 @@ export class JobQueue {
   private view(job: JobRecord): JobRecord {
     const snap = this.snapshot(job)
     if (snap.state !== 'queued') return snap
-    snap.decision = explainWaiting(job, this.jobs, this.capacity, this.reservedGpu())
+    snap.decision = explainWaiting(job, this.jobs, this.capacity, this.reservedGpu(), this.now())
     return snap
   }
 

@@ -11,6 +11,41 @@ export type JobKind = 'render' | 'headless'
 export type JobState = 'queued' | 'assigned' | 'running' | 'completed' | 'failed' | 'canceled'
 export type JobSlot = 'gpu' | 'cpu'
 
+/**
+ * 优先级车道（#35 PR1）：短活和长活不再抢同一条队伍。
+ *
+ * - `interactive`：交互/质检快图（headless 场景操作、QC 单帧、带 qc/preview/draft 标记的 render）——
+ *   等一个槽位就该走，不该排在某条 20 分钟的最终渲染后面。
+ * - `heavy`：最终渲染、长烘焙 —— 让位给交互活，但等待时长老化会把它的排序抬回来，
+ *   所以"让位"不等于"饿死"（见 scheduler.agingBoost）。
+ *
+ * 车道只影响**排序**，不影响槽位上限：GPU 仍然只有一个就是只跑一个（不超卖）。
+ */
+export type JobLane = 'interactive' | 'heavy'
+
+/** render 走 interactive 的显式标记（质检快图 / 草稿 / 预览）。 */
+export const QUICK_RENDER_FLAGS: readonly string[] = ['qc', 'preview', 'draft']
+
+/**
+ * 作业 → 车道（纯函数，submit 时算一次、没有记录字段时随时可重算）。
+ *
+ * 顺序：显式 `lane` 参数 > headless 一律 interactive > 带质检标记的 render > 其余 render 归 heavy。
+ * 未知的显式值不静默改车道：照常按 kind/标记推断，免得拼错一个字把长渲染塞进快车道。
+ */
+export function laneFor(kind: JobKind, params: Record<string, unknown>): JobLane {
+  const explicit = params.lane
+  if (explicit === 'interactive' || explicit === 'heavy') return explicit
+  if (kind === 'headless') return 'interactive'
+  for (const flag of QUICK_RENDER_FLAGS) if (params[flag] === true) return 'interactive'
+  return 'heavy'
+}
+
+/** 记录上的车道优先（落盘值决定回读后的排序），缺字段才重算 —— 老记录也能进车道。 */
+export function laneOf(job: Pick<JobRecord, 'lane' | 'kind' | 'params'>): JobLane {
+  if (job.lane === 'interactive' || job.lane === 'heavy') return job.lane
+  return laneFor(job.kind, job.params)
+}
+
 export const JOB_STATES: readonly JobState[] = [
   'queued',
   'assigned',
@@ -41,7 +76,15 @@ export interface JobEvent {
 export interface JobDecision {
   /** Why this job is (or is not yet) on a slot. */
   outcome: 'admitted' | 'waiting'
-  reason: 'fifo' | 'priority' | 'quota' | 'capacity' | 'virtual_gui'
+  /**
+   * 既有语义原样保留（fifo / priority / quota / capacity / virtual_gui），
+   * #35 PR1 只**扩枚举**，不重命名任何一条：
+   * - `lane`：排在更短（interactive）的活后面；
+   * - `aging`：等久了被老化抬到前面的那条活（本次准入的真正原因）；
+   * - `fair_share`：同车道同优先级下，另一个 owner 在飞作业更少，先让它跑。
+   */
+  reason:
+    'fifo' | 'priority' | 'quota' | 'capacity' | 'virtual_gui' | 'lane' | 'aging' | 'fair_share'
   detail: string
 }
 
@@ -66,6 +109,8 @@ export interface JobRecord {
   params: Record<string, unknown>
   state: JobState
   priority: number
+  /** 提交时定下的车道（#35 PR1）；老记录没有这个字段时由 laneOf() 按 kind/params 重算。 */
+  lane?: JobLane
   slot: JobSlot | null
   owner: JobOwner
   createdAt: number
@@ -138,6 +183,40 @@ export interface QueueCapacity {
 }
 
 export const DEFAULT_CAPACITY: QueueCapacity = { pending: 64, gpu: 1, cpu: 2, ownerQuota: 8 }
+
+/** 一条车道的排队/在跑计数（容量快照，不是容量上限）。 */
+export interface LaneCounts {
+  queued: number
+  active: number
+}
+
+/** 一个槽位的占用视图：total 是上限，available 是**现在还能起几个作业**。 */
+export interface SlotCounts {
+  used: number
+  total: number
+  available: number
+}
+
+export interface GpuSlotCounts extends SlotCounts {
+  /** virtual-gui 会话预留的 GPU 槽（既不算 used，也不算 available）。 */
+  reserved: number
+}
+
+/**
+ * 容量快照（#35 PR1）：`blender_job action=perf` 的 slots/lanes 就是这份结构。
+ * 三个数字各答一个问题：used=已经在跑、reserved=被 virtual-gui 占着不能给我、
+ * available=现在再提交还能立刻起几个。
+ */
+export interface QueueSnapshot {
+  pending: number
+  lanes: Record<JobLane, LaneCounts>
+  slots: {
+    gpu: GpuSlotCounts
+    cpu: SlotCounts
+    /** headless 作业可用槽：默认走 CPU，params.gpu=true 时也能吃空闲 GPU 槽。 */
+    headless: { available: number }
+  }
+}
 
 export interface SubmitInput extends Record<string, unknown> {
   kind?: JobKind | string
