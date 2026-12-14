@@ -150,7 +150,7 @@ export const CARD_SPECS: Record<string, CardSpec> = {
     title: (a) =>
       cardTitle('Blender 看视口', [
         a.target && a.target !== 'gui' ? String(a.target) : '',
-        a.viewpoint || (a.from || a.look_at ? 'custom' : 'viewport'),
+        a.viewpoint || (a.from || a.look_at || a.roi ? 'custom' : 'viewport'),
         a.mode || 'frame',
         a.from ? cardClip(a.from, 20) + ' → ' + cardClip(a.look_at || '?', 20) : '',
         a.aspect || '',

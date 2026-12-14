@@ -67,7 +67,8 @@ const TOPIC_DOCS: Record<InspectTopic, string> = {
     '  - 1:1 : 544 / 768 / 1024 / 1280',
     '  - 4:3 : 640 / 960 / 1280',
     '  - 16:9: 1024（默认）/ 1152 / 1280',
-    'framing={viewpoint,from,look_at,lens,ortho,ortho_scale,fit,fit_object,fit_margin,clip_start,full,area,shading,overlays,diagnostics}',
+    'framing={viewpoint,from,look_at,lens,ortho,ortho_scale,fit,fit_object,fit_margin,roi,direction,clip_start,full,area,shading,overlays,diagnostics}',
+    'roi={bbox:[[x0,y0,z0],[x1,y1,z1]]} | {center:[x,y,z],radius[,direction]}：custom 专用特写取景，与 from/look_at/fit/ortho_scale 互斥；细节估计 < 8px 时回 resolution_warning 并给可直接复用的 roi。',
     'sequence={seconds,fps,frames}。PANO/DOF 最终渲染请走 blender_job(kind="render")。',
   ].join('\n'),
   job: [
