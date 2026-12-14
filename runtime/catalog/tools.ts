@@ -65,7 +65,7 @@ export const TOOL_DETAIL: Record<string, string> = {
     LF +
     'see=true（默认）跑完抓当前视口一帧；同画面默认不重复附图（force=true 重发）。',
   see:
-    'blender_see —— 只服务 GUI 的视点捕获' +
+    'blender_see —— GUI / worker(target="worker[:<name>]"）的视点捕获' +
     LF +
     '' +
     LF +

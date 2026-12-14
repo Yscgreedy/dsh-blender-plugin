@@ -17,9 +17,21 @@ const cat = (
 const fams = cat.families.length
 const ops = cat.ops_count
 const dry = process.argv.includes('--dry')
+// 插件命令数只有一处真源：extension 注册表常量（tests/unit/python/test_addon_command_registry.py 断言它）。
+// 这里直接读常量，避免再写一份会过期的字面量。
+const registrySrc = fs.readFileSync(
+  path.join(ROOT, 'extension', 'dsh_blender_bridge', 'command_registry.py'),
+  'utf8',
+)
+const addonCommands = Number((registrySrc.match(/^REGISTERED_COMMAND_COUNT = (\d+)$/m) || [])[1])
+if (!Number.isFinite(addonCommands)) {
+  throw new Error(
+    'sync_counts: 读不到 REGISTERED_COMMAND_COUNT（extension/dsh_blender_bridge/command_registry.py）',
+  )
+}
 
 const targets = [
-  // 3.1：plan 工具并入 src/tools/op/index.ts（六工具面；入口 src/index.ts 只做 re-export）。
+  // 3.1：plan 能力并入 src/tools/op/index.ts（入口 src/index.ts 只做 re-export）。
   {
     file: path.join(ROOT, 'src', 'tools', 'op', 'index.ts'),
     pairs: [
@@ -38,10 +50,10 @@ const targets = [
     file,
     pairs: [
       [/\d+ (?:个 )?family \/ \d+ (?:个 )?op/g, fams + ' 个 family / ' + ops + ' 个 op'],
-      // English form used by the repo AGENTS.md: "39 families / 275 ops"
+      // English form used by the repo AGENTS.md: "39 families / 283 ops"
       [/\d+ famil(?:y|ies) \/ \d+ ops/g, fams + ' families / ' + ops + ' ops'],
-      // "275 ops / 25 addon commands / 29 routes / protocol 12"
-      [/\d+ ops \/ \d+ addon commands/g, ops + ' ops / 25 addon commands'],
+      // "283 ops / 23 addon commands"
+      [/\d+ ops \/ \d+ addon commands/g, ops + ' ops / ' + addonCommands + ' addon commands'],
       [/catalog（\d+\/\d+）/g, 'catalog（' + fams + '/' + ops + '）'],
       [/catalog 不是 \d+-\d+/g, 'catalog 不是 ' + fams + '-' + ops],
     ],
@@ -90,6 +102,8 @@ for (const rel of [
     pairs: [
       [/\d+ family \/ \d+ op/g, fams + ' family / ' + ops + ' op'],
       [/\d+ families \/ \d+ ops/g, fams + ' families / ' + ops + ' ops'],
+      // 行为矩阵的族目录行（"39 家族目录契约"）：漏了这一条，加族时 259 行会整体漂移。
+      [/\d+ 家族目录契约/g, fams + ' 家族目录契约'],
       [/\d+ 个 family \/ \d+ 个 op/g, fams + ' 个 family / ' + ops + ' 个 op'],
       [/\d+ plan families \/ \d+ op entries/g, fams + ' plan families / ' + ops + ' op entries'],
       [/\d+ operations\b/g, ops + ' operations'],
