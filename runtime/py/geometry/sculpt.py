@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 程序化雕刻（v0.9.6 · 上游整合）—— 把"雕刻"从手势输入变成可复算的几何操作。
+"""DSH 程序化雕刻 —— 把"雕刻"从手势输入变成可复算的几何操作。
 
 为什么有它：本插件 runtime 全库检索 sculpt/remesh/multires/dyntopo/voxel/brush = 0 命中，
 而上游两家都做不到程序化雕刻（blend-ai README 自述 "Sculpt strokes cannot be simulated"，
@@ -70,7 +70,7 @@ def _fallback_kit():
 
 _KIT = _KIT or _fallback_kit()
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 def _num(v, name, lo=None, hi=None, default=None):
     """参数纪律：非有限数一律拒绝（NaN/Infinity 写进 Blender 属性会持久化进 .blend）。"""
     if v is None:
@@ -358,8 +358,7 @@ def _apply_one(ob, stroke, use_mask=True):
     mask = _mask_array(me) if use_mask else None
 
     # 对称：镜像轴生成"独立的多条笔触"（对象局部原点，与 Blender 雕刻对称同口径）。
-    # 曾经把镜像点追加进同一条折线 —— 那会让 _dab_points 在 +x 与 -x 之间插值出
-    # 一条横穿物体的假路径（实测 1 个点变成 39 个 dab，把表面拖花）。
+    # 追加进同一条折线会让 _dab_points 在 +x 与 -x 之间插值出横穿物体的假路径（把表面拖花）。
     paths = _apply_stroke_paths(pr["points"], pr["sym"])
     dabs = []
     for path in paths:

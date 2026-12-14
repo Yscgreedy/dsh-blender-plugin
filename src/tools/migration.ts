@@ -1,7 +1,7 @@
 /**
  * 3.1 legacy tool-name migration hints.
  *
- * The six model tools are the only registered tools; a 3.0.x name (or an
+ * The registered model tools are the only ones the host knows; a 3.0.x name (or an
  * unprefixed internal name) is rejected by the host with UNKNOWN_TOOL. A
  * pre-execute guard turns that dead end into a hint naming the owning tool, so
  * an agent that learned the old surface can recover in one step.

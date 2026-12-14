@@ -31,7 +31,7 @@
   同时注册为 K.dsh_geo_api（可 dispatch）；也可显式 preload="geo"。
   自检：geo_selftest()   速查：geo_help()
 
-单位口径（v2 / 消费方需求 2026-11-17 R1）：
+单位口径（消费方需求 R1）：
   几何坐标默认是**场景单位**（unit="bu"，与旧行为逐字节一致）；要按毫米喂坐标就加 `unit="mm"` ——
   调度层按 scene.unit_settings.scale_length 把长度参数换算成 BU（**不改 scene.unit_settings**），
   回执固定带 units={mm_per_bu, scale_length, unit_mode}，粗尺度下的亚毫米特征给 sub_mm_feature 警告。
@@ -49,7 +49,7 @@ from dsh_kernel_boot import require_kit, kernel_or_none
 # 内核模块本身（K.out_dir / K.dsh_* 存储）：模块级接缝，可能与 kit 不同时在场。
 _K = kernel_or_none()
 
-GEO_VERSION = 2  # v2：unit="mm" 口径 + units 回执 + join 烘 matrix_world（2026-11-17）
+GEO_VERSION = 2  # v2：unit="mm" 口径 + units 回执 + join 烘 matrix_world
 
 _KIT = require_kit("geo")
 _j = _KIT.j
@@ -57,7 +57,7 @@ _err = _KIT.err
 _receipt = _KIT.receipt
 _units = _KIT.units
 
-# ── 口径 / 回执层（geo_impl/units.py）：geo.py 已到 Python 单文件 1000 行预算，拆出去但仍是同一实现 ──
+# ── 口径 / 回执层（geo_impl/units.py）：单位换算 + 回执 + 统一 dispatch 的唯一实现 ──
 def _geo_impl_path(_name):
     """geo_impl/<name>.py 的路径：__file__ 优先，其次 K.kernel_boot_path 反查（内联 bootstrap 里
     __file__ 是临时脚本），最后按 _dsh_win_path 改写一次（WSL 宿主 + Windows 侧 Blender）。
@@ -132,9 +132,7 @@ _stamp = _GEO_UNITS["_stamp"]
 _agg_stats = _GEO_UNITS["_agg_stats"]
 
 
-# ══════════════════════════════════════════════════════════════════════
 # 档 A · 环境适配 —— 与物品零关系，但每个会话都会踩一遍的 Blender/无头坑
-# ══════════════════════════════════════════════════════════════════════
 def mm2u(v):
     """毫米 → 场景单位。"""
     return float(v) / (_units() or 1000.0)
@@ -266,9 +264,7 @@ def mesh_stats(ob):
     return out
 
 
-# ══════════════════════════════════════════════════════════════════════
 # 档 B · 几何动词 —— 只有动词与显式参数，没有任何形状默认值
-# ══════════════════════════════════════════════════════════════════════
 def collection(name):
     """取/建集合（配合 COL_<agent> 归属约定）。"""
     c = bpy.data.collections.get(str(name))
@@ -721,9 +717,7 @@ def clear_scene(prefixes=("GEO_", "GEO-", "__")):
     return len(hits)
 
 
-# ══════════════════════════════════════════════════════════════════════
 # 档 C · 管线 / 量测 / 预览
-# ══════════════════════════════════════════════════════════════════════
 def tri_count(objs=None):
     """三角面数（供"面数预算"这类门用）。"""
     objs = objs if objs is not None else [o for o in bpy.data.objects if o.type == "MESH"]
@@ -811,9 +805,7 @@ def quick_views(outdir, views, res=(1280, 720), engine="BLENDER_WORKBENCH", pref
     return {"ok": True, "n": len(made), "files": made}
 
 
-# ══════════════════════════════════════════════════════════════════════
 # 自检 / 速查 / 注册
-# ══════════════════════════════════════════════════════════════════════
 def geo_help():
     return _j({
         "module": "geo.py", "version": GEO_VERSION,

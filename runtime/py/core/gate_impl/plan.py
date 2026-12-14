@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from gate.py; behavior preserved by the facade."""
+"""门域 · 计划：spec 解析（JSON / .py）、受限 AST 表达式求值与顶层三态汇总。"""
 from .common import *  # noqa: F401,F403
 
 def _load_spec(spec=None, spec_path=None, preset=None):
@@ -56,7 +56,7 @@ def _norm_spec(data):
         out["gates"].append({"id": str(g.get("id") or ("g%d" % i)), "op": op,
                              "args": g.get("args") or {}, "pass_if": str(g.get("pass_if") or ""),
                              "note": g.get("note"),
-                             # v0.9.6：这些键"一个都没给"⇒ 该门 skipped（未配置/不适用），
+                             # 这些键"一个都没给"⇒ 该门 skipped（未配置/不适用），
                              # 显式列进回执 skipped[]；v3 起 skipped 会把顶层压成 degraded。"组"= 候选键名的或关系。
                              "skip_if_missing": _norm_skip_groups(g.get("skip_if_missing")),
                              # v3：判据为真但证据不可信 ⇒ 降级；echo 把真实字段带进回执做证据。
@@ -164,7 +164,7 @@ def _check_ast(node, label="pass_if"):
             raise ValueError("%s 不许访问下划线属性" % label)
 
 
-# ── v1.0.2（门禁合规）· 受限 AST 求值器 ────────────────────────────────────────
+# ── 受限 AST 求值器（门禁合规）
 # 背景：本函数原先走的是内置的**动态求值入口**。语义上它已经被 `_check_ast` 限死在很小的
 #   语法子集里（不许下划线属性、调用只许 ALLOWED_FUNCS），但那个入口的"名字+左括号"本身
 #   就会被供应链扫描器判为 high（DANGEROUS_DYNAMIC_EXECUTION）——与其把关键词藏起来过检，
@@ -278,7 +278,7 @@ def _eval_pass_if(expr, receipt, label="pass_if"):
     if missing:
         raise ValueError("%s 引用了回执里没有的字段：%s（回执顶层字段：%s）"
                          % (label, missing, sorted(k for k in receipt if not str(k).startswith("_"))[:14]))
-    # v1.0.2：不再用内置 eval —— 逐节点按白名单求值（语法白名单仍是上面的 _check_ast）
+    # 不用内置 eval —— 逐节点按白名单求值（语法白名单仍是上面的 _check_ast）
     return bool(_eval_node(tree.body, env, label))
 
 
@@ -319,7 +319,7 @@ def _tri_of(d):
 def _status_of(receipt):
     """把一个门回执判成三态：pass / fail / degraded（回执不是对象 ⇒ error）。
 
-    v0.9.6（复审修复）：**三态不总在顶层**。`audit_connectivity` 的顶层 `ok` 只表示"分析跑完了"，
+    **三态不总在顶层**。`audit_connectivity` 的顶层 `ok` 只表示"分析跑完了"，
     门结论在**嵌套 `gate`**（`gate.state` / `gate.verdict`）里 —— 顶层读不出三态时必须往嵌套里看，
     否则：① pass_if 写 `state` 就是"引用不存在的字段"（必 error）；② "未分析/未确认 ⇒ degraded"
     会因为顶层 `ok=true` 被读成 pass（假通过）。域内名 `unresolved`（干涉证据不足）等同 degraded。

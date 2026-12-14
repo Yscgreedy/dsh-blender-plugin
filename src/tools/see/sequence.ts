@@ -2,7 +2,7 @@
  * blender_see(mode=sequence)：在固定离屏视角上采样若干帧。
  *
  * 只做"采集"：不执行 caller 的 code、不改场景、不回落无头 worker。
- * 生成/分析归 blender_run / blender_op。
+ * 生成/分析归 blender_job / blender_op。
  */
 import { text } from '../../contracts/dynamic.js'
 import type { HostContext } from '../../host/context.js'

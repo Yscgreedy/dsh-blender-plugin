@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from vehicle.py; behavior preserved by the facade."""
+"""站表 → 放样成壳：站位环生成（超椭圆 / 自定义轮廓）、特征线（inset / 折痕 / 圆角）与解析轮眉。"""
 from .common import *  # noqa: F401,F403
 
 def _apply_insets(pts, insets):

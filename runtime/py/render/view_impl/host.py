@@ -9,7 +9,6 @@ import bpy
 from .common import WIN_DEFAULT, _find_view3d, _hook, _j, write_png
 
 # ---------------------------------------------------------------- 宿主集成（/host/*）
-#
 # 这三条是**用户侧**能力（人点视口 → 进自己的消息），不是模型工具：
 # 不进 /plan 的 op 目录、不改 addon（契约 §0）。数学复用本文件已有的
 # make_view_matrix / make_proj_matrix / write_png，不另写一套。

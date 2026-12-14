@@ -7,7 +7,7 @@
  * Why this exists: the lock was a hand-written copy of the catalog counts. Nine
  * tests read it (catalog / guidance / skill-counts / tool-schema / surface-fit /
  * engine-surface / dsh-api-compat / server-routes / test_surface_fit_contract.py),
- * so a stale copy turned "39 family / 275 op" into two writable sources of truth.
+ * so a stale copy turned the counts into two writable sources of truth.
  * The catalog is the only source; this script renders the lock from it:
  *
  *   runtime/catalog/data.ts  →  lib/runtime/catalog/data.js  →  tests/fixtures/capability.lock.json

@@ -1,4 +1,4 @@
-// Gateway session call trace capture & legacy recorder (#58 / #80).
+// Gateway session call trace capture & recorder.
 // Write failures are strictly fail-open so tracing never disrupts live calls.
 
 import { AsyncLocalStorage } from 'node:async_hooks'

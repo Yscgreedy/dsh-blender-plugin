@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 内置 QC（v0.7.0）—— 参考图 vs 渲染图的客观比对：掩膜 / IoU / 逐层宽度剖面 / 对照图。
+"""DSH 内置 QC —— 参考图 vs 渲染图的客观比对：掩膜 / IoU / 逐层宽度剖面 / 对照图。
 
 API 挂 K.dsh_qc_api；内环 measure 预置挂 K.dsh_measure。
 原型来自 plush-build 会话自建的 7 个脚本（profile/sheet/ref_analysis/ref_measure，共 539 行），

@@ -82,7 +82,7 @@ _j = _KIT.j
 _kernel = kernel_or_none
 
 
-_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）：调用点写 _api(_api_name("txn"))
+_api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 
 
 def _api(name):

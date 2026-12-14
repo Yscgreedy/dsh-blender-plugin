@@ -10,7 +10,7 @@
  * source:
  *   - src/contracts/availability.generated.ts
  *   - runtime/core/availability-schema.generated.ts
- *   - runtime/py/core/availability_schema.py
+ *   - extension/dsh_blender_bridge/availability_schema.py
  *
  * scripts/check-availability-schema.mjs (npm run check:availability) fails when
  * a generated file is missing, stale, or hand-edited.

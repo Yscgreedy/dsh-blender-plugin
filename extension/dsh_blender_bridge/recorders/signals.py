@@ -240,19 +240,16 @@ def membership_names(kind, idblock):
     except Exception:
         return []
 
-# ---------------------------------------------------------------------------
-# Agent evaluation echo (#87)
-#
-# Blender dispatches `depsgraph_update_post` after the operator returned, i.e. after
-# agent suppression ended. A read-only agent command leaves geometry/shading flags in
-# that batch (`blender_see` renders through a temporary camera; `asm_export` makes the
-# exporters evaluate every object), so the batch was attributed to the human and the
-# next write was refused with `human_modified`. The tracker claims the batch while
-# suppression is still held (see `ActivityTracker.consume_agent_effects`) and the
-# signature below recognises the duplicate delivery. The concession is one batch wide:
-# a different flag set, a different datablock, or a second delivery is still a human
-# edit (#56 keeps its zero blind window).
-# ---------------------------------------------------------------------------
+# Agent evaluation echo (#87): Blender dispatches `depsgraph_update_post` after the
+# operator returned, i.e. after agent suppression ended. A read-only agent command
+# leaves geometry/shading flags in that batch (`blender_see` renders through a temporary
+# camera; `asm_export` makes the exporters evaluate every object), so the batch was
+# attributed to the human and the next write was refused with `human_modified`. The
+# tracker claims the batch while suppression is still held (see
+# `ActivityTracker.consume_agent_effects`) and the signature below recognises the
+# duplicate delivery. The concession is one batch wide: a different flag set, a
+# different datablock, or a second delivery is still a human edit (#56 keeps its zero
+# blind window).
 
 
 def classify_idblock_kind(idblock):

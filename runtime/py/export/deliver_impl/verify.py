@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from deliver.py; behavior preserved by the facade."""
+"""交付域 · 复核：回读产物（OBJ / STL / GLB）核尺寸与面数，产出 deliver_verify 三态与 honest_limits。"""
 from .common import *  # noqa: F401,F403
 from .export import deliver_export
 from .glb import _dv_scan_glb

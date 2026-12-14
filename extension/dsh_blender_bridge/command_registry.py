@@ -4,11 +4,11 @@ One table owns every wire command: name, accepted parameter names, the
 server attribute that handles it, the feature gate that must be enabled, and
 whether the command stays available while AI operations are paused.
 
-Counts are deliberately explicit and stable:
+Counts live in REGISTERED_COMMAND_COUNT / WIRE_COMMAND_COUNT and are asserted at
+import time, so this header cannot drift from the table:
 
-* 25 registered commands - 21 read-only commands the model-facing surface
-  can inspect plus 4 internal transport commands.
-* 26 wire commands - the same 25 plus the transport-level "ping" liveness
+* 23 registered commands - 16 always-on base commands + 7 integration-gated.
+* 24 wire commands - the same 23 plus the transport-level "ping" liveness
   probe, which is not part of the catalog.
 
 The registry is pure data (no bpy import) so tests and tooling can read it
@@ -68,7 +68,7 @@ def _command(name, params=(), gate=None, pause_safe=None, handler=None, network=
     )
 
 
-# The 25 registered commands, in protocol order (18 base + 7 gated).
+# The 23 registered commands, in protocol order (16 base + 7 gated).
 REGISTERED_COMMANDS = (
     # -- base: always registered -------------------------------------------
     _command("get_scene_info"),
@@ -175,9 +175,7 @@ def command_requires_network(name):
     return bool(spec and spec.network)
 
 
-# ---------------------------------------------------------------------------
-# Runtime composition (delayed imports: keep this module import-cycle free)
-# ---------------------------------------------------------------------------
+# Runtime composition (delayed imports: keep this module import-cycle free).
 
 def command_mixins():
     """Command mixin classes composed into DSHBlenderBridgeServer, in MRO order."""

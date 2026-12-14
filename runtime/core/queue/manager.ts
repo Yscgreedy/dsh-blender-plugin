@@ -561,8 +561,7 @@ export class JobQueue {
   }
 
   private persist(): void {
-    // Trim first (#74), then hand over the live records: the store owns the
-    // serialization, and the old code deep-cloned every job on every save.
+    // 先裁再交出活记录：序列化归 store 所有，不必每次保存都深拷贝一遍作业。
     evictTerminalJobs(this.jobs, this.retention, this.now(), terminalOf)
     this.store.save(this.jobs)
   }

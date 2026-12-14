@@ -52,8 +52,8 @@ from dsh_kernel_boot import require_kit
 _KIT = require_kit("vehicle")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
-_api = _KIT.api  # 共享内核
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
+_api = _KIT.api  # 取别的模块的 API：_api(_api_name("img"))
 _api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def _num(v, name, lo, hi, dflt=None):
     if v is None:
@@ -166,7 +166,7 @@ def _profile_points(sp):
 
 
 def _profile_cargen(sp):
-    # ⚠ 拆分后这三行必须在这里重算（原来它们在被切走的头部，漏了会让剖面计算整个抛错）
+    # ⚠ 剖面计算的前提量：缺任何一行，下面的剖面表达式直接抛 KeyError
     L = sp["length_mm"] / 1000.0
     H = sp["height_mm"] / 1000.0
     ride = sp["ride_mm"] / 1000.0

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Split from contract.py; behavior preserved by the facade."""
+"""契约域 · 配合门：面积加权采样 + BVH 最近点 + 射线奇偶，判 mate_check 的三态。"""
 from .common import *  # noqa: F401,F403
 from .fingerprint import _r4
 
-# ============================================================================
 
 def _r6(x):
     try:

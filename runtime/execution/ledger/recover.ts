@@ -1,10 +1,8 @@
 // 台账对账（单一实现）：磁盘证据 + pid 收敛 + run/job 回执形状。
-// 原两层：runtime/recover.ts（纯磁盘对账，可脱离 Blender 单测）与
-// runtime/execution/ledger/recover.ts（runSnapshot 视图 + 注入 win/wsl 映射与 pidAlive 的包装）。
-// 现在只有一个归属：本文件。tests/unit/js/ledger-recover.test.ts 直接 import 这里的纯逻辑。
+// 纯磁盘对账逻辑在这里，tests/unit/js/ledger-recover.test.ts 直接 import；win/wsl 映射与
+// pidAlive 由调用方注入。
 //
-// v2.6 行为不变：先找磁盘证据，对得上就判 completed (recovered)；找不到证据才判 stale。
-// 证据优先级：
+// 先找磁盘证据，对得上就判 completed (recovered)；找不到证据才判 stale。证据优先级：
 //   ① <jobDir>/summary.json        —— 作业终态摘要（引擎自己在 close 时写的）
 //   ② rec.resultPath               —— 结构化结果落盘文件（>4KB 或显式 out_json）
 //   ③ stdout 日志终态              —— DSH_STAGE {"name":"done"} / HEADLESS {json} / Traceback
@@ -298,8 +296,8 @@ export function reconcileLedger(
 }
 
 /**
- * v0.9.3：run（blender_run 的同步执行）与 job 同一份结构化回执形状 ——
- * collect/status 收 run-… 与 job-… 都是同一套字段，调用方不必分辨两者。
+ * run（同步执行）与 job 用同一份结构化回执形状 ——
+ * collect/status 收 run-… 与 job-… 字段一致，调用方不必分辨两者。
  */
 function runSnapshot(r: Record<string, unknown>): Record<string, unknown> {
   const now = Date.now()
@@ -368,13 +366,11 @@ function runSnapshot(r: Record<string, unknown>): Record<string, unknown> {
 /**
  * 磁盘台账记录（后端重启后的历史）：running 但 pid 已不存在时的收敛。
  *
- * v2.6（本轮反馈 #1）：旧版一律判 stale —— 但实测两次「子进程其实已经跑完、产物/日志都在」，
- * 调用方要自己 Get-Process + ls 破案，每次至少赔一轮往返。现在先做磁盘对账：
+ * 一律判 stale 的代价是「子进程其实已经跑完、产物/日志都在」，调用方还得自己
+ * Get-Process + ls 破案，每次赔一轮往返。所以先做磁盘对账：
  *   summary.json / resultPath / stdout 终态（DSH_STAGE done、HEADLESS、Traceback）
  * 对得上 ⇒ status=done|failed + recovered=true（证据在 recoveredFrom/recoveredEvidence）；
  * 对不上才判 stale，并把 evidence（日志大小/lastStage）附回去。
- * 纯逻辑在同文件的 recoverFromDisk/reconcileLedger，可脱离 Blender 单测
- * （tests/unit/js/ledger-recover.test.ts）。
  */
 function reconcileLedgerRecord(
   rec: Record<string, unknown> | null,

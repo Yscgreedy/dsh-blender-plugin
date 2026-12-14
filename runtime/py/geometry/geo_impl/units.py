@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""geo 的单位口径 / 回执 / 统一 dispatch —— 从 geo.py 拆出（2026-11-17 · 消费方需求 R1/R5/R6）。
+"""geo 的单位口径 / 回执 / 统一 dispatch（消费方需求 R1/R5/R6）。
 
-为什么单独一个文件：geo.py 已到 check:structure 的 Python 单文件 1000 行预算；这里只放
-"与物品无关"的口径与回执层，geo.py 保留几何动词与 OPS 表。加载方式与其它 runtime 模块一致：
-geo.py 按 __file__ 定位本文件并 exec（不登记 modules.json —— 它不是公开模块，没有 API 名）。
+职责边界：只放"与物品无关"的口径与回执层，几何动词与 OPS 表留在 geo.py。
+加载方式与其它 runtime 模块一致：geo.py 按 __file__ 定位本文件并 exec
+（不登记 modules.json —— 它不是公开模块，没有 API 名）。
 """
 import json
 
@@ -25,8 +25,7 @@ def _units():
 
 # dispatch 的上下文（make_dispatch 一次性填好；Blender 单线程，不存在并发写）
 _CTX = {}
-# ══════════════════════════════════════════════════════════════════════
-# 档 A.1 · 单位口径（v1.1 / 消费方需求 2026-11-17 R1）
+# 档 A.1 · 单位口径（消费方需求 R1）
 #
 # 问题（现场）：同一段"毫米"代码在两种会话里差 1000× —— GUI 会话
 # scale_length=0.001（1 BU = 1 mm），无头工厂场景 scale_length=1.0（1 BU = 1 m）。
@@ -40,7 +39,6 @@ _CTX = {}
 #   回执固定带 units={mm_per_bu, scale_length, unit_mode}（每个 geo op）。
 #   粗尺度（mm_per_bu > 10）下 < 1 mm、或任何尺度下 < 0.5 mm 的特征给
 #   warning="sub_mm_feature" + warnings[{code,param,mm,bu,fix}] —— 不静默出错。
-# ══════════════════════════════════════════════════════════════════════
 
 _UNIT_MODES = ("bu", "mm")
 _SUB_MM = 0.5            # 任何尺度下都算"亚毫米特征"

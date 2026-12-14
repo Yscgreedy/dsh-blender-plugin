@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH UV 四件套（v0.9.6 · 上游整合）—— 交付带贴图的 OBJ/MTL 就必须有 UV，而旧 runtime 全库
-unwrap/smart_project = 0 命中。
+"""DSH UV 四件套 —— 交付带贴图的 OBJ/MTL 就必须有 UV（unwrap / smart_project）。
 
 ops：
     blender_op(op="uv_stats",        args={objects:["Body"]})                     # 只读
@@ -26,7 +25,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("uv_tools")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 def _num(v, name, lo=None, hi=None, default=None):
     if v is None:
         if default is None:
@@ -402,7 +401,7 @@ def uv_dispatch(op, args_json):
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
 
 
-_DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
+_DshApi = _KIT.Api
 
 _K = kernel_or_none()
 if _K is not None:

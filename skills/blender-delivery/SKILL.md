@@ -16,7 +16,8 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 - 门不过（verdict≠pass）不交付；degraded 要补证据，不许当通过。
 - 交付物必须有 manifest（units/bbox/objects/md5）+ 回执 + 限制说明；没有 md5 的“交付”不可复现。
 - 非合并的 asm_export 若 gate 非 pass：文件会写出但 verdict=fail + warnings，不可直接当出厂件；合并导出门不过不写盘。
-- 拓扑改动前先 txn.snapshot / gate_checkpoint；对象级 mark/revert 不含拓扑。
+- **格式覆盖边界**：`asm_export` 只出 **glb / fbx / obj**（别的格式回 `ok:false`，不静默降级）；`deliver_export` 只出 **obj / stl / glb**（打印件走 `fmt="stl"`）。**mesh 级 USD 不在本插件的交付路径里**——`motion_export_usda` 出的是关节运动 USDA；真需要 mesh USD 只能 `blender_py` 自己调 Blender 的美元导出器，并自行补 manifest/md5，那一段没有门覆盖。
+- 拓扑改动前先 `blender_tx(op="checkpoint")` 或 `gate_checkpoint`；对象级 mark/revert 不含拓扑。
 
 ### Recipe 5.6 强制门交付
 
@@ -49,7 +50,7 @@ deliver_export 也支持 require_gate=true；gate_deliver 是弱模型/交付流
 ## 7. 交付前最终清单（逐条打勾）
 
 1. 单位/前向轴/上轴已确认；所有尺寸来自标定或 spec，不来自猜。
-2. 单件 audit_mesh 通过；拓扑改动前有 txn.snapshot 或 gate_checkpoint。
+2. 单件 audit_mesh 通过；拓扑改动前有 `blender_tx(op="checkpoint")` 或 `gate_checkpoint`。
 3. 多件 asm_manifest 校验通过；asm_scan 分类已看（clash/contained/float/unresolved 为 0 或已解释）。
 4. asm_gate/gate_run verdict=pass；degraded/failed/skipped 已补证据，不是当通过。
 5. 同机位 visualreport/QC 已看；IoU 与尺寸/接口/装配门交叉一致。

@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 干涉：面-对重叠（BVH 三角精确）与交集体体积估计（射线奇偶），两端都可跨文件。"""
 from .common import *  # noqa: F401,F403
 from .conn_helpers import _box_fields, _exc_body, _file_names, _load_file_objects, _nm, _r, _units, _world_tris
 from .connectivity import _boxvol
 from .drift import BVH_MAX_TRIS, _sample
 from ..raycast_batch import ON_SURFACE_UNKNOWN, ds_ray_parity
 
-# ============================================================================
-# v0.9.1：跨件 / 跨文件 面-对重叠 + 交集体体积（rifle-build《93 反馈》，定级）
-# ----------------------------------------------------------------------------
+# 跨件 / 跨文件 面-对重叠 + 交集体体积（rifle-build《93 反馈》，定级）
 # 反馈原文："check_interference 只认当前会话注册过的组件，传 file= 直接参数不匹配；跨
 # parts/*.blend 的互穿只能自写 BVH 面-对 + 布尔交集体积"；证据是成员自建的
 # lead_bvh_overlap.py / lead_interference.py（**正是这套自建审计抓出"弹匣悬空：井口盖板
@@ -19,7 +17,6 @@ from ..raycast_batch import ON_SURFACE_UNKNOWN, ds_ray_parity
 #   * BVHTree.overlap = **真三角-三角相交**（AABB 重叠但不穿透的面对不报）→ method 敢写"三角面精确"；
 #   * 但**共面且互相覆盖**的两张面不报（isect_tri_tri 的共面语义）→ 共面贴合由 contact_probe 补报；
 #   * ray_cast 命中后要沿方向前进 eps 再打（否则原地自命中），迭代上限写死并回报 unknown。
-# ============================================================================
 
 INTERFERENCE_SAMPLES = 200000     # 默认采样数（相对误差 ∝ 1/√n；口径见返回体 error_caliber）
 MATERIAL_VOLUME_MM3 = 1.0         # 可执行下限：< 1 mm³ 的互穿低于网格弦差量级 → 不作为"真干涉"

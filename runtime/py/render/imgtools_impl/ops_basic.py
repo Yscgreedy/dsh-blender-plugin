@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from imgtools.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 
 def img_scan(path, rois=None, invert=False, threshold=None, top_lines=5, sample_points=None):

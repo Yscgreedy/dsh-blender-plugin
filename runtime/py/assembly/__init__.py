@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""runtime.py.assembly — 领域包（Phase E）：装配 / 间隙 / 载具 / 人体 / 装配特征数据
+"""runtime.py.assembly — 领域包：装配 / 间隙 / 载具 / 人体 / 装配特征数据
 
 模块列表见 __all__。**本包自身 import 安全**：不 eager import 子模块（子模块需要
 bpy/numpy 与共享内核 K.dsh_kit，只在 Blender 注入路径或显式访问时才加载）。
-访问子模块：import runtime.py.assembly.kit  或  runtime.py.assembly.kit（惰性属性）。
+访问子模块：from runtime.py.assembly import kit（惰性属性，首次访问才加载）。
 """
 __all__ = ['assembly', 'clearance', 'vehicle', 'human']
 

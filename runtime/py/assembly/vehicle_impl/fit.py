@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from vehicle.py; behavior preserved by the facade."""
+"""站表轮廓的 IoU 拟合：折线族 + 控制点数 K 扫描，坐标下降 + 多起点。"""
 from .common import *  # noqa: F401,F403
 from .base import vehicle_sections
 from .panels import _params_from_stations, _silhouette_iou

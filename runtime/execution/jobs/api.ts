@@ -68,7 +68,7 @@ export function jobCollect(ctx: JobsCtx, id: unknown, tail = 4000): Record<strin
     const rLogs = (r.logs || null) as { stdoutWsl?: string; stderrWsl?: string } | null
     const soP = rLogs && rLogs.stdoutWsl ? rLogs.stdoutWsl : null
     const seP = rLogs && rLogs.stderrWsl ? rLogs.stderrWsl : null
-    // v0.9.3：日志是边跑边写的 → 运行中也能 tail（旧版 collect 对 run 直接回 unknown）
+    // 日志是边跑边写的 → 运行中也能 tail（旧版 collect 对 run 直接回 unknown）
     if (soP) {
       const t = tailFile(soP, tail)
       if (t !== null) snap.stdoutTail = t

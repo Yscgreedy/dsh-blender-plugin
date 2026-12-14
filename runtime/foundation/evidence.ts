@@ -341,7 +341,7 @@ export function provenanceLayers(o: Record<string, unknown>): ProvenanceLayers |
 }
 
 /**
- * v2.6（本轮反馈 #3）：多灯卫生 —— EEVEE 阴影池溢出的**结构化告警**。
+ * 多灯卫生 —— EEVEE 阴影池溢出的**结构化告警**。
  *
  * 现场（4 小时里刷了几千行）：36 盏灯 → 控制台每一帧刷
  *   Error: Shadow buffer full, may result in missing shadows and lower performance. (3040 / 2048)

@@ -2,7 +2,7 @@
 """自定义视角捕获与宿主集成 public facade。
 
 公开契约不变：headless preload、injectModule 与 K.dsh_view_api 仍从本文件进入，
-实现已拆到 runtime/py/render/view_impl/，消掉单文件行预算豁免。
+实现已拆到 runtime/py/render/view_impl/。
 """
 import importlib
 import os

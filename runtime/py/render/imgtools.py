@@ -2,7 +2,7 @@
 """图像分析/测量 public facade。
 
 公开契约不变：headless preload 仍按文件名加载本文件，平铺 runtime/imgtools.py shim、
-K.dsh_imgtools_api 仍从本文件进入。实现已拆到 runtime/py/render/imgtools_impl/，避免单文件继续膨胀。
+K.dsh_imgtools_api 仍从本文件进入。实现已拆到 runtime/py/render/imgtools_impl/。
 """
 import importlib
 import os

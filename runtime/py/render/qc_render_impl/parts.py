@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from qc_render.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403
 from .common import _j
 

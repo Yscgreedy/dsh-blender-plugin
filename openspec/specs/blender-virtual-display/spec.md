@@ -1,5 +1,17 @@
 # blender-virtual-display Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> 其余要求据代码无法在纯文本审计中证伪，按原文保留。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| Scenario「Tool surface stays six」：virtual-gui 关掉时仍有六个模型工具 | **七个**（`blender_tx` 已独立；`capability.lock.json` `tools_count=7`） |
+| preconditions / feature gate / provider 契约 | 本次未逐条复测（需 Linux/Windows provider 实机） ⇒ 保留待决 |
+
 > 来源：change `gateway-topology-3-1`（capability `blender/virtual-display`），归档于 2026-11-30。
 > 归档目录：`openspec/changes/archive/2026-11-30-gateway-topology-3-1/`。本文件由该 change 的 spec delta 合并生成：
 > ADDED Requirements 全部并入；该 delta 没有 MODIFIED / REMOVED 段，因此没有覆盖或删除。

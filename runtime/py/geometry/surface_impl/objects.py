@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from surface_orig.py; behavior preserved by the facade."""
+"""surface 的对象层：bmesh 建对象（不碰 bpy.ops）、M1 loft/sweep/patch、tessellate 与 M5 blend 的公开 op。"""
 from .common import *  # noqa: F401,F403
 from .advmath import blend_rings, resample_ring
 from .build import surface_mesh_data

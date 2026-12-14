@@ -123,10 +123,8 @@ _dsh_receipt()
 """
 
 
-# 修：模块顶层直接用 _KIT，但此前**只有 POSTLUDE 字符串里**才有它的定义 ⇒ 纯 python 导入必炸
-# （Blender 侧靠 preload 命名空间串味掩盖了）。修法**两类分开**：这里只需要 j()，
-# 所以缺 kit 时按 POSTLUDE 的同一套口径装一个只含 j() 的最小 kit 兜底，不阻断 import；
-# 需要真实内核（Api / units / 几何工具）的模块（contract / audit）走惰性访问，见各自 common.py。
+# 模块顶层直接用 _KIT：纯 python 导入时没有 POSTLUDE 里的定义，所以缺 kit 就按同一套口径装一个
+# 只含 j() 的最小 kit 兜底，不阻断 import；需要真实内核（Api / units / 几何工具）的模块走惰性访问。
 _KIT = getattr(kernel_or_none(), "dsh_kit", None)
 
 
@@ -143,7 +141,7 @@ def _fallback_kit():
 
 _KIT = _KIT or _fallback_kit()
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 _kernel = kernel_or_none
 
 
@@ -586,11 +584,8 @@ if _K is not None and _DshApi is not None:
                             "get": generator_get, "diff": generator_diff,
                             "selftest": generator_selftest, "help": generator_help})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
-# 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
-# 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
-# 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。
-# 注意：dict 是静态类型，不能对已有实例做 __class__ 赋值（实测 TypeError），所以换成一个新实例。
+# API 可调用化：api("op", {…}) 或 api({…}) → dict（dispatch 已解析）；api["dispatch"](op, json_str) 仍返回 str。
+# dict 是静态类型，不能对已有实例赋 __class__（实测 TypeError）⇒ 下面把一个普通 dict 包成新实例。
 _K_api = kernel_or_none()
 if _DshApi is not None and _K_api is not None \
         and isinstance(getattr(_K_api, "dsh_generator_api", None), dict) \

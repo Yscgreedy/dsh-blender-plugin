@@ -339,9 +339,9 @@ export function scopesCover(granted: ScopeSpec[], writes: ScopeSpec[]): boolean 
 
 /**
  * Does a grant scope cover one changed object? Used after blender_py to report
- * writes that landed outside the declared scope (field 反馈 1: "py can only write
- * _probe_x"). Collections come from the addon's state delta, so a collection
- * grant is checked against real membership, not against the script's claim.
+ * writes that landed outside the declared scope. Collections come from the addon's
+ * state delta, so a collection grant is checked against real membership, not
+ * against the script's claim.
  *
  * aspect: 拥有的是"面"：该面的 datablock（由 auditAspectDatablocks 判）与少数对象类型
  * （灯光面拥有 LIGHT、机位面拥有 CAMERA —— 否则打光子代理连灯都不能加）。MESH 不属于

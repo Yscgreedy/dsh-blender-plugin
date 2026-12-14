@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 规格驱动门包（v0.9.6 · 现场反馈 #3）—— 把"每个项目重写一遍门"变成一份 spec。
+"""DSH 规格驱动门包（现场反馈 #3）—— 把"每个项目重写一遍门"变成一份 spec。
 
 现场背景：一次 95 对象 / 3.05 M 面的装配建模里，作者自己写了 interference / redcheck /
 selfint_diag 三个脚本约 600 行来做门。这类东西应该是插件的一部分：**判据来自 spec 文件，
@@ -21,7 +21,7 @@ spec 形态（JSON 或 .py 模块，二选一）：
 
 **三态，不是两态**：每个门的结果是 pass / fail / degraded / error，外加第四种"没跑"的 skipped；
 总 verdict = 任一 fail/error → fail；否则任一 degraded **或 skipped** → degraded；否则 pass。
-@@ok@@ **只在 verdict==pass 时为 true** —— 现场教训："降级长得太像绿"，所以顶层永远读 @@verdict@@，别读 @@ok@@。
+`ok` **只在 verdict==pass 时为 true** —— 现场教训："降级长得太像绿"，所以顶层永远读 `verdict`，别读 `ok`。
 
 **v3 收紧（Lead 否决"pass + skipped = pass"）**：`skipped`（未配置来源 / 该门不适用）**不再是透明的** ——
 只要包里有一门 skipped，顶层就是 `degraded`、`ok=false`。理由：assembly preset 的 `no_clash` 默认 skipped，
@@ -29,14 +29,14 @@ spec 形态（JSON 或 .py 模块，二选一）：
 要拿 pass 只有一条路：**每一门都真跑过且都过**（给 preset 补 `overrides={门id:{args…}}`，或写自己的 spec）。
 "默认未配干涉来源 ⇒ 顶层 degraded" 是**正确行为**，不是 bug。
 
-**三态不总在顶层（v0.9.6 复审修复）**：`audit_connectivity` 的顶层 `ok` 只表示"分析跑完了"，
+**三态不总在顶层**：`audit_connectivity` 的顶层 `ok` 只表示"分析跑完了"，
 门结论在**嵌套 `gate`** 里（`gate.state` / `gate.verdict`）—— 顶层没有 `state` 可读，旧写法
 `pass_if="state == 'pass'"` 会让该门直接 `error`。正确写法是 `pass_if="gate['verdict'] == 'pass'"`
 （回执自己给的已验证三态）。`_status_of` 也认嵌套三态，于是"未分析/未确认 ⇒ degraded"既不会被
 pass_if 压成 fail、也不会被抬成 pass（`degraded ≠ 通过`）。域内名 `unresolved`（干涉"证据不足"）
 同样读作 degraded。
 
-**skipped 是第四种"结果"（v0.9.6；v3 收紧汇总口径）**：门可以声明 `skip_if_missing`（一组组"候选键名或"）——
+**skipped 是第四种"结果"（v3 收紧汇总口径）**：门可以声明 `skip_if_missing`（一组组"候选键名或"）——
 每组一个都没给时，该门记 `state=skipped`（**未配置 / 不适用 ⇒ 没跑**）。它**不进** fail/degraded 的逐门点名，
 但**会把整包压成 degraded**（`_aggregate`：任一 skipped 或 degraded ⇒ degraded，fail 优先），并且一定显式出现在
 回执的 `skipped[]` 与 `coverage` 里（`skipped ≠ 通过`：没跑过的门不许被读成绿）。典型例子：
@@ -51,7 +51,7 @@ pass_if 压成 fail、也不会被抬成 pass（`degraded ≠ 通过`）。域�
 print preset 现在用 `degrade_if = params['min_mm'] < detail['walls']['objects'][0]['resolution_mm']` 读**真实字段** ⇒
 分辨率不可信时该门 `degraded`（不许假通过）；`echo=[…]` 把这几个真实读数（分辨率 / min_mm / warning）带进回执，可审计。
 
-@@pass_if@@ 是一个**受限表达式**（ast 白名单：比较、布尔、算术、属性/下标、min/max/len/abs/round/all/any/sum），
+`pass_if` 是一个**受限表达式**（ast 白名单：比较、布尔、算术、属性/下标、min/max/len/abs/round/all/any/sum），
 变量从该门回执的顶层字段解析 —— 写成什么字段，回执里就只回**那几个字段**（自带瘦身）。`degrade_if` 用**同一套**
 受限表达式与同一套变量解析；`echo` 走点路径（`detail.walls.objects.0.resolution_mm`）取真实字段做证据。
 """
@@ -70,10 +70,9 @@ _KIT = require_kit("gate")
 
 _kernel = kernel_or_none
 
-GATE_VERSION = 3   # 3（v0.9.6 最终集成）：**任一 skipped/degraded ⇒ 顶层 degraded**（旧口径 pass+skipped=pass
-                   #   被 Lead 否决）+ gate.degrade_if / gate.echo（不可信分辨率 ⇒ degraded，不许假通过）；
-                   #   2（v0.9.6 复审修复）：skipped 状态 + gate.skip_if_missing + gate_run(overrides=) +
-                   #   回执 coverage / 嵌套三态（audit_connectivity 的 gate.verdict）
+GATE_VERSION = 3   # **任一 skipped/degraded ⇒ 顶层 degraded**（pass+skipped=pass 已被否决：跳过 ≠ 通过）；
+                   # 另含 gate.skip_if_missing / gate_run(overrides=) / gate.degrade_if / gate.echo
+                   # （分辨率不可信 ⇒ degraded，不许假通过）与回执 coverage / 嵌套三态
 
 # plan 级 op → 提供方。两种形态：
 #   ("dsh_audit_api", "scene")                      旧形态：内核里的模块 API 属性 + 该模块的子 op
@@ -145,14 +144,14 @@ PRESETS = {
     "assembly": {
         "name": "assembly", "units": "mm", "tolerance_mm": 3.0,
         "gates": [
-            # （v0.9.6 复审修复）：**必须显式 self_intersect=true** —— audit_scene 默认跳过自交检查，
+            # **必须显式 self_intersect=true** —— audit_scene 默认跳过自交检查，
             # 而新口径把"跳过检查"如实读成 degraded/clean=false（"没查"不许读成"没问题"）。不写这一条，
             # 再健康的场景也拿不到 pass。
             {"id": "mesh_health", "op": "audit_scene",
              "args": {"summary_only": True, "top_k": 5, "self_intersect": True},
              "pass_if": "clean == True",
              "note": "全场景网格体检。self_intersect=true 是**门的前提**：默认(false)会如实给 degraded（clean=false）"},
-            # （v0.9.6 复审修复）：读回执**嵌套 gate 的已验证三态** —— audit_connectivity 顶层没有
+            # 读回执**嵌套 gate 的已验证三态** —— audit_connectivity 顶层没有
             # state/verdict（顶层 ok 只表示"分析跑完了"），写 state == 'pass' 必 error。
             {"id": "no_floaters", "op": "audit_connectivity", "args": {},
              "pass_if": "gate['verdict'] == 'pass'",
@@ -160,7 +159,7 @@ PRESETS = {
                      "单件/单连通分量场景这条判据**无从成立**（回执 components[].evidence=single-body）——"
                      "单件内部壳的贴合/互穿请用 audit_mesh(island_split=true)，别拿装配门当单件门。"
                      "未分析/未确认 ⇒ degraded（pass_if 不会把它抬成 pass）"},
-            # （v0.9.6 复审修复；v3 收紧汇总口径）：audit_interference 是**两两**算子
+            # audit_interference 是**两两**算子
             # （a/b 或 objects_a/objects_b 或 file_a/file_b），preset 无从知道零件对 ⇒ 空参必 error。
             # 这里声明 skip_if_missing：未配置来源 ⇒ state=skipped（显式列在回执 skipped[]/coverage 里）。
             # v3：skipped **会把整包压成 degraded** —— 所以**默认 assembly preset 的顶层是 degraded、ok=false**
@@ -178,7 +177,7 @@ PRESETS = {
     "print": {
         "name": "print", "units": "mm", "tolerance_mm": 1.0,
         "gates": [
-            # 同一条缺陷类别（v0.9.6 复审修复）：旧 pass_if 引用了回执里不存在的 thin_samples /
+            # 同一条缺陷类别：旧 pass_if 引用了回执里不存在的 thin_samples /
             # resolution_mm / min_mm ⇒ 该门必 error。改成 print_report 真实顶层字段：
             #   thin_samples_total=所有对象低于 min_mm 的采样数；walls_ok=逐对象 ok（含"射线没命中"）。
             # （v3 · 最终集成）：**只判 walls_ok 会假通过** —— 粗网格（体素/低模）的测量分辨率可能
@@ -218,7 +217,7 @@ PRESETS = {
 
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 def _md5_text(t):
     return hashlib.md5(t.encode("utf-8")).hexdigest()
 

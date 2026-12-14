@@ -30,33 +30,14 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 **允许的例外只有一种**：catalog 里确实没有对应能力，且你已经用 catalog/help 证明过。此时才写 bpy/bmesh，并且仍必须回到插件验收门（audit/asm/gate/visualreport）证明结果。
 
-### 1.2 三条铁律
+### 1.2 / 1.3 三条铁律与回执读法（正文在常驻页，这里只指路）
 
-**铁律 A：op-first。**
-- 有 plan op 就不许手写等价几何/检查。比如装配干涉先 asm_scan，不要自己写 BVH 采样；参考图量尺寸先 img_digest/probe/measure，不要自己读像素猜。
-- 有 blockout/shape/vehicle/human/sculpt 等生成器就不许从零 bpy 拼形状；生成器负责基线，细节再补。
-- 写 op 前先查 <family>_help 的参数表；参数名写错会回“不认识的参数”，照提示改，不要猜第二遍。
+唯一权威位置：主技能 [`blender-modeling`](../blender-modeling/SKILL.md) §1.2–§1.3。要点：
 
-**铁律 B：evidence-first。**
-- 每一步至少一种证据：图（blender_see / blockout views / refsheet）、数字（audit/asm/gate/visualreport/eval）、文件（manifest/md5/GLB/FBX/OBJ/MP4）。
-- “看起来对”不是证据；没有数字的“完成了”一律视为未完成。
-- 数字必须带来源：px_per_mm 来自哪次标定、bbox 来自哪个 op、md5 来自哪个文件。
-
-**铁律 C：verdict-first。**
-- audit/gate/asm/visualreport/eval 都是 pass | fail | degraded 三态；degraded 是“没查完/证据不足”，不是通过。
-- 只看 ok 会误判：ok=true 只表示程序跑完；结论在 verdict/state 里。
-- gate 里 skipped 也会把顶层压成 degraded；跳过不是通过，必须补参数或显式记录为未检查。
-
-### 1.3 回执怎么读（弱模型最容易错的地方）
-
-优先级固定：
-1. **verdict / state**：pass/fail/degraded；
-2. **top_defects / offenders / failures**：最该改的 1–5 项；
-3. **next / hint / fix_hint**：下一步命令或修法；
-4. **counts / coverage / warnings**：查没查全、有没有降级；
-5. **detail / 全量 JSON**：需要复算时再下钻，不要一上来读几万字。
-
-plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/next/images/provenance）。大结果会被截断，完整结果用 out_json 落盘或看 results/；不要因为文本截断就认为 op 没结果。
+- **铁律 A op-first**：有 op 就不手写等价几何/检查；生成器给的基线之外才写 bpy。
+- **铁律 B evidence-first**：每步至少一种图 / 数字 / 文件证据，数字要带来源。
+- **铁律 C verdict-first**：audit/gate/asm/visualreport/eval 都是 pass | fail | degraded 三态，`ok:true` 只表示跑完了。
+- **回执读取优先级**：verdict → top_defects/failures → next/hint → counts/coverage/warnings → detail。
 
 ### 1.4 GUI 优先；无头用后台作业
 
@@ -137,7 +118,7 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 | family | 用途 | 代表 op |
 |---|---|---|
 | audit | 网格/场景体检 | audit_scene / audit_mesh / audit_interference / audit_connectivity / audit_gate |
-| asm | 装配清单/扫描/合并/修复/导出/门 | asm_manifest / asm_scan / asm_merge / asm_repair / asm_export / asm_gate |
+| assembly | 装配清单/扫描/合并/修复/导出/门（family 名 `assembly`，op 前缀 `asm_`） | asm_manifest / asm_scan / asm_merge / asm_repair / asm_export / asm_gate |
 | blockout | 声明式白模/批量/参考包 | blockout_base / blockout_batch / blockout_export / blockout_refsheet / blockout_turntable |
 | img | 参考图量具 | img_digest / img_probe / img_measure / img_calib / img_rectify / img_crop / img_diff |
 | ref | 参考图标定/原生裁剪/可读性 | ref_measure / ref_crop_atlas / ref_readability |
@@ -150,13 +131,20 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 | shape | 截面/放样/折线族 | shape_plan / shape_draft / shape_loft / shape_sections |
 | vehicle / human / face | 车辆/人形/头型 | vehicle_package / vehicle_base / human_* / face_* |
 | sculpt / fix / uv / print / sweep | 雕刻/修复/UV/打印/扫掠 | *_apply / fix_repair / uv_smart_project / print_report / sweep_build |
-| material / motion / generator | 材质/机构/参数化 | material_build / motion_* / generator_save|run |
+| material / motion / generator | 材质/机构/参数化 | material_build / motion_* / generator_save / generator_run |
 | surface | 参数化曲面候选/质检/导出 | surface_loft / surface_sweep / surface_patch / surface_tessellate / surface_validate / surface_export |
-| clear / calib | 间隙/门标定 | clear_check / calib_run |
-| pipe / planner | 多步链/规划器 | pipe_run / planner_* |
+| clearance / calib | 间隙/门标定（前缀 `clear_` / `calib_`） | clear_check / calib_run |
+| pipe / plan | 多步链/规划器（前缀 `pipe_` / `plan_`） | pipe_run / plan_load / plan_validate / plan_build |
+| contract | 先判定再动手：包络/接口/干涉校验、`destructive_guard`、证据与台账（**无前缀**） | status / check_envelope / check_interface / check_interference / destructive_guard / evidence / ledger / report |
+| asset | 外部资产（只接 PolyHaven，免 key） | asset_search → asset_fetch → **必须** audit_mesh 复检 |
+| render / render_guard | 渲染占用与等待（无前缀的都是 host-local，不需要会话） | render_state / render_wait / render_reset / render_status |
+| montage / gui | 拼图 / GUI 帧与着色 | montage / gui_frame / gui_shading |
+| anim / toon | 绑定与形变报告 / 卡通描边 | anim_rig_report / anim_pose_apply / anim_deform_audit / toon_build |
+| ext | 外部校验器（host-local） | gltf_validate / ext_mesh_check |
 
 规则：
 - op 名拼错会回 did_you_mean；参数名写错会回“不认识的参数”，照提示改。
+- `args={family:...}` 要**精确** family 名（`assembly` 不是 `asm`、`clearance` 不是 `clear`、`plan` 不是 `planner`）；写错回 `unknown family` 并列出全部合法 family 名（计数口径以主技能为准）。
 - 只读 op 不需要写作用域；写 op 先 grant scopes。
 - 大结果会落 results/ 目录；回执文本截断时用 out_json/结果文件。
 - plan op 需要 ready 的 GUI 会话；catalog、dry-run、help 在本地只读执行，不需要会话。
@@ -192,7 +180,7 @@ plan 通道返回 receipt.v2 信封（contract/op/verdict/summary/top_defects/ne
 | GUI 不在就停工 | 后台作业能照常出图/产物 | blender_job(action="submit", kind="headless") 提交后按 id 收 |
 | 每步换 session / 每步冷启动 | 慢且状态丢 | 固定 session + preload |
 | 长活同步硬等 | 客户端超时误判失败 | blender_job 提交后按 id 收 |
-| 改拓扑前不 snapshot | 无法回滚 | txn.snapshot / gate_checkpoint |
+| 改拓扑前不 snapshot | 无法回滚 | `blender_tx(op="checkpoint")` / gate_checkpoint |
 | 用“看起来接上了”代替 manifest | 装配无法复检 | asm_manifest + 接口表 |
 | 交付不带 manifest/md5 | 不可复现 | asm_export/deliver_export |
 | 把白模当高模交付 | 参考包不是成品 | blockout 只做基线/参考 |

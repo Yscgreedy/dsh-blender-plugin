@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""装配 op 的统一入口：名字/别名表 → 分派到 scan / manifest / gate / merge / repair。"""
 from .common import *  # noqa: F401,F403
 from .manifest import asm_manifest
 from .merge import asm_merge

@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from qc.py; behavior preserved by the facade."""
 from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 sys.path
 
 import importlib

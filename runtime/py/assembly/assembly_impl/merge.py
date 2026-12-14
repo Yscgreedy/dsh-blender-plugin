@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""N 路合并（asm_merge）：按 part id 字典序 append → 改名 → 变换 → 重算法线 → 自动 gate → 写盘回执。"""
 from .common import *  # noqa: F401,F403
 from .manifest import _load_manifest, _manifest_md5, _manifest_validate, _write_json
 from .gate import asm_gate

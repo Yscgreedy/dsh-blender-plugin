@@ -48,7 +48,9 @@ Fixes #
 
 ## Disclosure
 
-<!-- AI-assisted work must be disclosed: assistant, model, and what it wrote/reviewed. Write "none" if no agent. Commit trailer: AGENTS.md §6. -->
+<!-- AI-assisted work must be disclosed (AGENTS.md §6 / "Disclosure").
+     Commit trailer: AI-Assisted: <assistant> (<model>)  — keep any existing Co-Authored-By:.
+     Fill in assistant, model, and what it wrote/reviewed; write "none" if no agent. -->
 
 - Assistant:
 - Model:
@@ -63,4 +65,4 @@ Fixes #
 - [ ] Disclosure is filled in.
 - [ ] The architecture guide is updated when the change is expensive to reverse.
 
-<!-- Command table and rules: AGENTS.md §1 and §6. -->
+<!-- Command table: AGENTS.md §1. Disclosure trailer and fields: AGENTS.md §6. -->

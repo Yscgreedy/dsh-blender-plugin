@@ -34,7 +34,7 @@ license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，�
 3. **回执先读 verdict，不读 ok**：gate/audit/asm/visualreport/eval 都是 pass|fail|degraded 三态；degraded ≠ 通过；ok 只表示“跑完了”。
 4. **数字必须可复算**：尺寸、px_per_mm、bbox、md5、IoU 要带来源；没有标定就不许把像素当毫米。
 5. **headless 不必躲 bpy.ops，要躲的是事件型算子**：5.3 的 `blender -b` 有虚拟 window/screen，`object.mode_set` / `mesh.bevel` / `uv.smart_project` / `object.convert` 都 FINISHED 且真生效；真正会失败的是 `mesh.knife_tool`（poll）、`mesh.loopcut_slide` / `mesh.bisect`（CANCELLED 且几何不变）、`view3d.*` / `render.opengl` / `ed.undo`。每步用回执的 `changed` / `faces_delta` 自证，别只看 FINISHED（坑四）。
-6. **交付先选 use_case**：`asm_export(use_case="unity"|"unreal"|"godot"|"web")` 一次定好轴向/缩放/叶骨/动画烘焙；默认 `none` 保持旧 kwargs（fbx 不烘焙动画，带绑定资产会静默丢动作）。`print` 用 `deliver_export(fmt="stl")`，`ar` 走 USD——asm_export 对这两个回 `ok:false`，不会静默降级。
+6. **交付先选 use_case**：`asm_export(use_case="unity"|"unreal"|"godot"|"web")` 一次定好轴向/缩放/叶骨/动画烘焙；默认 `none` 保持旧 kwargs（fbx 不烘焙动画，带绑定资产会静默丢动作）。`print` 用 `deliver_export(fmt="stl")`；**mesh 级 USD 不在交付路径里**——`asm_export` 只出 glb/fbx/obj、`deliver_export` 只出 obj/stl/glb，别的格式回 `ok:false` 不静默降级（`motion_export_usda` 出的是关节运动 USDA，不是 mesh 交付）。
 7. **外部资产走 asset 族**：`asset_search(query=…)` → `asset_fetch(id=…, resolution="1k")` → **必须** `audit_mesh` 复检。只接 PolyHaven（免 key）；Sketchfab / Poly Pizza 用 `blender_py`，模板见 `references/资产与生成.md`。
 
 ### 0.2 GUI 优先（默认）：交互回路 + 后台作业
@@ -45,7 +45,7 @@ license: MIT（融合自 RobLe3/cc-blender-skill 与 arjun988/blender-skills，�
 - **默认先开 GUI**；只有没有人看画面/GUI 不可用时才用后台作业。作业也要“小步提交、拿产物核对”，不要退化成长时间无反馈的批处理。
 - **没有 GUI 时的“改一步看一眼”走持久无头内核**：`target="worker"`（`blender_py` / `blender_see` / `blender_tx` 共用同一常驻无头内核，生命周期用 `blender_session(..., target="worker")`）。
   同一个常驻 `blender -b` 里连续执行 + 连续取帧（稳态 ~30 ms），比 `kind="headless"` 每次冷启动 ~2 s 便宜一个数量级；
-  `checkpoint label="s1_raw"` 落一档、`revert label="s1_raw"` 一行回到那一档，不用再手工另存 .blend。
+  `blender_tx(op="checkpoint", label="s1_raw")` 落一档、`blender_tx(op="revert", label="s1_raw")` 一行回到那一档，不用再手工另存 .blend。
   长任务（>1 min）仍然走 `kind="headless"` 作业 —— worker 是串行的，长代码会把它占住。
 - **consent / 掉线检查**：`start kind="virtual-gui"` 在 manual 策略下会**等人在会话的「Blender 会话」面板点批准**（默认 20 s，`wait_ms` 可调）——不要自己重试到超时；回 `state=pending` 时说明"面板里点批准后我再 start 一次即可"，别让用户去复制 request_id 跑终端（终端命令只是等价通道）。`attach` 回 `addon_disconnected` / `addon_unresponsive` 时让用户在 Blender N 面板重新 Enable + Connect，不要靠重试。
 - `blender_py` 里**不要**写 `wm.read_factory_settings` / `wm.read_homefile`：会把 addon 一起卸掉，工具默认拦下（`factory_reset_blocked`）；要清场景用逐对象删除，或在 worker / headless 里重置。

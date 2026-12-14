@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from surface_orig.py; behavior preserved by the facade."""
+"""surface 的数学与网格生成：clamped B-spline、Catmull-Rom 重采样、平行传输标架，以及 M1 spec → 内存网格（mm 口径）。"""
 from .common import *  # noqa: F401,F403
 
 # ────────────────────────────── 数学：B-spline / Catmull-Rom / 标架 ──────────────────────────────

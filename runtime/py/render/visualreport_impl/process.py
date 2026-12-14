@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Split from visualreport.py; behavior preserved by the facade."""
 import importlib.util
 
 from .common import *  # noqa: F401,F403
@@ -262,8 +261,7 @@ _BUDGET = None
 def _budget():
     """加载同级 render/montage_impl/budget.py（纯算术，不 import bpy）。
 
-    与 montage.py 同一手法：按**文件路径**加载而不是按包名 —— Blender 里模块是 exec 注入的、
-    单测里是 direct import，两种方式都不保证包名存在，而 __file__ 两种都可靠。
+    按**文件路径**加载（原因见 montage._budget：两种注入方式下包名都不保证存在，__file__ 都可靠）。
     缺文件直接抛错：三联 sheet 不允许在没有预算口径的情况下写盘（写完才被压，等于白看）。
     """
     global _BUDGET

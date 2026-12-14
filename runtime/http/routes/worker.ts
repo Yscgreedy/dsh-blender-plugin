@@ -58,7 +58,7 @@ async function execResponse(
     payload && payload.file,
     payload.digest === true,
   )
-  // v0.8.4：错误/回溯提到信封层，避免客户端只看到 unknown
+  // 错误/回溯提到信封层，避免客户端只看到 unknown
   return {
     ok: !!r.ok,
     op: 'exec',
@@ -76,7 +76,7 @@ async function dispatchWorker(
 ): Promise<Record<string, unknown>> {
   const { engine } = E
   const name = payload && payload.name
-  // v0.9.4：全部按 name 走（缺省 = 'default'，与老调用逐字节同义）
+  // 全部按 name 走（缺省 = 'default'，与老调用逐字节同义）
   // start/restart 的 result 是 worker 快照；补显式 ok 让两层一致（stop 不补）。
   if (op === 'start')
     return {

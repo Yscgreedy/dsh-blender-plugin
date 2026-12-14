@@ -37,13 +37,10 @@ export interface JsonJobStoreOptions {
 /**
  * One JSON file, written by a single async writer.
  *
- * #74: `save()` used to be a synchronous writeFileSync+renameSync on every
- * transition (and the queue deep-cloned every job first), which blocked the
- * event loop exactly when a job changed state — i.e. during the burst of
- * transitions at submit/finish. Writes are now atomic (unique tmp + rename),
- * asynchronous, and coalescing: while a write is in flight only the newest
- * payload is kept. `flushSync()` is the clean-shutdown door: it lands the latest
- * snapshot before returning, so a restart never loses the last transition.
+ * 同步 writeFileSync+renameSync 会在每次状态转移时阻塞事件循环，而转移恰好集中在
+ * submit/finish 的爆发期。所以写入是原子的（唯一 tmp + rename）、异步的、可合并的：
+ * 写飞行期间只留最新一份 payload。`flushSync()` 是干净退出的门 —— 返回前落下最新快照，
+ * 重启不会丢最后一次转移。
  */
 export class JsonJobStore implements JobStore {
   /** Newest serialized snapshot; retained so a flush that races a write can restore it. */

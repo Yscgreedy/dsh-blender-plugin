@@ -1,7 +1,7 @@
 /**
  * Host-agnostic MCP adapter bridge.
  *
- * Projects the 6 model `ToolSpec` definitions from `src/tools/registry.ts`
+ * Projects the 7 model `ToolSpec` definitions from `src/tools/registry.ts`
  * into standard MCP tool definitions, provides an in-memory attachment store,
  * executes calls through `invokeToolSpec`, and formats receipts/images within
  * MCP's 1 MiB inline payload budget.
@@ -85,7 +85,7 @@ export function createMemoryAttachmentHost(): {
   }
 }
 
-/** Project the 6 registered `ToolSpec` entries into standard MCP tool definitions. */
+/** Project the 7 registered `ToolSpec` entries into standard MCP tool definitions. */
 export function listModelMcpTools(): McpToolDefinition[] {
   return ALL_TOOL_SPECS.map((spec) => ({
     name: spec.name,
@@ -137,7 +137,7 @@ export function toMcpToolResult(
   return { content, isError: Boolean(record.isError) }
 }
 
-/** Execute one of the 6 model tools through the shared `ToolSpec` pipeline. */
+/** Execute one of the 7 model tools through the shared `ToolSpec` pipeline. */
 export async function callModelMcpTool(
   name: string,
   args: unknown,

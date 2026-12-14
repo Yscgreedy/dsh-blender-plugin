@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 量测：audit_measure（尺寸 / 包络）与 audit_snap_floaters（浮块吸附）。"""
 from .common import *  # noqa: F401,F403
 from .conn_helpers import _box_fields, _exc_body, _file_extras, _named_boxes, _nm, _objs_for, _objs_with_optional_file, _r, _units, _world_tris
 from .connectivity import _conn_analyze, _gate_from, _snap_pair_mesh
@@ -8,7 +8,7 @@ def audit_measure(objects=None, scope=None, include_hidden=False, neighbors=True
                   file=None):
     """测量包：世界 bbox + 逐轴间隙/重叠（mm 与 %）+ 邻居（契约图 + 空间最近 k）。
 
-    v0.9.1：新增 file=<.blend 路径>（临时加载 → 跑同一条链路 → finally 删净；source/file_load/
+    新增 file=<.blend 路径>（临时加载 → 跑同一条链路 → finally 删净；source/file_load/
     cleanup 上报来源与收尾）。items[].name / pairs[].a|b / neighbors 的键一律是**文件里的原名**。
     老签名与老返回键一个没动，只做加法（新增 object_names / aabb / source / file_load / cleanup）。
     """

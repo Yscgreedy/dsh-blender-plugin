@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from audit.py; behavior preserved by the facade."""
+"""审计域 · 公共取数：作用域解析、单位换算、file= 临时加载与零残留清理（各审计算子共用）。"""
 from .common import *  # noqa: F401,F403
 from .scope import library_meta, purge_libraries
 
@@ -42,9 +42,7 @@ def _objs_for(objects, scope, include_hidden=False):
     return out, missing, err
 
 
-# ============================================================================
-# v0.9.1：file= 临时加载 —— 把"会话绑定"解开（上报一律用文件里的原名）
-# ----------------------------------------------------------------------------
+# file= 临时加载 —— 把"会话绑定"解开（上报一律用文件里的原名）
 # 来源：rifle-build《93 反馈》："check_* / audit_* 都要先在会话里注册组件，批处理 12 个
 # part 时不便"。口径全部取本机实测（Blender 5.2，2026-09）：
 #   * bpy.data.libraries.load(link=False) 是**数据 API**：无头/GUI 都能用（bpy.ops.wm.append 要 GUI 上下文）；
@@ -53,7 +51,6 @@ def _objs_for(objects, scope, include_hidden=False):
 #   * 会话里已有同名对象时 Blender 会加 .001/.002 后缀 → 上报一律经 name_of 映射回文件原名；
 #   * 打不开的文件抛 OSError（先 os.path.isfile 判一次，再 try 兜底，原始错误照抄进 error）；
 #   * 零残留要删四样：对象 / 临时集合 / 本次新造且 users==0 的数据块 / 本次新出现的库条目。
-# ============================================================================
 
 _PURGE_KINDS = ("meshes", "materials", "images", "node_groups", "lights", "cameras", "textures",
                 "curves", "armatures", "actions")

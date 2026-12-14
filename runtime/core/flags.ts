@@ -28,7 +28,7 @@ const REGION_CODE = [
 
 /**
  * 读 5 个集成开关的 python 载荷（`/commands` 用）。
- * 只读本仓 addon 的 `dshbb_use_*`（v2.3 起不再兼容旧 addon）。
+ * 只读本仓 addon 的 `dshbb_use_*` —— 旧 addon 没有这些键。
  */
 export const FLAGS_CODE = [
   'import bpy, json',

@@ -51,7 +51,8 @@ GUI + backend: `DSH_BLENDER_EXE=/path/to/blender npm run test:e2e:gui`
 ## Default run
 
 `npm test` = Vitest (unit + integration) + pytest (unit + integration, `blender`/`gui` excluded).
-`node scripts/test.mjs js|python|unit|integration|contract` selects a slice.
+`node scripts/test.mjs <mode>` selects a slice; the modes are `all` (default), `python`, `unit`,
+`integration`, `contract`, `extension-unit`, `python-static`, `e2e`, `e2e:gui` (there is no `js` mode).
 
 ## Fixtures and helpers
 

@@ -32,8 +32,8 @@ export function createLedgerStore() {
   const runs = new Map<string, unknown>()
   const LEDGER = path.join(winToWsl(WIN_TMP), 'jobs', 'index.jsonl')
 
-  // ---- v0.9.3（同源）：workDir 可写性 —— 旧版台账/日志写失败是**静默**的
-  // （实测：workDir 落在只读挂载上时，磁盘台账一条都写不进去，而 op=list/status 只会说"没有记录"）。
+  // workDir 可写性：workDir 落在只读挂载上时磁盘台账一条都写不进去，而 op=list/status 只会说
+  // 「没有记录」—— 所以要探一次可写，把静默失败变成回执里的一句话。
   let ledgerWarn: LedgerWarn | null = null
   let workdirProbeCache: WorkdirProbe | null = null
   function workdirProbe(): WorkdirProbe {
@@ -52,7 +52,7 @@ export function createLedgerStore() {
     return out
   }
 
-  /** C-13：台账只增不减（consent 有 7 天/200、txn 有档位，作业区没有上限）。 */
+  /** 台账只增不减（consent 有 7 天/200、txn 有档位，作业区没有上限），所以按大小轮转。 */
   const LEDGER_MAX_BYTES = 4 * 1024 * 1024
   const LEDGER_KEEP_LINES = 2000
 
@@ -85,7 +85,7 @@ export function createLedgerStore() {
       rotateLedger()
       ledgerWarn = null
     } catch (e) {
-      // 静默失败是这一版要消灭的东西：记下来，让 /status 与 op=list 能说出来
+      // 不许静默失败：记下来，让 /status 与 op=list 能说出来
       ledgerWarn = {
         path: LEDGER,
         error: errorCode(e) || errorMessage(e).slice(0, 200),

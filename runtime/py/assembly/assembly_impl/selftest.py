@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""装配域自检与 help：clash 分类 / manifest 往返 / merge dry_run / 坏参数 ok:false。"""
 from .common import *  # noqa: F401,F403
 from .manifest import asm_manifest
 from .scan import asm_scan

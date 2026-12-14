@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from gate.py; behavior preserved by the facade."""
+"""门域自检：钉住嵌套三态、skipped 汇总、degrade_if 与 warnings 升层这些门禁不变量。"""
 from .common import *  # noqa: F401,F403
 from .plan import _aggregate, _collect_echo, _eval_pass_if, _path_get, _status_of, gate_plan
 from .run import gate_run
@@ -58,7 +58,7 @@ def _gate_selftest_p2a(st):
         ev["tri_state_ok"] = (u["degraded"] == "degraded" and u["fail"] == "fail" and u["pass"] == "pass"
                               and u["error"] == "error" and u["agg_degraded"] == "degraded"
                               and u["agg_fail_beats_degraded"] == "fail" and u["agg_all_pass"] == "pass")
-        # v0.9.6单元级：**嵌套三态**（audit_connectivity 的门结论在 gate 里）+ **skipped 汇总（v3 收紧）**
+        # 单元级：**嵌套三态**（audit_connectivity 的门结论在 gate 里）+ **skipped 汇总（v3 收紧）**
     finally:
         st.update((k, v) for k, v in locals().items() if k != "st")
 
@@ -96,7 +96,7 @@ def _gate_selftest_p2b(st):
                    "detail": {"walls": {"objects": [{"resolution_mm": 1000.0}]}}}
         _fine = {"warnings": [], "params": {"min_mm": 2.0},
                  "detail": {"walls": {"objects": [{"resolution_mm": 0.1}]}}}
-        # v1.0.5（issue #14）：悬垂一侧的 bed_warning 汇总在顶层 warnings[] —— 非空也必须降级
+        # 悬垂一侧的 bed_warning 汇总在顶层 warnings[]（issue #14）—— 非空也必须降级
         _warned = {"warnings": ["贴床面标高 0.5 比集合最低点 0.0 高 0.5 mm"], "params": {"min_mm": 2.0},
                    "detail": {"walls": {"objects": [{"resolution_mm": 0.1}]}}}
         ev["degrade_if_unit"] = {
@@ -150,7 +150,7 @@ def _gate_selftest_p2b(st):
                                         and p5["ok"] is False and p5["pass_if_value"] is True
                                         and p5["resolution_mm"] == p5["receipt_resolution_mm"]
                                         and (p5["resolution_mm"] or 0) > (p5["min_mm"] or 0))
-        # v1.0.5（issue #14）**真机**：悬垂一侧的「平台面判不准」也必须进 warnings 并让门不绿。
+        # **真机**（issue #14）：悬垂一侧的「平台面判不准」也必须进 warnings 并让门不绿。
         # 探针 = 绕 X 倾斜 45° 的立方体：它**没有水平朝下的面** ⇒ print_overhang 走 min-fallback 并写
         # bed_warning ⇒ print_report 顶层 warnings 非空、echo 也带出来。
         # 注：这条只证「warnings 确实产生 + 确实被 echo + 门确实 degraded」；「仅凭 warnings 就能降级」

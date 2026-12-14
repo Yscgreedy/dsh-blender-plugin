@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from gate.py; behavior preserved by the facade."""
+"""门域 · 执行：逐门调 op、套 pass_if / degrade_if、汇总 skipped / coverage 与顶层 verdict。"""
 from .common import *  # noqa: F401,F403
 from .plan import _aggregate, _collect_echo, _eval_pass_if, _expr_names, _load_spec, _norm_spec, _status_of
 
@@ -14,7 +14,7 @@ def _missing_skip_groups(args, groups):
 
 
 def _norm_overrides(overrides):
-    """overrides={门id: {args键: 值}}（v0.9.6）：给 preset 里"现场才知道"的 args 补来源。
+    """overrides={门id: {args键: 值}}：给 preset 里"现场才知道"的 args 补来源。
     例：gate_run(preset="assembly", overrides={"no_clash":{"objects_a":[…],"objects_b":[…]}})。"""
     if not overrides:
         return {}
@@ -50,7 +50,7 @@ def _gate_missing_row(g, label, available):
     if not available:
         rec.update({"state": "error", "error": "该门需要%s（preload 里没注入）" % label})
         return rec
-    # v0.9.6：未配置来源 ⇒ 该门 skipped（未跑）。一定显式列出，且会把顶层压成 degraded。
+    # 未配置来源 ⇒ 该门 skipped（未跑）。一定显式列出，且会把顶层压成 degraded。
     _miss = _missing_skip_groups(g["args"], g.get("skip_if_missing"))
     if _miss:
         rec.update({"state": "skipped", "ms": 0,
@@ -102,7 +102,7 @@ def _gate_apply_judgement(g, rec, sub_receipt):
         except Exception as e:
             rec.update({"state": "error", "error": "pass_if 求值失败：%s" % str(e)[:200]})
             return False
-        # v0.9.6（标定）：**写了 pass_if 就以它为准** —— 子 op 的 ok=false 可能只是"某一件没过"
+        # **写了 pass_if 就以它为准** —— 子 op 的 ok=false 可能只是"某一件没过"
         # （如 print_report 的 overhang），不能压过显式判据；只有 degraded 例外：
         # 底层没跑完（ok=null）时不许读成通过。
         if rec["state"] != "degraded":
@@ -183,7 +183,7 @@ def _gate_payload(sp, rows, src, md5, ov, t0):
                "gates": rows, "ran": len(rows), "total": len(sp["gates"]),
                "failed": [r["id"] for r in rows if r.get("state") in ("fail", "error")],
                "degraded": [r["id"] for r in rows if r.get("state") == "degraded"],
-               # v0.9.6+ v3：跳过的门必须看得见，而且**会把顶层压成 degraded**
+               # 跳过的门必须看得见，而且**会把顶层压成 degraded**
                # （skipped ≠ 通过；只有每门都真跑过且都过才 pass）
                "skipped": _skipped,
                "coverage": {"gates": len(sp["gates"]), "checked": len(_checked), "skipped": len(_skipped),
@@ -221,7 +221,7 @@ def gate_run(spec=None, spec_path=None, preset=None, detail=False, out_json=None
              overrides=None):
     """跑完整包：逐门执行 → 三态汇总。回执默认只带**判据用到的字段**（自带瘦身）。
 
-    overrides（v0.9.6）：{门id: {args键: 值}} —— 只并进那一门的 args，不改判据。preset 里
+    overrides：{门id: {args键: 值}} —— 只并进那一门的 args，不改判据。preset 里
     "现场才知道"的参数（如跨件干涉的两侧对象）就靠它补；没补时声明了 skip_if_missing 的门记 skipped，
     而 **skipped 会把顶层压成 degraded**（v3：跳过 ≠ 通过，不许为"健康默认 preset"变绿）。
 

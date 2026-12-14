@@ -1,8 +1,8 @@
 /**
  * dsh-blender-plugin —— host 侧生命周期与工具面装配。
  *
- * 这里只做装配：配置 schema / 看护 / 15 个工具注册 / 测试接缝。
- * 具体实现按层拆在 contracts/ host/ tools/ plan/ utils/ ui/。
+ * 这里只做装配：配置 schema / 看护 / 7 个工具注册 / 测试接缝。
+ * 具体实现按层拆在 contracts/ host/ tools/ tui/ ui/ utils/。
  */
 import { HOLDER, PLUGIN_VERSION } from './constants.js'
 import { z, schemaResolve } from './contracts/tool.js'
@@ -79,24 +79,24 @@ export function apply(ctx: HostContext, config: Config): void {
   // 'env'/缺省 = 不注入，交给环境变量与配置文件（它们读一次就生效，不必重启）。
   setGatewayConsentMode(cfgIn.virtualGuiConsent)
 
-  // 注册顺序必须保持 v2.6.2：TUI → 看护/后端 effects → 15 个工具。
+  // 注册顺序必须保持 v2.6.2：TUI → 看护/后端 effects → 7 个工具。
   // Cordis 逆序释放 effects，先注册 TUI/生命周期、后注册工具，卸载时才会先释放工具再杀后端。
   // v2.6.1：dsh-TUI 宿主半边（契约 v2.3 增补）。各块按接缝是否存在启用；Web / headless 上什么都不做。
   if (cfgIn.tui !== false) registerTuiHost(ctx, { port: port, holder: HOLDER })
   registerLifecycle(ctx, port, autoStart)
-  // 工具面：6 个工具按 v2.6.2 原顺序注册（各工具的 ctx.effect 键不变）
+  // 工具面：7 个工具按 v2.6.2 原顺序注册（各工具的 ctx.effect 键不变）
   registerTools(ctx, port)
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
- * v0.9.4：**测试接缝**。tests/unit/js/contract/lossless.test.ts 直接 import 本模块，就能拿到
+/*
+ * **测试接缝**：tests/unit/js/contract/lossless.test.ts 直接 import 本模块，就能拿到
  *   ① 失败回执构造点（toolError）与出口消毒器（losslessSanitize）
  *   ② 随包 skill / 卡片等装配面
  * 回执本身的构造在 src/tools/receipt.ts（唯一构造器），不从这里转出。
  * 然后用**宿主的真校验器**（dsh-util-values 的 snapshotJsonValue）断言：
  * "本插件任何一个回执都过得了 lossless-JSON 门"。
  * 这是把「返回通道」从"靠人记得别写 undefined"变成"机器每次回归都验"的唯一办法。
- * ──────────────────────────────────────────────────────────────────────────── */
+ */
 export const __internals = {
   frameDedupe: frameDedupe,
   resetFrameCache: resetFrameCache,

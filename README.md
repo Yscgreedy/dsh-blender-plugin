@@ -36,7 +36,7 @@ DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspe
 
 - DSH (DeepSeek Harness) installed and working.
 - Node.js 24.9 or newer is needed only for source builds and the `npm run dsh:install` path; the runtime that executes the plugin is the one bundled with DSH. Node.js 24.9 is the minimum supported version; CI runs on Node 24.
-- Blender 4.2 LTS is the tested version. Blender 4.x may work; Blender 5.x is not yet validated. GUI mode requires the bundled addon (install it first); headless mode only needs the Blender executable.
+- Blender **4.2 LTS** is the released end-to-end reference. 5.x is preview-level support: CI runs the addon `extension validate` check and the Linux preview capture chain on both 4.2.10 and 5.3.0 (see [CONTRIBUTING.md](CONTRIBUTING.md)). GUI mode requires the bundled addon (install it first); headless mode only needs the Blender executable.
 - Addon compatibility: the bundled addon is the only required addon and the only supported agent bridge. Other addons do not conflict; an old `MCP for Blender` / `blender_mcp` is unsupported (it still listens on 127.0.0.1:9876) — disable it, no need to uninstall.
 - Optional: a DSH source checkout when rebuilding the host side; otherwise the build links against this repository's installed dependencies.
 
@@ -52,7 +52,7 @@ Download the add-on and the plugin from those Releases, not from an upstream pac
 
 The supported installation source is **this repository and its GitHub Releases**. registry publishing is closed: the `dsh-blender-plugin` name on the public npm registry belongs to a third party (3.0.6). **Do not install the same-name package from the registry** — neither a global `npm i -g` nor `dsh plugin add` with the registry name: that installs **someone else's package**.
 
-1. **Install the bundled addon first.** Download `dsh_blender_bridge.zip` from the [latest GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest), then in Blender open `Edit > Preferences > Extensions > Install from Disk...`, select the zip, enable **DSH Blender Bridge**, open the `N` panel in the 3D view, and click **Connect**.
+1. **Install the bundled addon first.** Download `dsh_blender_bridge.zip` from the [latest GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest), then in Blender open `Edit > Preferences > Extensions > Install from Disk...`, select the zip and enable **DSH Blender Bridge**. The addon dials the Gateway by itself as soon as it is enabled (auto-start); open the `N` panel in the 3D view and press **Connect** only to re-dial after **Stop**.
 
 2. **Install the DSH plugin from a checkout (recommended) or from the release tarball.**
 
@@ -109,7 +109,7 @@ Install the standalone modeling skill (only needed for hosts that do not load th
 
 1. **Install the bundled addon first.**
 
-   Download **extension/dsh_blender_bridge.zip** from the extension/ folder of this repository. In Blender, open Edit > Preferences > Extensions > Install from Disk..., select that zip, enable DSH Blender Bridge, open the N panel in the 3D view, and click Connect. The addon dials the DSH Gateway at 127.0.0.1:39877 after Connect; it does not listen on a port. Replacing or upgrading the addon requires a Blender restart: there is no hot reload, and a 3.0.x addon keeps its old 9876 listener until Blender exits. If you previously installed the single-file `dsh_blender_bridge.py`, disable and remove it first: 3.1 installs only this Blender extension.
+   Download **extension/dsh_blender_bridge.zip** from the extension/ folder of this repository. In Blender, open Edit > Preferences > Extensions > Install from Disk..., select that zip, enable DSH Blender Bridge, and the addon dials the DSH Gateway at 127.0.0.1:39877 as soon as it is enabled — auto-start, no click needed; **Connect** only re-dials after **Stop**. It does not listen on a port. Replacing or upgrading the addon requires a Blender restart: there is no hot reload, and a 3.0.x addon keeps its old 9876 listener until Blender exits. If you previously installed the single-file `dsh_blender_bridge.py`, disable and remove it first: 3.1 installs only this Blender extension.
 
    Keep this addon as your only agent bridge. If `MCP for Blender` / `blender_mcp` (or any other Blender-side agent bridge) is enabled, turn it off — uninstalling is not required. Your other addons can stay. If the rest of the installation does not work, check this step first.
 
@@ -160,7 +160,7 @@ Install the standalone modeling skill (only needed for hosts that do not load th
 
     The only acceptance criterion for the GUI route is doctor returning kind equal to ok. If it does not, the plugin is not installed correctly.
 
-    Blender and the Gateway are started by the host: open Blender yourself, enable the addon, and click Connect. There is no model-facing launch tool in 3.1.
+    Blender and the Gateway are started by the host: open Blender yourself and enable the addon; it dials the Gateway on its own. There is no model-facing launch tool.
 
     Headless-only route (no addon):
 
@@ -175,13 +175,13 @@ The plugin exposes exactly 7 model-facing tools; all planning, audit, assembly, 
 
 | Tool | What it gives you |
 |---|---|
-| blender_session | GUI session lifecycle and ownership: list/status/doctor, attach, claim/release, grant/revoke write scopes, pause state, presence, and worker lifecycle (`target=gui\|worker[:name]`). Blender and the Gateway are host-managed. |
+| blender_session | GUI session lifecycle and ownership: list/status/doctor, attach, claim/release, grant/revoke write scopes, pause state, presence, locks, virtual-gui consent requests, reload, and GUI/worker lifecycle (`target=gui\|worker[:name]`). Blender and the Gateway are host-managed. |
 | blender_tx | Scene transactions and rollback (write tool): `op=checkpoint\|rollback\|list\|prune\|mark\|revert\|marks\|drop`. Use it before a destructive step instead of hoping the change is reversible. |
-| blender_op | The capability catalog (`op="catalog"`, 39 families / 283 ops) and the execution surface for modeling, audit, assembly, delivery, and evaluation; also `action=loop|opt|preset`. Executing ops needs a ready GUI session. |
-| blender_py | Runs Python in the attached GUI session with a persistent kernel; `see=true` returns a frame. GUI-only: there is no headless fallback. |
-| blender_see | GUI capture only: `viewpoint=viewport|camera|custom`, `mode=frame|sequence`, fixed aspect/size tiers. Camera animation and batch renders go to `blender_job(action="submit", kind="render")`. |
-| blender_job | The only job entry point: `action=submit` with `kind=render|headless` returns a job id immediately; `status/wait/collect/cancel/list` manage it; `action=tune` covers render performance. |
-| blender_inspect | Lists the addon's executable read-only commands and runs one with `command=` + `args=`; removed write commands return a `wrong_tool` hint. |
+| blender_op | The capability catalog (`op="catalog"`, 39 families / 283 ops) and the execution surface for modeling, audit, assembly, delivery, and evaluation; also `action=loop\|opt\|preset`. Executing ops needs a ready GUI session, except the read-only file ops listed under Features, which queue as one headless job without a session. |
+| blender_py | Runs Python in a GUI session or the hot headless worker (`target=gui\|worker[:name]`) with a persistent kernel; `see=true` returns a frame. There is no automatic fallback: name the worker explicitly, or submit a job. |
+| blender_see | Capture from a GUI session or the hot headless worker (`target=gui\|worker[:name]`): `viewpoint=viewport\|camera\|custom`, `mode=frame\|sequence`, fixed aspect/size tiers. Camera animation and batch renders go to `blender_job(action="submit", kind="render")`. |
+| blender_job | The only job entry point: `action=submit` with `kind=render\|headless` returns a job id immediately; `status/wait/collect/cancel/list` manage it; `action=tune` covers render performance. |
+| blender_inspect | Lists the addon's executable read-only commands, runs one with `command=` + `args=`, and serves offline domain docs with `topic=index\|target\|session\|tx\|see\|job\|py\|op\|collab`; removed write commands return a `wrong_tool` hint. |
 
 Old 3.0 tool names are no longer registered; the full migration table — including the retired job and transaction names — is in [MIGRATIONS.md](MIGRATIONS.md) §0.3.
 
@@ -199,10 +199,12 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
 - Third-party checklist: [docs/给第三方的安装清单.md](docs/给第三方的安装清单.md)
 - DSH upgrade compatibility: [docs/DSH-更新适配.md](docs/DSH-更新适配.md)
 - Architecture: [docs/architecture.md](docs/architecture.md)
-- Current architecture + Axiomatic Design audit: [ARCHITECTURE.md](ARCHITECTURE.md)
+- Axiomatic Design audit + evolution log (current shape lives in docs/architecture.md): [ARCHITECTURE.md](ARCHITECTURE.md)
 - Closed backlog (animation/toon round): [CHANGELOG.md](CHANGELOG.md) · archive snapshot [docs/archive/2026-11-20-角色动画与卡通渲染需求.md](docs/archive/2026-11-20-角色动画与卡通渲染需求.md)
 - OCCT backend plan (deferred): [docs/OCCT后端-接入计划.md](docs/OCCT后端-接入计划.md)
-- Modeling skill: [skills/blender-modeling/](skills/blender-modeling/)（router）+ task pages [skills/](skills/)
+- Modeling skill: [skills/blender-modeling/](skills/blender-modeling/) (router) + [skills/](skills/) task pages
+- Migration from older versions: [MIGRATIONS.md](MIGRATIONS.md)
+- Security policy: [SECURITY.md](SECURITY.md) · Contribution guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Release notes: [GitHub Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases) and [CHANGELOG.md](CHANGELOG.md)
 
 ## Troubleshooting

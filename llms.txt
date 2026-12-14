@@ -14,7 +14,7 @@
 
 ## 安装（先读，别猜）
 
-- [README（中文）](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/zh/README.md): §2 前置条件（5 条）· §3 安装（5 步）· §7 常见故障 —— **安装前必读**
+- [README（中文）](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/zh/README.md): 前置条件 · 快速开始（4 步，含验收）· 常见问题 —— **安装前必读**
 - [README (English)](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/README.md)
 - [AI 安装提示词](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/AI-安装提示词.md): 可直接粘贴给 AI 助手
 - [AGENTS.md](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/AGENTS.md): 助手自动加载的仓库约定
@@ -29,12 +29,14 @@
 
 ## 验收判据（没到就是没装好）
 
-- `curl -sS http://127.0.0.1:39877/doctor` → `kind=ok`
-- `blender_session(action="doctor")` → `kind=ok`；`blender_see(aspect="16:9", max_size=1024)` → 能回一帧图
+- GUI 路线：`curl -sS http://127.0.0.1:39877/doctor` → `kind=ok`；`blender_session(action="doctor")` → `kind=ok`；`blender_see(aspect="16:9", max_size=1024)` → 能回一帧图
+- 纯无头路线：`blender_job(action="submit", kind="headless", script="print('ok')")` + `wait`/`collect` 能取回作业与产物（此时 `/doctor` 的 bpy 往返不可达是预期）
 
 ## 文档
 
 - [操作教程](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/操作教程.md): 从零上手 → 连通 → 工具 → 配方 → 排错
 - [假设驱动建模 cookbook](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/假设驱动建模-cookbook.md): 假设 / 区间 / 证据 / 三态判定
+- [MIGRATIONS](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/MIGRATIONS.md): 旧版本 → v3.3 的 breaking 清单与工具名对照
 - [CHANGELOG](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/CHANGELOG.md): 逐版实测数据
-- [当前架构与公理化设计审计](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/ARCHITECTURE.md): 模块布局 / 耦合环现状 / 演进与路线图
+- [架构规范](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/docs/architecture.md): 系统形状 / 分层边界 / 构建与门禁（架构问题的唯一规范来源）
+- [公理化设计审计与演进记录](https://raw.githubusercontent.com/Yscgreedy/dsh-blender-plugin/main/ARCHITECTURE.md): 耦合环现状 / FR–DP / 逐刀演进与路线图

@@ -1,8 +1,8 @@
-// virtual-gui lifecycle (3.1 tasks 4.4 / 4.9).
+// virtual-gui lifecycle.
 //
-// A start is only successful once the addon handshake for the exact instance the
-// Gateway spawned is visible. Every failure path stops the provider again, so an
-// aborted start never leaves a Blender process or a half-registered session.
+// A start is only successful once the addon handshake for the exact instance the Gateway spawned is
+// visible. Every failure path stops the provider again, so an aborted start never leaves a Blender
+// process or a half-registered session.
 import { randomUUID } from 'node:crypto'
 import { addTraceWaitMs } from '../../http/trace.js'
 import { AVAILABILITY_STAGES, availabilityFailure } from '../availability.js'
@@ -30,16 +30,14 @@ export function resolveVirtualGuiHandshakeTimeoutMs(): number {
   return Math.max(5_000, Math.min(300_000, configured))
 }
 /**
- * Ownership window for a subagent that starts its own virtual-gui (S-6).
+ * Ownership window for a subagent that starts its own virtual-gui.
  *
- * attach.ts keeps "a subagent never becomes the owner" for a GUI that already
- * exists, but the starter of this window has to own it: a subagent holds no
- * grant on the session it just created and claimFreeSession refuses subagents,
- * so without ownership it could not write into the Blender it spawned. With the
- * generic 30 s subagent TTL — shorter than blender_run's 120 s default wait —
- * any same-host attach during that wait saw a stale owner, prune cleared it and
- * the newcomer claimed the session. Five minutes covers the longest synchronous
- * tool call; afterwards the record still expires and stays reclaimable.
+ * attach.ts keeps "a subagent never becomes the owner" for a GUI that already exists, but the
+ * starter of this window has to own it: it holds no grant on the session it just created and
+ * claimFreeSession refuses subagents, so without ownership it could not write into the Blender it
+ * spawned. The generic 30 s subagent TTL is shorter than the 120 s client wait, so any same-host
+ * attach during that wait saw a stale owner, pruned it, and claimed the session. Five minutes
+ * covers the longest synchronous tool call; afterwards the record expires and is reclaimable.
  */
 export const VIRTUAL_GUI_SUBAGENT_OWNER_STALE_MS = 300_000
 /**
@@ -148,13 +146,12 @@ function jobReservationBytes(host: VirtualGuiHost): number {
 }
 
 /**
- * Refuse an admission (S-5).
+ * Refuse an admission.
  *
- * Both refusals keep the historical `stage=session` / `code=capacity` pair —
- * the caller-visible contract — and differ only in the reason and the numbers
- * behind it. evidence.reason is now the admission verdict (`limit` / `memory`);
- * the limit resolver's own verdict stays under `limit_reason` and
- * `low_resource` keeps its meaning, so old readers still find their fields.
+ * Two refusals keep the caller-visible `stage=session` / `code=capacity` pair and differ only in
+ * the reason and the numbers behind it: evidence.reason is the admission verdict (`limit` /
+ * `memory`), the limit resolver's own verdict stays under `limit_reason`, and `low_resource`
+ * keeps its meaning.
  */
 function capacityFailure(
   admission: VirtualGuiAdmission,
@@ -286,12 +283,9 @@ export class VirtualGuiLifecycle {
     const session = this.readySession(caller, instanceId, display, provider)
     this.host.addSession(session)
     this.scheduleRecheck(session)
-    // consent_source tells the caller why it was allowed (policy / token / human
-    // approval) — the field the 3.1 receipt was missing when start was refused.
-    // existing_user_gui (S-4b) is the gate's three-way note about a user-gui this
-    // start did not have to obey: without it, policy=allow succeeded silently and
-    // the caller could not tell "nobody else is here" from "someone else is, and
-    // it does not block you".
+    // consent_source 说明这次为什么被允许（policy / token / human approval）。
+    // existing_user_gui 是门对「本次启动不必听命的 user-gui」的三态说明：没有它，
+    // policy=allow 会静默成功，调用方分不清「没别人」和「有别人但不管你」。
     return {
       ok: true,
       session: {
@@ -413,14 +407,12 @@ export class VirtualGuiLifecycle {
   }
 
   /**
-   * Price the instance again once it is real (S-5b).
+   * Price the instance again once it is real.
    *
-   * The same budget admitVirtualGui runs before a spawn, with the free memory of
-   * *now* and the count that includes this instance: a verdict of "no" means the
-   * machine can no longer pay for one more window, which is exactly the pressure
-   * this instance added. The verdict is recorded on the session and never stops
-   * the process — the caller may be mid-scene, and accounting is not a kill
-   * switch; the next start is priced from live numbers again anyway.
+   * The same budget admitVirtualGui runs before a spawn, but with the free memory of now and the
+   * count that includes this instance: "no" means the machine can no longer pay for one more window,
+   * which is exactly the pressure this instance added. The verdict is recorded on the session and
+   * never stops the process — the caller may be mid-scene, and accounting is not a kill switch.
    */
   private recheckBudget(session: SessionRecord): void {
     if (session.status !== 'ready') return
@@ -470,8 +462,8 @@ export async function waitForAddonInstance(
     await new Promise((resolve) => setTimeout(resolve, HANDSHAKE_POLL_MS))
     ready = instances().some((x) => x.instanceId === instanceId && x.ready)
   }
-  // #88: 这段是真阻塞（virtual-gui 的 addon 握手最长 30s）。不记在这里，一次
-  // addon_handshake_timeout 就会表现为「ms=30125、wait_ms=0、exec_ms=0」。
+  // 这段是真阻塞（virtual-gui 的 addon 握手最长 30 s）。不记在这里，
+  // 一次 addon_handshake_timeout 就会表现成「ms=30125、wait_ms=0、exec_ms=0」。
   addTraceWaitMs(Date.now() - t0)
   return ready
 }

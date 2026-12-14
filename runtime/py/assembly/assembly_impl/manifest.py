@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""零件清单与校验：init / add_part / add_interface / add_allow / validate / seal / show，含 part 名映射与 allow 匹配。"""
 from .common import *  # noqa: F401,F403
 
 def _manifest_init(assembly=None, units="mm", coord=None):

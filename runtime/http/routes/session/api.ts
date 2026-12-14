@@ -284,14 +284,10 @@ function agentConsentAction(
 /**
  * Decisions are human-only.
  *
- * 3.3.2 field review: `consent_approve` used to be callable by the agent that
- * filed the request, so the whole gate was decorative — start → read the id →
- * approve → spawn. A consent surface the model can drive is the same as no
- * consent surface, so a DSH-attributed call is refused here, not just dropped
- * from the tool schema (a raw HTTP call with identity headers ends up in the
- * same place). The human channel is the one without an identity: the session
- * panel / terminal command. Unattended hosts use the policy (`auto`), which is
- * a human-written file, not a tool call.
+ * 让发起请求的代理能调 `consent_approve`，整个门就是装饰：start → 读 id → approve → spawn。
+ * 模型能驱动的同意面等于没有同意面，所以这里对带身份的调用直接拒绝 —— 光从工具 schema 里
+ * 撤掉不够，带身份头的裸 HTTP 调用会走到同一处。人的通道是没有身份的那条：会话面板 /
+ * 终端命令。无人值守的宿主机走 policy（`auto`）——那是人写的文件，不是工具调用。
  */
 const HUMAN_ONLY_ACTIONS = new Set([
   'consent_approve',

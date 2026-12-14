@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from vehicle.py; behavior preserved by the facade."""
+"""按缝分件（vehicle_panels）与多区间体量（vehicle_regions），外加供 fit 用的轮廓 IoU 与参数反推。"""
 from .common import *  # noqa: F401,F403
 from .base import vehicle_sections
 from .loft import vehicle_loft

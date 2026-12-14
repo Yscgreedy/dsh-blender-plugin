@@ -1,5 +1,18 @@
 # blender-addon-extension Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> 除命令计数与 zip 残留外，其余要求与当前实现一致。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| 命令计数 **25 registered / 26 wire**（21 只读 + 4 内部） | **23 / 24**（`command_registry.py` 常量 + `test_addon_command_registry.py`） |
+| legacy `dsh_blender_bridge.zip` 布局与手动安装路径「同一 release 移除」 | `extension/dsh_blender_bridge.zip` **仍在仓库且被 git 跟踪**；手册/命令面是否仍引用它需人工确认 ⇒ 保留待决 |
+| manifest `version = "2.0.0"`、`protocol 12`、`license = ["SPDX:GPL-3.0-or-later"]`、`blender_version_min = "4.2.0"`、无 `bl_info` | **仍成立**（`extension/dsh_blender_bridge/blender_manifest.toml`、`config/gateway.json` 的 `addon.protocol=12`） |
+
 > 来源：change `gateway-topology-3-1`（capability `blender/addon-extension`），归档于 2026-11-30。
 > 归档目录：`openspec/changes/archive/2026-11-30-gateway-topology-3-1/`。本文件由该 change 的 spec delta 合并生成：
 > ADDED Requirements 全部并入；该 delta 没有 MODIFIED / REMOVED 段，因此没有覆盖或删除。

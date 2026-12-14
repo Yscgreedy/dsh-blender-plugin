@@ -82,7 +82,7 @@ def _kernel_bootstrap():
 
 
 def _engine_setup(gpu_mode, engine="eevee"):
-    """v0.8.0：默认 EEVEE + 光追；engine='cycles' 走 OptiX 设备前导；'keep' 不动。"""
+    """默认 EEVEE + 光追；engine='cycles' 走 OptiX 设备前导；'keep' 不动。"""
     import bpy
     info = {"engine_mode": engine, "gpu_mode": gpu_mode}
     try:

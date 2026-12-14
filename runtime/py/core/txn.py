@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 事务 / 回滚（v0.7.0）—— 两级：文件级快照 + 对象级 mark/revert。
+"""DSH 事务 / 回滚 —— 两级：文件级快照 + 对象级 mark/revert。
 
 API 挂 K.dsh_txn_api。设计取舍（按外部反馈"没有事务/回滚"落地）：
 
@@ -28,7 +28,7 @@ API 挂 K.dsh_txn_api。设计取舍（按外部反馈"没有事务/回滚"落�
       适用："只改一处再对比"；**边界：不含拓扑改动**（Boolean / 合并 / 删面之后回不去），
       也不含 uv / 顶点位置变化 —— 需要那种级别的回滚请用文件级快照。
 
-  待定编辑（v0.9.0 / #12）  edit_begin / edit_check / edit_accept / edit_revert / edit_status
+  待定编辑（#12）  edit_begin / edit_check / edit_accept / edit_revert / edit_status
       把"改一步看一眼"升格成协议：**编辑必须先验证再接受**（上游 Procedura src/tools/edit-transaction.ts
       的 accept_edit / revert_edit 落地到 bpy）。
         edit_begin(label, op, targets, note)  → 记下目标对象当时的 transform/材质/可见性快照，挂一条 pending
@@ -565,7 +565,7 @@ def t_drop(label):
     return _txn_j({"ok": True, "dropped": bool(hit), "label": str(label), "remaining": sorted(st["marks"])})
 
 
-# ---------------------------------------------------------------- 待定编辑（v0.9.0 / #12）
+# 待定编辑（#12）
 
 def _txn_revert_cap(steps, explicit=None):
     """撤销额度上限 —— "免预算但有上限"里的那个上限（取值口径写死在这里，并随每次返回回传）。
@@ -892,7 +892,7 @@ if _txn_K is not None:
                       "edit_revert": t_edit_revert, "edit_status": t_edit_status,
         "selftest": t_selftest})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
+# API 可调用化（93-B1/B2）：注册成 dict 子类实例，调用方拿到的已是解析好的 dict
 # 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
 # 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。

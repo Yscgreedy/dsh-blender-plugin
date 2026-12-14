@@ -21,19 +21,20 @@ export interface HeadlessPaths {
 }
 
 export function resolveHeadlessPaths(opts: HeadlessOpts, deps: HeadlessDeps): HeadlessPaths {
-  // ---- v0.9.3：outdir 接受 WSL 路径（/home/…、/mnt/d/…）与 Windows 路径。
-  // 旧版把入参**原样**塞给 Windows 的 blender.exe → '/home/x' 被当相对盘根，静默写到 C:\home\x。
-  // 现在：Node 侧用 outdirWsl 读写、Blender 侧用 outdirWin（/home/… → \\wsl.localhost\<distro>\home\…）。
+  // outdir 同时收 WSL 路径（/home/…、/mnt/d/…）与 Windows 路径：Node 侧用 outdirWsl 读写，
+  // Blender 侧用 outdirWin（/home/… → \\wsl.localhost\<distro>\home\…）。原样塞给 Windows 的
+  // blender.exe 会把 '/home/x' 当相对盘根，静默写到 C:\home\x。
   const outdirArg = opts.outdir ? slipFixPath(String(opts.outdir), null) : null
   const outdirWsl = outdirArg ? winToWsl(outdirArg) : null
   const outdirWin = outdirArg ? wslToWin(outdirArg) : WIN_TMP
-  // v0.9.1（93-B3）：scriptFile= 显式收 .py；file= 传 .py 时自动改当脚本（老语义 file= 仍是 .blend）
+  // scriptFile= 显式收 .py；file= 传 .py 时自动改当脚本，否则 file= 是 .blend
   let scriptFileInfo: ScriptFileInfo | null = null
   let script = opts.script ? String(opts.script) : ''
-  // 痛点2：相对路径按 workdir → 会话工作区 → 工作区 env → Gateway cwd 解析，且**在起进程之前**校验存在性。
-  // 会话工作区由工具层显式传进来（workspace）：本机 Gateway 进程里那三个 env 是空的。
+  // 相对路径按 workdir → 会话工作区 → 工作区 env → Gateway cwd 解析，并在起进程之前校验存在性；
+  // 会话工作区由工具层显式传入（workspace），因为本机 Gateway 进程里那三个 env 是空的。
   const bases = inputPathBaseList(opts.workdir, process.env, opts.workspace)
-  let fileOpt = validateFileOpt(opts.file) // F-09：空串/类型错显式报错（直连 /headless 的兜底；工具端另有 ALIAS 拦截）
+  // 空串/类型错在这里显式报错：直连 /headless 的兜底，工具端另有 ALIAS 拦截。
+  let fileOpt = validateFileOpt(opts.file)
   const fileLooksPython = !!(fileOpt && /\.py$/i.test(String(fileOpt)))
   if (opts.scriptFile || fileLooksPython) {
     const given = String(opts.scriptFile || fileOpt)
@@ -56,15 +57,15 @@ export function resolveHeadlessPaths(opts: HeadlessOpts, deps: HeadlessDeps): He
       )
     }
   }
-  // 痛点2：file= 的 .blend 也必须在起进程之前存在（旧行为是 Blender 起来后才报 Cannot read file）。
+  // .blend 也必须在起进程之前存在：否则要等 Blender 起来才报 Cannot read file。
   // 解析结果写回 fileOpt，下游 spawn 参数因此拿到绝对路径。
   if (fileOpt && !fileLooksPython) fileOpt = resolveExistingInput(String(fileOpt), bases, 'file')
-  // ---- v0.9.3：inputFile 指纹 —— 探针跑在 02:55 版、04:07 才发现文件已被重存（浪费 4 次探针）
-  // （必须在 fileLooksPython 之后：否则 TDZ ReferenceError —— 实测踩过）
+  // inputFile 指纹：探针跑的是 02:55 版、04:07 才发现文件已被重存，等于白跑一轮。
+  // 必须在 fileLooksPython 之后（否则 TDZ ReferenceError）。
   const inputFileInfo =
     fileOpt && !fileLooksPython
       ? fileFingerprint(wslToWin(String(fileOpt)), winToWsl(String(fileOpt)))
-      : describeMissingInput(fileOpt, fileLooksPython) // F-09：null → {given,opened,reason}（形态冻结：truthy 分支一字未动）
+      : describeMissingInput(fileOpt, fileLooksPython) // null → {given,opened,reason}；形态已冻结
   return {
     outdirArg,
     outdirWsl,

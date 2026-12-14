@@ -7,6 +7,8 @@
 > **本报告独有视角**：**解耦反噬（decoupling backfire）**——为了消除耦合而引入的间接层，是否把"耦合"换成了"链条"。
 > **证据等级**：✅ = 本报告脚本/命令复算；◐ = 子审计报告（`.audit/ad-audit/*.md`）；⚠ = 静态推断未实测。
 > **复现**：`node .audit/ad-audit/metrics.mjs`（TS 全图）、`metrics2.mjs`（值级/类型级分离）、`metrics3.mjs`（Python 图）。
+>
+> **时效性校正（2026-12 文档审计）**：本报告是 `67a2c95` 的冻结快照，其中"当前计数"已被后续提交改写，读 §0/§2/§3 时按下面这组现值替换：**7 个模型工具**（新增 `blender_tx`）/ **39 family / 283 op** / **23 条注册 addon 命令（+ping=24 wire）** / **26 条 HTTP 路由** / **51 个 Python 模块**（`runtime/py/modules.json` 现 51 键）/ `capability.lock.json` 已改为 `scripts/gen-capability-lock.mjs` 生成物。§0 的"文档计数副本未收敛"随之收口：`ARCHITECTURE.md` 的计数已改回 lock 口径，其 §2 改为指向 [docs/architecture.md](docs/architecture.md)、§7 标注为历史账本。报告正文其余度量（跳数、闭包、barrel、能力税）**保留修复前基线**，不要当当前值。
 
 **团队构成（本次审计由 4 名子审计 + 主审计独立复算，互不通气，结论冲突处由主审计裁决）**：
 
@@ -38,7 +40,7 @@
 | 注入对象宽度 | `PlanCallDeps` 40 字段 | **40 字段（35 个 ensureXxx）** ✅ + `HttpRouteDeps` **23 具名 + 索引签名（实传 29）** ✅ | 恶化 |
 | 新增 1 family 的文件税 | 未度量 | **29 文件**（13 生产 + 16 契约/测试）✅ | **新增缺陷** |
 | 新增 1 op 的文件税 | 未度量 | **4 文件 + 门脚本 49 行白名单** ✅ | **新增缺陷** |
-| 文档计数 | 45 模块 / 46 GUI 路由行 / 29 HTTP 路由 | 文档内自相矛盾（`:26` 45 模块正确，`:117/:179/:279` 写 44；`:134` 写 45 路由行；`routing.json` 实测 46、`CONTRACT_ROUTES` 实测 29）| 副本未收敛 |
+| 文档计数 | 45 模块 / 46 GUI 路由行 / 29 HTTP 路由 | 文档内自相矛盾（`:26` 45 模块正确，`:117/:179/:279` 写 44；`:134` 写 45 路由行；`routing.json` 实测 46、`CONTRACT_ROUTES` 实测 29）| 副本未收敛（2026-12 审计已收口，现值见顶部校正） |
 
 **本版三个新增发现（上一版完全没有）**：
 
@@ -124,14 +126,14 @@ D1–D6 全部可脚本复算，命令见 §9。**六项里五项越线。**
 | ID | FR | 观测面 |
 |---|---|---|
 | FR1 | 取得/授权/维持一个 Blender 会话，并在人类批准下启动 virtual-gui | `blender_session` |
-| FR2 | 把 `op` 名解析为一次可执行调用（39 family / 275 op，GUI 或本地无头） | `blender_op` |
+| FR2 | 把 `op` 名解析为一次可执行调用（39 family / 283 op，GUI 或本地无头） | `blender_op` |
 | FR3 | 在 GUI 内执行 Python、取帧、事务、热内核 | `blender_py`/`blender_see` |
 | FR4 | 提交/排队/执行/恢复/回收 render 与 headless 作业 | `blender_job` |
 | FR5 | 每次返回带 provenance + 三态 verdict + `receipt.v2` | 所有返回值 |
 | FR6 | 装载/启停/热重载/doctor 的自证 | `blender_session action=doctor` |
-| FR7 | 契约稳定：6/39/275/25/29/12 单源且变更受门 | `test:contract` |
+| FR7 | 契约稳定：7/39/283/23/26/12 单源且变更受门 | `test:contract` |
 | FR8 | 人类可见面：面板/TUI/chip，可批准同意 | 侧栏 |
-| FR9 | 25 个扩展命令在 bpy 内执行并回传 | `blender_inspect` |
+| FR9 | 23 条注册扩展命令在 bpy 内执行并回传 | `blender_inspect` |
 
 ### 3.2 DP（12 个，沿用上一版；括号内为本版实测规模）
 
@@ -449,7 +451,7 @@ I 的代理量：隐含前置条件、未声明顺序、同一事实副本数、
 | "Python 单点 5 个 / 跨域 0" | 跨域 0 ✅；SCC 0（源码 import 口径） | `metrics3.mjs` |
 | "44 模块 / 45 模块" | **文档内不一致**：`:26` 45（**对**），`:117/:179/:279` 44（**过时**）；实测 `modules.json.modules` = **45** | `node -e` |
 | "45 路由行 / 46 路由行" | **文档内不一致**；实测 `routing.json.routes` = **46**，`:134` 的"45 行"、`:279` 的"10/45"过时 | `node -e` |
-| "29 HTTP 路由" | **✅ 成立**：`CONTRACT_ROUTES` 实测 **29**（`runtime/http/routes/index.ts` 注释自称唯一真源） | `node -e` |
+| "29 HTTP 路由" | **当时成立**：`CONTRACT_ROUTES` 实测 **29**；现已收敛为 **26**（见顶部时效性校正） | `node -e` |
 | "A 列 9 格不是耦合源" | **不成立**：`src/tools` 46 文件 7317 行，`op/execute.ts` 闭包 28 / 深 9 | §3.3 |
 | "`PlanCallDeps` 40 字段" | **✅ 40 成立**（35 个 `ensureXxx`）；但 `HttpRouteDeps` 是 **23 具名 + `[k:string]:unknown`**，实传 29 项——索引签名让"注入宽度"无上界 | `sed -n "2,43p" runtime/core/dispatcher/index.ts` |
 | "`Object.assign` 8 次 / `as unknown as` 29" | **5 次**（`assemble.ts:70-80`）/ **38 处生产、85 处含测试（48 文件）** | `grep` |

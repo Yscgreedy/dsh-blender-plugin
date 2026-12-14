@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from contract.py; behavior preserved by the facade."""
+"""契约域 · 校验：组件 / 连接 / 包络注册与越界、干涉、接口、破坏性操作门控。"""
 from .common import *  # noqa: F401,F403
 from .fingerprint import _r4
 from .mate import _iface_hint, _mate_measure, _mesh_data, _sample_surface, _tris_diagonal, _units, _units_block
@@ -222,7 +222,7 @@ def c_destructive_guard(op, targets=None, conn_ids=None, confirmed=False):
       ② **连接闸**（原有）：目标对象属于「未判别（status != supported）」的连接，或该连接把它列为
          禁止项 ⇒ 拦住。
 
-    v3.1.0-alpha.2 起 ① 是**故意**的行为变更：旧实现没有这道闸，boolean 被当成"非破坏性操作，不拦"，
+    ① 是**故意**的行为变更：旧实现没有这道闸，boolean 被当成"非破坏性操作，不拦"，
     而 catalog 里 class=boolean 的第一步就是本 op —— 护栏是假的。
     """
     st = _store()

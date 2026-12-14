@@ -21,10 +21,9 @@ export function isWriteRequest(path: string, payload?: Record<string, unknown> |
 /**
  * The single write-authorization entry for a route.
  *
- * @param path    route path (`/plan`, `/act`, `/job`…)
- * @param payload route body (sessionId / write_scope / holder / py / isolated)
- * @param registry the Gateway's session registry; a host-attributed write without it fails closed
- * @returns null = allowed, otherwise the 409 body the route returns verbatim
+ * path 是路由路径（`/plan`、`/act`、`/job`…），payload 是路由体（sessionId / write_scope /
+ * holder / py / isolated）。registry 缺省时，带身份的写一律 fail-closed。
+ * 返回 null = 放行，否则是路由原样回给调用方的 409 body。
  */
 export function writeGate(
   path: string,

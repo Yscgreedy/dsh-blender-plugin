@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""img_digest 阶段 3：孔/圆/角点特征与可读性（行为与拆分前一致）。"""
+"""img_digest 阶段 3：孔/圆/角点特征与可读性。"""
 from ..common import *  # noqa: F401,F403
 from ..analysis import MIN_READABLE_PX, _rnd
 from ..contour import _circle_from_hole

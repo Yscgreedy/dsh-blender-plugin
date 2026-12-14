@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from assembly.py; behavior preserved by the facade."""
+"""装配出厂门（asm_gate）：mesh + normals + scan(clash/contained) + floaters + interfaces + measure → 三态聚合。"""
 from .common import *  # noqa: F401,F403
 from .manifest import _load_manifest, _manifest_counts, _manifest_md5, _manifest_validate, _obj_part_map
 from .scan import _connectivity_float, _manifest_float, _pair_key, _scan_core

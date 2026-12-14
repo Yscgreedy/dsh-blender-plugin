@@ -1,5 +1,20 @@
 # blender-sessions Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> presence 绘制、human_locked 门序等条目未逐条复测 ⇒ 按原文保留。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| 「ownership 每 120 秒无心跳即过期」 | 主 agent **30 min**（`OWNER_TTL_MS = 1_800_000`），subagent **30 s**（`OWNER_STALE_SUBAGENT_MS = 30_000`）；心跳仍是 30 s（`OWNER_HEARTBEAT_MS`）——`runtime/core/sessions/types.ts` |
+| 用 `run` 表示作业入口 | `blender_job`（`run` 是 3.1 期的旧名；`action=submit|status|wait|collect|cancel|list|perf|tune`） |
+| `py` / `see` / `op` / `session` 作为工具名 | 公开名是 `blender_py` / `blender_see` / `blender_op` / `blender_session` |
+| `py` 的 `wait_ms` 上限 5 s | **仍成立**（`PY_WAIT_MAX_MS = 5_000`） |
+| 权限授予有界 TTL | **仍成立**：默认 10 min、上限 1 h（`GRANT_TTL_MS` / `GRANT_TTL_MAX_MS`） |
+
 > 来源：change `gateway-topology-3-1`（capability `blender/sessions`），归档于 2026-11-30。
 > 归档目录：`openspec/changes/archive/2026-11-30-gateway-topology-3-1/`。本文件由该 change 的 spec delta 合并生成：
 > ADDED Requirements 全部并入；该 delta 没有 MODIFIED / REMOVED 段，因此没有覆盖或删除。

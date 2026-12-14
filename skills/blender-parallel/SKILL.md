@@ -23,7 +23,8 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 ### 0.5.2 写作用域协议（谁写哪个文件）
 
-每个 builder 只写自己的 .py 和对象前缀；并行前用 blender_session(action="grant", scopes=[...]) 声明 collection/prefix 作用域；装配前用 K.route_collections 归位。不要让两个 agent 同时写同一个 .blend 或同一批对象。
+每个 builder 只写自己的 .py 和对象前缀；并行前用 blender_session(action="grant", scopes=[...]) 声明 collection/prefix 作用域。
+归属靠**对象自己带标签**，不靠口头约定：用 `geo_own` 把对象放进自己的集合（`coll="COL_<agent>"`）并打 `dsh.owner` 标签（`owner="<agent>"`）。不要让两个 agent 同时写同一个 .blend 或同一批对象。
 
 ### 0.5.3 并行期无法互测 = 固有代价
 
@@ -55,7 +56,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 写作用域：
 - 每个 builder 只写自己的对象前缀与文件；用 blender_session(action="grant", scopes=[...]) 声明 collection/prefix；
-- 装配前用 K.route_collections 按前缀归位（COL_Lights/COL_Camera/COL_VFX/COL_Geo 等）；
+- 装配前用 `geo_own`（`coll="COL_<agent>"` + `owner="<agent>"`）按前缀/归属归位（COL_Lights / COL_Camera / COL_VFX / COL_Geo 等），`dsh.owner` 就是可复核的归属证据；
 - 任何人不得改别人的对象；接口改动必须回 spec/manifest，不允许“口头约定”。
 
 装配协议：

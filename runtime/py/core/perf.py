@@ -20,7 +20,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("perf")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 _kernel = kernel_or_none
 
 
@@ -319,7 +319,7 @@ def dsh_perf_help():
 
 _K = kernel_or_none()
 def dsh_perf_selftest():
-    # 渲染性能自检。v1.0.1 起本模块尾部按 kit 统一约定注册 K.dsh_perf_api；
+    # 渲染性能自检。本模块尾部按 kit 统一约定注册 K.dsh_perf_api；
     # 这里既验模块级函数，也验 API 真的挂上了（api_registered_by_module 已是硬判据）。
     import json
 
@@ -358,7 +358,7 @@ def _dsh_perf_engine_mode():
 
 
 def dsh_perf_status(*a, **kw):
-    """v0.8.0：在 Cycles 状态之上补引擎信息（EEVEE 光追 / 采样 / 阴影）"""
+    """在 Cycles 状态之上补引擎信息（EEVEE 光追 / 采样 / 阴影）"""
     import json as _json
     raw = _dsh_perf_status_cycles(*a, **kw)
     try:
@@ -426,7 +426,7 @@ def _dsh_perf_apply_eevee(args=None):
                                                 "auto_tile off", "samples cap"],
                         "note": "当前引擎是 EEVEE：Cycles 专属项不适用，已显式跳过"}, ensure_ascii=False)
 
-# ---- 注册 K.dsh_perf_api（v1.0.1 修）----------------------------------------
+# 注册 K.dsh_perf_api（引擎按 `K.dsh_perf_api[op](…)` 调用；漏注册就是每个 op 都 AttributeError）
 # 起因：这里原本只有一段「把**已存在**的 K.dsh_perf_api 包成 Api」的 shim，
 # 但全文件没有任何地方真正创建过它；而引擎按 `K.dsh_perf_api[op](…)` 调用
 # ⇒ blender_run / blender_op 的**每一个 op** 都报

@@ -32,8 +32,8 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("human")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
-_api = _KIT.api  # 共享内核
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
+_api = _KIT.api  # 取别的模块的 API：_api(_api_name("img"))
 _api_name = getattr(_KIT, "api_name", lambda k: "dsh_%s_api" % k)  # 显式 API 名字表（kit.API_NAMES）
 def _num(v, name, lo, hi, default=None):
     if v is None:
@@ -545,7 +545,7 @@ def human_dispatch(op, args_json):
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
 
 
-_DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
+_DshApi = _KIT.Api
 
 _K = kernel_or_none()
 if _K is not None:

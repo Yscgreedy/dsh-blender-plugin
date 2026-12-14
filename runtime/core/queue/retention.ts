@@ -1,9 +1,7 @@
-// Terminal-job retention (#74): a bounded ledger, oldest first.
+// 终态作业保留：有上限的台账，最旧的先走。
 //
-// The queue used to keep every finished job forever: memory, the persisted file
-// and every list() response grew with the Gateway's uptime, and each row carries
-// up to 64 KiB of stdout. Retention is a pure decision over the records, so it
-// lives here and the manager only supplies the clock and the policy.
+// 无上限的话内存、持久化文件与每次 list() 都随 Gateway 在线时长增长，而每行最多带 64 KiB
+// stdout。保留是对记录的纯决策，所以住在这里；manager 只提供时钟与策略。
 import type { JobRecord } from './types.js'
 
 /** Terminal records kept per queue by default: the newest N survive. */

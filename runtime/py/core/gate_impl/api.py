@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from gate.py; behavior preserved by the facade."""
+"""门域 API：gate_preflight / gate_checkpoint / gate_deliver 的对外入口与端口注册。"""
 from .common import *  # noqa: F401,F403
 from .plan import gate_plan
 from .run import gate_run

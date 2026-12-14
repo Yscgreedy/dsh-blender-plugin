@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from blockout.py; behavior preserved by the facade."""
+"""blockout 的量测/渲染/导出：bbox 与三角面统计、内建体检、Workbench 环境与相机对焦、GLB/OBJ 落盘。"""
 from .common import *  # noqa: F401,F403
 
 def _bbox_bu(objs):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from contract.py; behavior preserved by the facade."""
+"""契约域 · 装配特征库：fit_help 速查与 interference_report（深度 / 体积占比 / 严重度 / 白名单）。"""
 from .common import *  # noqa: F401,F403
 from .fingerprint import _r4
 from .mate import _aabb_pairs, _bvh, _fit_value, _inside_mask, _mesh_data, _nearest, _overlap_estimate, _pt_tri_dist, _r6, _sample_surface, _units, _units_block

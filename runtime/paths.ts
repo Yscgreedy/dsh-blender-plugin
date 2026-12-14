@@ -1,8 +1,5 @@
 /**
- * 路径与常量（从 engine.mjs 外移）
- *
- * 绝对/跨 OS 路径、临时目录、addon 侧命令目录、以及 KERNEL_BOOTSTRAP 用的 PATH_HELPERS。
- * engine.mjs 具名导入并原样重导出 ⇒ 对外面逐字节不变（tmp/snap.mjs / snap_norm.mjs 对拍）。
+ * 路径与常量：绝对/跨 OS 路径、临时目录、addon 侧命令目录，以及 KERNEL_BOOTSTRAP 用的 PATH_HELPERS。
  */
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -11,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { CFG, PATHS, IS_WIN, IS_MAC, blenderPath } from './config.js'
 import { PATH_HELPERS_TEMPLATE } from './embedded/path-helpers.js'
 
-/** 与 engine.mjs 同目录（runtime/） */
+/** 本文件所在目录（源码树里就是 runtime/） */
 export const HERE = path.dirname(fileURLToPath(import.meta.url))
 /** Python 资产根：源码树里 = runtime/；构建产物里 = 包根 runtime/（lib/runtime/*.js 的上一层再上两层） */
 export const PY_ROOT = (() => {
@@ -114,43 +111,40 @@ export const CONTRACT_PATH = pyModuleFile('contract')
 export const PLANNER_PATH = pyModuleFile('planner')
 export const WORKER_PATH = pyModuleFile('worker')
 export const TXN_PATH = pyModuleFile('txn')
-/** 内置 QC（v0.7.0）：掩膜 / IoU / 剖面 / 对照图 + 内环 measure 预置 */
+/** 内置 QC：掩膜 / IoU / 剖面 / 对照图 + 内环 measure 预置 */
 export const QC_PATH = pyModuleFile('qc')
-/** 渲染 harness（v0.8.8）：自动取景 + 固定三点光 + 逐张 jsonl 计时 + 预算判定 */
+/** 渲染 harness：自动取景 + 固定三点光 + 逐张 jsonl 计时 + 预算判定 */
 export const QC_RENDER_PATH = pyModuleFile('qc_render')
-/** 配方库（v0.8.2）：参数组合的保存 / 套用 / 导出 */
+/** 配方库：参数组合的保存 / 套用 / 导出 */
 export const PRESET_PATH = pyModuleFile('presets')
-/** 网格体检（v0.9.0 接通）：audit_* 前缀 op 走这里。
- *  此前 audit.py 只存在于 preload 通道，docs 里文档化的 blender_op(op="audit_mesh") 其实没有路由。 */
+/** 网格体检：audit_* 前缀 op 走这里 */
 export const AUDIT_PATH = pyModuleFile('audit')
-/** 拼图（v0.9.0 接通）：montage op 走这里（证据分级 L2：裁切拼图给眼看的少数格） */
+/** 拼图：montage op 走这里（证据分级 L2：裁切拼图给眼看的少数格） */
 export const MONTAGE_PATH = pyModuleFile('montage')
-/** 铰接/机构（v0.9.0）：关节实测 + 扫掠验证 + URDF/USDA 导出（motion_* 前缀 op） */
+/** 铰接/机构：关节实测 + 扫掠验证 + URDF/USDA 导出（motion_* 前缀 op） */
 export const MOTION_PATH = pyModuleFile('motion')
-/** 交付导出（v0.9.0）：单位盒归一化 + 多组 OBJ/MTL + manifest(md5)（deliver_* 前缀 op） */
+/** 交付导出：单位盒归一化 + 多组 OBJ/MTL + manifest(md5)（deliver_* 前缀 op） */
 export const DELIVER_PATH = pyModuleFile('deliver')
-/** 生成器注册表（v0.9.0 · #18 代码化建模通道的 Blender 原生轻量版）：已归入 geometry 领域包。 */
+/** 生成器注册表：代码化建模通道的 Blender 原生轻量版（geometry 领域包） */
 export const GENERATOR_PATH = pyModuleFile('generator')
-/** 程序化雕刻（v0.9.6 · 上游整合）：sculpt_* 前缀 op 走这里。
- *  上游两家都做不到程序化雕刻（blend-ai 自述不能模拟笔触；mcp-for-blender 没有雕刻），
- *  本模块用 numpy 位移笔刷 + 拓扑准备 + 遮罩把"雕刻"变成可复算的几何操作。 */
+/** 程序化雕刻：sculpt_* 前缀 op —— numpy 位移笔刷 + 拓扑准备 + 遮罩，把雕刻变成可复算的几何操作 */
 export const SCULPT_PATH = pyModuleFile('sculpt')
-/** 网格修复闭环（v0.9.6 · 上游整合）：fix_* 前缀 op —— audit 只诊断，这里负责治。 */
+/** 网格修复闭环：fix_* 前缀 op —— audit 只诊断，这里负责治 */
 export const FIX_PATH = pyModuleFile('mesh_fix')
-/** UV 四件套（v0.9.6 · 上游整合）：已归入 geometry 领域包。 */
+/** UV 四件套（geometry 领域包） */
 export const UV_PATH = pyModuleFile('uv_tools')
-/** 制造检查（v0.9.6 · 上游整合）：print_* 前缀 op（薄壁 / 悬垂 / 壳体 / 汇总）。 */
+/** 制造检查：print_* 前缀 op（薄壁 / 悬垂 / 壳体 / 汇总） */
 export const PRINT_PATH = pyModuleFile('printcheck')
-/** 沿路径扫掠（v0.9.6 · 上游整合）：sweep_* 前缀 op（管路/线缆/轨道 + 弯折半径先算后建）。 */
+/** 沿路径扫掠：sweep_* 前缀 op（管路/线缆/轨道 + 弯折半径先算后建） */
 export const SWEEP_PATH = pyModuleFile('sweep')
-/** 材质节点图（v0.9.6）：material_* 前缀 op —— 实测 2,732 次节点连线 / 204 个脚本在重复造轮子 */
+/** 材质节点图：material_* 前缀 op —— 省掉每个脚本重复手连节点 */
 export const MATERIAL_PATH = pyModuleFile('material')
 export const ASSET_PATH = pyModuleFile('asset')
-/** 渲染状态跟踪（v0.9.6）：渲染开始写磁盘标记、结束删；后端读文件秒判 busy */
+/** 渲染状态跟踪：渲染开始写磁盘标记、结束删；后端读文件秒判 busy */
 export const RENDER_GUARD_PATH = pyModuleFile('render_guard')
-/** 规格驱动门包（v0.9.6 · 现场反馈 #3）：一份 spec 跑完所有门（三态判定） */
+/** 规格驱动门包：一份 spec 跑完所有门（三态判定） */
 export const GATE_PATH = pyModuleFile('gate')
-/** 参考图量具（整合方案）：量成数字 / 裁出来放大 / 画回去 / 差分 */
+/** 参考图量具：量成数字 / 裁出来放大 / 画回去 / 差分 */
 export const IMG_PATH = pyModuleFile('imgtools')
 /** 门标定套件：注入 8 类缺陷量门抓得住几类 + 健康基线对照 */
 export const CALIB_PATH = pyModuleFile('calib')
@@ -188,7 +182,7 @@ export const SURFACE_PATH = pyModuleFile('surface')
  */
 export const USER_CONFIG_WIN = process.env.BLENDER_USER_CONFIG || CFG.blenderUserConfig || null
 export const USER_SCRIPTS_WIN = process.env.BLENDER_USER_SCRIPTS || CFG.blenderUserScripts || null
-/** GPU/engine prelude lives in ./embedded/gpu-prelude.ts (kept out of the 600-line budget). */
+/** GPU/engine 前导拆到 ./embedded/gpu-prelude.ts，避免撞 600 行文件预算。 */
 export { GPU_PRELUDE } from './embedded/gpu-prelude.js'
 /** 自定义视角出图（默认覆盖写这个文件） */
 export const VIEW_PNG_WIN = PATHS.viewPngWin
@@ -208,7 +202,7 @@ export const PATH_HELPERS = PATH_HELPERS_TEMPLATE
   .replace(/__DISTRO__/g, JSON.stringify(process.env.WSL_DISTRO_NAME || 'Ubuntu'))
   .replace(/__OUTDIR__/g, JSON.stringify(WIN_TMP))
   .replace(/__RUNTIME_DIR__/g, JSON.stringify(PY_ROOT))
-/** act wrapper lives in ./embedded/act-wrapper.ts (kept out of the 600-line budget). */
+/** act wrapper 拆到 ./embedded/act-wrapper.ts，避免撞 600 行文件预算。 */
 export { ACT_WRAPPER } from './embedded/act-wrapper.js'
 
 // kit 的**内容指纹**：并入每个模块的失效判据 ⇒ 改 kit 会让所有模块在下次调用时自动重注
@@ -221,11 +215,9 @@ export const KIT_SRC = (() => {
 })()
 export const KIT_HASH = createHash('sha256').update(KIT_SRC).digest('hex').slice(0, 12)
 /**
- * geo 的口径/回执层（geo_impl/units.py）也必须能在**内联 bootstrap** 路径里被 geo.py 找到。
- *
- * 背景：KERNEL_BOOTSTRAP 把 GEO_SRC 直接嵌进脚本，此时 __file__ 指向临时 job 脚本，
- * 按路径找 geo_impl/units.py 必然 ENOENT（实测 headless 作业直接崩在加载处）。
- * 这里把源码一并带上，geo.py 优先用内联源码，文件路径只作 preload/inject 路径的兜底。
+ * geo 的口径/回执层（geo_impl/units.py）源码：内联 bootstrap 时 __file__ 指向临时 job 脚本，
+ * 按路径找 units.py 必然 ENOENT（headless 作业会崩在加载处）。所以源码一并内联，
+ * geo.py 优先用内联源码，文件路径只作 preload/inject 的兜底。
  */
 export const GEO_UNITS_SRC = (() => {
   try {

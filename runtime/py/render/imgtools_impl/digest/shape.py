@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""img_digest 阶段 2：掩膜、最大连通域、轮廓、剪影与对称性（行为与拆分前一致）。"""
+"""img_digest 阶段 2：掩膜、最大连通域、轮廓、剪影与对称性。"""
 from ..common import *  # noqa: F401,F403
 from ..common import _bbox, _j
 from ..analysis import _edge_strength_p50, _largest_cc_mask, _mask_v2, _principal_axis, _rnd

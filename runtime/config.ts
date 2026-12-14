@@ -1,8 +1,7 @@
 /**
  * 分享版配置解析 —— **换机器不用改源码**：环境变量 → 配置文件 → 自动探测 → 默认值。
  *
- * 这文件是本机版（作者机器）与分享版的唯一区别来源：
- *   本机版把 workDir / blender.exe / 端口写死在 engine.mjs；分享版全部走这里。
+ * 换机器不改源码的唯一开关就是这里。
  *
  * 优先顺序（高 → 低）：
  *   1) 环境变量     DSH_BLENDER_*（见 docs/配置参考.md）
@@ -10,9 +9,8 @@
  *   3) 自动探测     工作目录（Windows 用户临时区）/ Blender 安装路径 / PATH
  *   4) 内置默认     Gateway 127.0.0.1:39877 · 租约 TTL 600000 ms
  *
- * 3.3.x 拆刀（docs/待办收益审计-2026-11-30.md 的 config 拆分项）：平台判据搬到
- * runtime/config/platform.ts，环境变量表搬到 runtime/config/env.ts；本文件只剩
- * 「三段式解析 + 组装 + 溯源」。对外 API 一行未变 —— 老调用点继续 `from './config.js'`。
+ * 平台判据在 runtime/config/platform.ts，环境变量表在 runtime/config/env.ts；
+ * 本文件只做「三段式解析 + 组装 + 溯源」，对外 API 就是 runtime/config.ts 这一条路。
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -126,9 +124,9 @@ export function winToWsl(p: unknown): string {
   if (IS_WIN || IS_MAC) return s
   const m = s.match(/^([A-Za-z]):[\\/](.*)$/)
   if (m) return '/mnt/' + m[1].toLowerCase() + '/' + m[2].replace(/\\/g, '/')
-  // v0.9.3：UNC 形态（\\wsl.localhost\<distro>\home\… 或 \\wsl$\…）→ WSL 可见的 /home/…
-  // 旧版**原样返回** → 一旦 workDir 是 WSL 路径（wslToWin 先转成 UNC），台账 / results / trajectory
-  // 就全落在一个 Node 打不开的 UNC 串上（实测：stale 对账查不到台账）。
+  // UNC 形态（\\wsl.localhost\<distro>\home\… 或 \\wsl$\…）→ WSL 可见的 /home/…
+  // 原样返回的话，WSL workDir（wslToWin 先转成 UNC）会让台账 / results / trajectory 全落在
+  // 一个 Node 打不开的 UNC 串上 —— stale 对账因此查不到台账。
   const u = s.match(/^\\\\wsl(?:\.localhost)?\\[^\\]+\\(.*)$/i)
   if (u) return '/' + u[1].replace(/\\/g, '/')
   return s
@@ -155,19 +153,14 @@ export function wslToWin(p: unknown): string {
 }
 
 /**
- * v0.9.6（workDir 共享性自证）：这个 WSL 路径，Windows 侧的 Blender 到底看不看得见？
+ * 这个 WSL 路径，Windows 侧的 Blender 到底看不看得见？
  *
- * 为什么需要它（现场实测 2026-09-26，租约自检失败）：
- *   自检把隔离工作目录设在 os.tmpdir()（WSL 的 /tmp）。Node 侧写脚本**成功**，
- *   但 Windows 的 blender.exe 打不开，报
- *     OSError: Python file "\\wsl.localhost\Ubuntu\tmp\…\dsh_headless_*.py" could not be opened
- *   → 无头回执 resultJson=null，看起来像"租约把写通道锁死了"，其实根因是**工作目录不共享**。
- *   Node 侧 `fs.existsSync` 永远说"在"，因为它在 WSL 命名空间里看；能判定的只有挂载归属。
- *
- * 判据（读 /proc/self/mounts，不猜、不看 mtime）：
- *   · /mnt/<盘>/…                       → Windows 侧是 X:\…，共享（drvfs）
- *   · 与 "/" 同 source 的挂载（发行版根文件系统，本机 /dev/sdd）→ \\wsl.localhost\<distro>\…，共享
- *   · 其它独立挂载（tmpfs / overlay / …）→ **不能保证** Windows 可见 → false（保守：宁可换目录）
+ * 工作目录不共享时，Node 写脚本成功、Windows 的 blender.exe 却打不开，无头回执于是只剩
+ * resultJson=null —— 看起来像「租约把写通道锁死了」。Node 侧 fs.existsSync 永远说「在」
+ * （它在 WSL 命名空间里看），能判定的只有挂载归属，所以读 /proc/self/mounts，不猜也不看 mtime：
+ *   · /mnt/<盘>/…                        → Windows 侧是 X:\…，共享（drvfs）
+ *   · 与 "/" 同 source 的挂载（发行版根 fs）→ \\wsl.localhost\<distro>\…，共享
+ *   · 其它独立挂载（tmpfs / overlay / …） → 不能保证可见 → false（保守：宁可换目录）
  * 三态：true（共享）/ false（不可保证共享）/ null（判不了：Windows 平台、相对路径、无挂载表）。
  */
 interface MountEntry {
@@ -304,9 +297,9 @@ function resolveWorkDirRaw(): RawWorkDir {
 }
 
 /**
- * workDir **可写性自证 + 回退**（现场：/mnt/d 变只读后，后端写不了自己的 status/ledger 就起不来，
- * 而报错只说"看后端日志"，没有一句"你的 workDir 不可写"—— 40 分钟就这么没了）。
- * 顺序：配置/自动探测的候选 → 包内 tmp（工作区内，通常可写）→ OS tmpdir。回退必须显式留痕。
+ * workDir 可写性自证 + 回退：/mnt/d 变只读后后端起不来，而报错只说「看后端日志」，
+ * 一句「你的 workDir 不可写」都没有。顺序：配置/探测候选 → 包内 tmp → OS tmpdir；
+ * 回退必须显式留痕（fallback 字段），否则问题会被下一次「看起来正常」盖掉。
  */
 function resolveWorkDir(): WorkDirInfo {
   const cand = resolveWorkDirRaw()
@@ -372,9 +365,8 @@ const FEATURE_VIRTUAL_GUI_MAX = (() => {
 })()
 
 /**
- * virtual-gui 握手超时：3.4.1 之前它是"只有启动环境一个入口"的隐藏开关，
- * 而用户最自然的写法（.env）恰好是唯一会炸的那条路，所以改走配置文件。
- * 键名 `features.virtualGuiHandshakeMs`，夹在 5–300 s，默认 60 s。
+ * virtual-gui 握手超时：键名 `features.virtualGuiHandshakeMs`，夹在 5–300 s，默认 60 s。
+ * 只走配置文件不走 .env —— .env 那条路（分层加载器改写 DSH_ 前缀）恰好是会炸的那条。
  */
 const FEATURE_VIRTUAL_GUI_HANDSHAKE_MS = (() => {
   const features = isRecord(FILE.cfg.features) ? FILE.cfg.features : null
@@ -388,28 +380,26 @@ const FEATURE_VIRTUAL_GUI_HANDSHAKE_MS = (() => {
   return { value: 60000, source: 'default' }
 })()
 
-/** 队列容量（Q-1）：解析与四个键都在 runtime/config-queue.ts，这里只做组装。 */
+/** 队列容量：解析与四个键都在 runtime/config-queue.ts，这里只做组装。 */
 const QUEUE = readQueueSettings(FILE.cfg, process.env, FILE.from)
 
 /** 图像像素预算：解析与 profile 表都在 runtime/config-image.ts（供应商二次缩放的唯一口径）。 */
 const IMAGE = readImageBudget(FILE.cfg, process.env, FILE.from)
 
 /**
- * 会话调用分布统计（#58 / #78）：配置已统一收口到 `~/.dsh/dsh-blender.trace.json`，
- * 由面板三层作用域控制（Session 树 → Workspace → Global），不再读取环境变量或
- * `dsh-blender.config.json` 中的 `trace` 键。
+ * 会话调用分布统计的配置入口：统一收口到 `~/.dsh/dsh-blender.trace.json`，由面板三层作用域
+ * 控制（Session 树 → Workspace → Global）；不读环境变量，也不读配置文件的 `trace` 键。
  */
 const TRACE_SETTING = {
   configFile: path.join(os.homedir(), '.dsh', 'dsh-blender.trace.json'),
   source: 'trace-config',
 } as const
 
-/** blender.exe 探测在 runtime/blender-detect.ts（可注入依赖；Windows 含 Steam 库）。
- *  config.ts 不再转出 detectBlenderExe：需要探测结果的调用方直接 import blender-detect.js；
- *  这里只用一次（模块级 CFG），探测来源见 CFG.source.blenderExe。
- *  必须在 resolveWorkDir 之前：workDir 的 Blender 侧形态取决于 Blender 是 Windows 还是同机进程。 */
+/** blender.exe 探测在 runtime/blender-detect.ts（可注入依赖；Windows 含 Steam 库）；
+ *  调用方要探测结果就直接 import 它，这里只用一次（模块级 CFG），来源见 CFG.source.blenderExe。
+ *  必须排在 resolveWorkDir 之前：workDir 的 Blender 侧形态取决于 Blender 是 Windows 还是同机进程。 */
 const BLENDER = detectBlenderExe({ fileCfg: FILE.cfg })
-/** P2-9：运行时重新探测入口（同一份 FILE.cfg 口径）。runtime/blender-exe.ts 用它实现
+/** 运行时重新探测入口（同一份 FILE.cfg 口径）：runtime/blender-exe.ts 靠它实现
  *  「缓存路径没了就立刻重探测」，不必重启后端。 */
 export function detectBlenderNow(): { exe: string | null; from: string } {
   return detectBlenderExe({ fileCfg: FILE.cfg })
@@ -503,7 +493,7 @@ export const CFG = {
    * 部署把 helper 放在包外时用它；环境变量 DSH_HIDDEN_DESKTOP_HELPER 仍是更高优先级的排错入口。
    */
   hiddenDesktopHelper: readString(FILE.cfg.hiddenDesktopHelper) || null,
-  /** 会话调用分布统计配置入口（#78）：统一持久化在 ~/.dsh/dsh-blender.trace.json。 */
+  /** 会话调用分布统计配置入口：统一持久化在 ~/.dsh/dsh-blender.trace.json。 */
   trace: TRACE_SETTING,
   // 溯源（doctor/日志/教程排查用）
   source: { configFile: FILE.from, workDir: WORK.from, blenderExe: BLENDER.from },
@@ -540,8 +530,8 @@ export const PATHS = {
   viewPngWsl: path.join(CFG.workDirWsl, 'dsh_view_capture.png'),
 }
 
-/** 配置摘要（自检/排错时打印；blender_run 缺 exe 时也用它给提示）
- *  over.port：后端实际监听的端口（命令行 --port 会覆盖配置值，摘要要跟着走） */
+/** 配置摘要（自检/排错时打印，工具缺 exe 时也用它给提示）。
+ *  over.port 是后端实际监听的端口：命令行 --port 会覆盖配置值，摘要要跟着走。 */
 export function describeConfig(over: { port?: number | string } = {}) {
   const o = over || {}
   return {
@@ -556,7 +546,7 @@ export function describeConfig(over: { port?: number | string } = {}) {
       wsl: CFG.workDirWsl,
       from: CFG.source.workDir,
       fallback: CFG.workDirFallback,
-      // v0.9.6：这个工作目录 Windows 侧看不看得见（false = 无头脚本会打不开，必须换目录）
+      // 这个工作目录 Windows 侧看不看得见（false = 无头脚本会打不开，必须换目录）
       shared: wslPathShared(CFG.workDirWsl),
     },
     blenderExe: CFG.blenderExe,
@@ -578,7 +568,7 @@ export function describeConfig(over: { port?: number | string } = {}) {
       'DSH_BLENDER_ADDON_PROTOCOL',
       'DSH_BLENDER_CONFIG',
     ]),
-    // trace 配置文件路径与来源（#78：统一持久化在 ~/.dsh/dsh-blender.trace.json）。
+    // trace 配置文件路径与来源（统一持久化在 ~/.dsh/dsh-blender.trace.json）。
     trace: CFG.trace,
   }
 }

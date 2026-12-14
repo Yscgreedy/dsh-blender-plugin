@@ -89,7 +89,7 @@ export async function spawnHeadless(
         timedOut: false,
       })
     }
-    // v0.9.3：stage 心跳扫描 + 增量落盘（run 运行期间 op=status.stage / 日志就有内容）
+    // stage 心跳扫描 + 增量落盘（run 运行期间 op=status.stage / 日志就有内容）
     const scanOut = makeStageScanner(runRec),
       scanErr = makeStageScanner(runRec)
     const push = (buf: Buffer, which: string): void => {

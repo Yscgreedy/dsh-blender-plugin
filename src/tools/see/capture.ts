@@ -32,7 +32,7 @@ async function attach(
   return img.ref ? { ref: img.ref } : null
 }
 
-/** 相机视角：当前帧 evaluated 相机；PANO 明确指向 blender_run。 */
+/** 相机视角：当前帧 evaluated 相机；PANO 明确指向 blender_job。 */
 export async function captureCamera(
   ctx: HostContext,
   port: number,

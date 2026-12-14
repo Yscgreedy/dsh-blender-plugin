@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from vehicle.py; behavior preserved by the facade."""
+"""车辆 base（放样车壳 + 四轮 + 标记）与 sections（三视图 → 站表 / 截面参数 / 包络）。"""
 from .common import *  # noqa: F401,F403
 
 def _vb_prepare(spec, name, kw, wheels):
@@ -332,8 +332,8 @@ def _vs_section_shape(img, front, invert_front, threshold):
 
 def _vs_axles(rows, length_mm):
     """轮轴：接地段（低洼段）聚类中心；返回 (axles, wheel_info)。"""
-    # 自适应阈值：z_min + 0.35×(中位底边 − z_min)。固定阈值会失效 ——
-    # 整条底边（前唇/门槛/后杠）都在"低"的位置时，全车都会被当成接地段（实测只识别出 1 段）。
+    # 自适应阈值：z_min + 0.35×(中位底边 − z_min)。固定阈值会失效 —— 整条底边（前唇/门槛/后杠）
+    # 都在"低"的位置时，全车都会被当成接地段（实测只识别出 1 段）。
     ground_runs = []
     run = None
     _zs = [r["z_bottom_mm"] for r in rows if not r.get("empty") and r.get("z_bottom_mm") is not None]
@@ -343,8 +343,8 @@ def _vs_axles(rows, length_mm):
     for i, r in enumerate(rows):
         if r.get("empty"):
             continue
-        # 轮子与车身在填充轮廓里连成一片 ⇒ 不能只看"贴地几像素"：
-        # 取底部**低洼段**（z_bottom 明显低于车高的 15%）并聚类，其中心即轮轴 x
+        # 轮子与车身在填充轮廓里连成一片 ⇒ 不能只看"贴地几像素"：取底部**低洼段**
+        # （z_bottom ≤ 自适应阈值）并按 x 间隔（≤6% 车长）聚类，其中心即轮轴 x；短于 5% 车长的段丢弃。
         on_ground = r["z_bottom_mm"] is not None and r["z_bottom_mm"] <= _thr
         gap_ok = run is not None and (r["x_mm"] - run[1]) <= 0.06 * length_mm
         if on_ground and (run is None or not gap_ok):

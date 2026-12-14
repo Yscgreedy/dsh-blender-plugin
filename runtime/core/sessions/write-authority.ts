@@ -1,13 +1,7 @@
 // Write authorization: ownership, live instance, covering grant, refusal evidence.
 //
-// Extracted from registry.ts (registry split, first slice) with no behavior change: the bodies of
-// authorizeWrite / writableSession / writeScopeFailure / writeFailureEvidence and the
-// missingInstance probe moved here verbatim. The registry keeps the public method and
-// delegates, so every call site and every test still sees the same surface.
-//
-// What this module needs is deliberately narrow — the sessions map, the stale-state
-// prune, the caller lookup, and the instance list — so a test can drive the whole
-// write decision without building a registry.
+// 依赖面刻意很窄 —— sessions map、stale 清理、caller 查找、实例表 —— 于是测试不用搭一个
+// registry 就能驱动整个写判定。registry 保留公开方法并委托到这里。
 
 import { claimFreeSession } from './attach.js'
 import { touchAgent } from './presence.js'
@@ -68,11 +62,10 @@ export class WriteAuthority {
   /**
    * Authorize one write call. Returns the owning session or a structured failure.
    *
-   * 反馈 1: the grant check used to sit *after* the ownership check, so a
-   * subagent with a covering grant still got session_in_use (or session_required
-   * before that). Order is now: state checks → owner/main → covering grant.
-   * 反馈 3: a caller that owns nothing gets an explicit "not yours" receipt with
-   * the owner and the missing scope, never a silent write into someone's scene.
+   * 顺序是契约：状态检查 → owner/main → covering grant。把 grant 检查放到 ownership 后面，
+   * 带覆盖 grant 的子代理就只会拿到 session_in_use。
+   * 不拥有任何东西的调用方拿到的是显式「not yours」回执（含 owner 与缺的 scope），
+   * 不会有静默写进别人场景这条路。
    */
   authorizeWrite(
     c: CallerIdentity,
@@ -117,13 +110,10 @@ export class WriteAuthority {
         return { ok: true, sessionId: session.id, mode: 'main' }
       }
     }
-    // Anyone else — a subagent with a different dshSessionId, or another DSH
-    // session on the same host — needs a covering grant. This is the branch that
-    // used to be unreachable because ownership was rejected first.
+    // 其余调用方（dshSessionId 不同的子代理、同机另一个 DSH 会话）必须有覆盖 grant。
     const grant = coveringGrant(session, c, effective)
     if (grant) {
-      // Active use renews the grant: a multi-step subagent round should not lose
-      // its write scope 10 minutes after the parent issued it.
+      // 在用即续期：多步子代理一轮不该在父代理发 grant 10 分钟后就丢掉写作用域。
       const ttl = Math.max(1_000, grant.expiresAt - grant.createdAt)
       grant.heartbeatAt = Date.now()
       grant.expiresAt = grant.heartbeatAt + ttl
@@ -152,9 +142,9 @@ export class WriteAuthority {
   }
 
   /**
-   * 「没有覆盖 grant」的拒绝回执。py + 未声明 scope 单独说清：viewer 收到的
+   * 「没有覆盖 grant」的拒绝回执。py + 未声明 scope 要单独说清：这时回
    * "another DSH session owns this" 听起来像整条通道被占，实际只差一个 write_scope
-   * （py 是唯一没有静态 scope 的写通道；读用 blender_see / blender_inspect）。
+   * （py 是唯一没有静态 scope 的写通道；读走 blender_see / blender_inspect）。
    */
   private writeScopeFailure(
     session: SessionRecord,
@@ -189,14 +179,14 @@ export class WriteAuthority {
     return fail(code, 'session', rootCause, fix, this.writeFailureEvidence(session, c, effective))
   }
 
-  /** Field retest: a refusal names caller / owner / every grant holder, not just a code. */
+  /** 拒绝回执要点名 caller / owner / 每个 grant holder，不能只有一个 code。 */
   private writeFailureEvidence(
     session: SessionRecord,
     c: CallerIdentity,
     effective: unknown,
   ): Record<string, unknown> {
-    // 附加②：写失败证据曾用 otherSession 推 is_mine，对 owner 家族的子代理会与
-    // status/list 的 is_mine 相反（那边按 owner 家族判）。两处用同一判据。
+    // is_mine 必须与 status/list 同判据（按 owner 家族判）；用「是否别的会话持有」去推，
+    // 对 owner 家族的子代理会得出相反答案。
     const mine = !session.owner || ownerMatches(session.owner, c)
     return {
       sessionId: session.id,

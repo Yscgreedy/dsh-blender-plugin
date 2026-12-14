@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from surface_orig.py; behavior preserved by the facade."""
+"""surface 体检（M2）：拓扑/曲率/自交/厚度/连续性 → 三态 verdict，外加 M4 自检与注册。"""
 from .common import *  # noqa: F401,F403
 from .build import surface_mesh_data
 from .objects import _SpecError, _bbox_mm, _faces_to_tris, _object_eval_mesh

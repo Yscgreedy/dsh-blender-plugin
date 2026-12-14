@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 配方库（v0.8.2）—— 把「参数组合」变成可保存、可套用、可分发的资产。
+"""DSH 配方库 —— 把「参数组合」变成可保存、可套用、可分发的资产。
 
 灵感来自 lurenjia-l/dsh-blender-stylized-shading 的「配方化」优点：它把自然语言风格词翻译成节点组参数组合并写成手册；
 本模块把它通用化为**与领域无关**的机制：任意 JSON 配方（材质参数 / 对象属性 / 场景设置 / 自定义）都能存、列、取、套用、导出、导入。
@@ -25,7 +25,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("presets")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 共享内核（唯一实现，勿在本模块复制一份）
 _kernel = kernel_or_none
 
 
@@ -227,7 +227,7 @@ def p_import(path, overwrite=False):
     return _j({"ok": True, "added": added, "skipped": skipped, "dir": _dir()})
 
 
-# ---------------------------------------------------------------- v0.8.10：玻璃 / 光学配方
+# 玻璃 / 光学配方
 # 外部反馈：EEVEE 默认不把玻璃渲透明 —— 要自己开 use_ssr_refraction / use_raytracing_refraction
 # + 材质侧标志 + Principled 的 Transmission/Alpha，而且 **4.x/5.x 输入名不一样**（白渲一轮磨砂塑料才发现）。
 
@@ -434,7 +434,7 @@ if _K is not None:
                          "import": p_import, "glass": preset_glass, "help": p_help,
         "selftest": p_selftest})
 
-# ---- v0.9.1（93-B1/B2）：API 可调用化（换成 dict 子类实例，返回已解析对象）----
+# API 可调用化（93-B1/B2）：注册成 dict 子类实例，调用方拿到的已是解析好的 dict
 # 背景：K.dsh_x_api 原来是普通 dict → 进程内 api(args) 报 TypeError: 'dict' object is not callable；
 # 且 dispatch 返回 JSON 字符串，调用方还得自己 json.loads。
 # 现在：api("op", {…}) 或 api({…}) → dict；api["dispatch"](op, json_str) 仍返回 str（引擎契约不变）。

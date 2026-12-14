@@ -1165,9 +1165,8 @@ def selftest():
     return j({"ok": bool(ok), "version": KIT_VERSION, "evidence": ev})
 
 
-# ────────────────────────────── 批量 update ──────────────────────────────
 class BatchUpdates:
-    """多步数据写入 + 单次 `view_layer.update()` 的显式批次工具（v2.6.1 性能）。
+    """多步数据写入 + 单次 `view_layer.update()` 的显式批次工具。
 
     用法：
         batch = _KIT.BatchUpdates()

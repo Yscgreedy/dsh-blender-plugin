@@ -1,5 +1,5 @@
 /**
- * 无头脚本暂存（从 engine.mjs 外移）—— 让 launch.mjs 也能用它（搬 launchBlender 时漏了这个依赖）。
+ * 无头脚本暂存：launch 侧也用它。
  *
  * 只管「Windows 侧看不看得见」；后端**自身** status/ledger 的可写性另见 server 侧 ensureWritableWorkDir。
  */
@@ -11,7 +11,7 @@ import { WIN_TMP, WSL_TMP, PY_ROOT, blenderJoin } from './paths.js'
 import { errorMessage } from './foundation/json.js'
 
 /**
- * 把无头脚本落到一个**两端都能读**的位置（v0.9.6 起带共享性自证）。
+ * 把无头脚本落到一个两端都能读的位置，并自证共享性。
  *
  * 现场踩到：workDir 落在 WSL 的独立挂载（如 /tmp tmpfs）时，Node 侧写成功、Windows 的 blender.exe
  * 却打不开 → `OSError: Python file "\\wsl.localhost\Ubuntu\tmp\…\dsh_headless_*.py" could not be opened`，

@@ -1,21 +1,18 @@
 /**
- * runtime/win_proc.ts —— Windows 上的「进程 / 端口占用」原语（issue #51）。
+ * runtime/win_proc.ts —— Windows 上的「进程 / 端口占用」原语。
  *
- * 背景：残留后端的清理原先只认 POSIX —— Linux 读 /proc，macOS 走 `ps -ax`。
- * Windows 两样都没有，于是 `killBackendByCmd`（host 侧 stop/restart）与
- * `samePortHolders`（后端 EADDRINUSE 自愈）在 win32 上**静默返回 []**：
- * op=stop / op=restart 之后，僵尸后端仍占着 39877（或自定义端口），谁都不清。
+ * Windows 既没有 /proc 也没有 `ps -ax`，残留后端的清理于是静默返回 []：op=stop / op=restart
+ * 之后僵尸后端仍占着 39877（或自定义端口），谁都不清。
  *
- * 这里给三条判据，**按可靠性排序**（调用方也按这个顺序用）：
+ * 三条判据，按可靠性排序（调用方也按这个顺序用）：
  *   ① 命令行归属（CIM / Win32_Process）：命令行里含 `gateway.js` 且 `--port <n>` 精确匹配
  *      —— 唯一不会误杀的判据，也是 kill 前必须通过的判据；
  *   ② 端口监听者（`netstat -ano`）：拿到占端口的 PID，但**必须**再按映像名过滤；
  *   ③ 进程映像名（`tasklist`）：给 ② 做归属过滤 —— 只认与当前进程**同名**的可执行体
  *      （win32 后端就是用 process.execPath 拉起来的），避免把占了同名端口的别的程序杀掉。
  *
- * 约定：非 Windows 平台一律返回空数组（调用方保留各自的 POSIX 路径）；
- *       所有子进程调用都带 `windowsHide: true`（issue #38 / #43 同族口径）；
- *       解析器是纯函数，单测不需要 Windows（tests/unit/js/win-spawn.test.ts）。
+ * 约定：非 Windows 一律返回空数组（调用方保留各自的 POSIX 路径）；子进程调用都带
+ * `windowsHide: true`；解析器是纯函数，单测不需要 Windows（tests/unit/js/win-spawn.test.ts）。
  */
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
@@ -87,9 +84,9 @@ export function tasklistImageName(pid: unknown, timeoutMs = 3000): string {
 }
 
 /**
- * 判据 ①：按**命令行归属**扫出"本插件的后端进程"（CIM / Win32_Process）。
+ * 判据 ①：按命令行归属扫出本插件的后端进程（CIM / Win32_Process）。
  * 命令行必须同时满足：独立 argv 里出现 `gateway.js` / `gateway.mjs`、且 `--port <port>` 精确匹配。
- * 与 POSIX 侧同一条自伤教训保持一致（2026-09-29：子串匹配会把调用方自己的 shell 一起杀掉）。
+ * 与 POSIX 侧同一条教训：子串匹配会把调用方自己的 shell 一起杀掉。
  */
 export function winServerPidsByCmdline(port: unknown, opts: WinProcOptions = {}): number[] {
   if (!IS_WIN) return []

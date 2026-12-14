@@ -42,7 +42,7 @@ export function jobArtifacts(
 }
 
 export function jobSnapshot(j: JobRecord): Record<string, unknown> {
-  // v0.8.9：作业结束后 ms 必须冻结（旧版用 Date.now()，done 的作业放一会儿再看会显示成分钟级）
+  // ms 必须冻结：结束后用 finishedAt，否则 done 的作业过一会儿再看会显示成分钟级
   const now = Date.now()
   const running = j.status === 'running'
   const outWsl = j.outdirWsl || (j.outdir ? winToWsl(String(j.outdir)) : winToWsl(WIN_TMP))
@@ -74,7 +74,7 @@ export function jobSnapshot(j: JobRecord): Record<string, unknown> {
     exitCode: j.exitCode,
     signal: j.signal,
     engine: j.engineMode,
-    // ---- v0.9.3：运行中就能看到进度（不再"6 分钟纯黑盒"）
+    // 运行中就能看到进度（不再 6 分钟纯黑盒）
     stage: j.stage || null,
     stageName: j.stageName || null,
     stageAt: j.stageAt || null,
@@ -83,7 +83,7 @@ export function jobSnapshot(j: JobRecord): Record<string, unknown> {
     idleMs: j.lastOutputAt ? now - j.lastOutputAt : now - j.startedAt,
     lines: j.lines || 0,
     logBytes: logBytes,
-    // ---- v0.9.3：结构化结果（不必再手写正则从 stdout 里抠）
+    // 结构化结果：调用方不必再手写正则从 stdout 里抠
     resultJson: j.parsed || null,
     result: j.parsed || null,
     resultParseError: j.parseError || null,

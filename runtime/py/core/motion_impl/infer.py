@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from motion.py; behavior preserved by the facade."""
+"""运动域 · 轴推断：从对称性 / 接触证据推关节轴与类型，产出 motion_infer_axis / motion_joint(s)。"""
 from .common import *  # noqa: F401,F403
 
 

@@ -1,12 +1,12 @@
 /**
- * blender_run action=worker：持久无头内核（痛点7 + 痛点8）。
+ * 热无头 Worker（target=worker）的持久内核（痛点7 + 痛点8）。
  *
- * 现状（38 号现场）：27 次 headless 作业、13 次取帧，每次都是"起一个 blender -b → 跑一次 →
- * 退出"，固定 ~2 s 冷启动；改一步看一眼就得再起一次，且没有 undo，回滚只能手工另存 .blend。
- * 后端其实早就有常驻 worker（/worker：exec/see/watch/reset + checkpoint 栈），但模型面
- * 只从 blender_op loop 的 target=session 间接用过它。
+ * 为什么要有 worker：一次 headless 作业是"起一个 blender -b → 跑一次 → 退出"，固定 ~2 s
+ * 冷启动、没有 undo、回滚只能手工另存 .blend。后端本来就有常驻 /worker（exec/see/watch/reset
+ * + checkpoint 栈），但模型面只能从 blender_op loop 的 target=session 间接用它。
  *
- * 这个动作把它变成第一类入口：同一个进程里连续 exec、连续 see、checkpoint/revert。
+ * 现在它是 blender_session / tx / py / see 的 target=worker 通道：同一个进程里连续 exec、
+ * 连续 see、checkpoint/revert。
  */
 import fs from 'node:fs'
 import path from 'node:path'

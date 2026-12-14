@@ -67,7 +67,7 @@ function catalogIndexLines(): string[] {
 /** 目录自证行（loaded/current/diskVerdict） */
 function catalogProvenanceLines(prov: Provenance): string[] {
   const L: string[] = []
-  // v0.9.6：加载版本自证 —— 一行给出"进程里这份 vs 磁盘上那份"的内容指纹（不是 mtime）
+  // 加载版本自证 —— 一行给出"进程里这份 vs 磁盘上那份"的内容指纹（不是 mtime）
   if (prov.stale === true) {
     L.push(
       '⚠ 目录自证 FAIL：磁盘上的 engine.mjs 与**本进程加载的**不一致（loaded ' +
@@ -183,7 +183,7 @@ function renderCatalogIndex(o: Record<string, unknown>, prov: Provenance): Recor
 export function catalogPayload(opts?: unknown): Record<string, unknown> {
   const o: Record<string, unknown> =
     opts && typeof opts === 'object' ? (opts as Record<string, unknown>) : {}
-  // v0.9.6：加载版本自证 —— 目录里也要带"本进程加载的是哪一代"，避免磁盘 mtime 冒充加载版本
+  // 加载版本自证 —— 目录里也要带"本进程加载的是哪一代"，避免磁盘 mtime 冒充加载版本
   const prov: Provenance = engineProvenance({
     verify: o.verify === true || o.verify === 'true',
     verifyTimeoutMs: o.verifyTimeoutMs,
@@ -200,7 +200,7 @@ export function catalogPayload(opts?: unknown): Record<string, unknown> {
       }
     return catalogJson(prov)
   }
-  // v0.9.6：工具参数细节（重工具的长尾）也走这里 —— 一个入口覆盖"哪个 op / 哪个 family / 哪个工具"
+  // 工具参数细节（重工具的长尾）也走这里 —— 一个入口覆盖"哪个 op / 哪个 family / 哪个工具"
   if (o.tool) {
     const t = String(o.tool).replace(/^blender_/, '')
     const hit = TOOL_DETAIL[t]

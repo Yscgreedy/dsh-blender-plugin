@@ -1,10 +1,8 @@
 // Which write requests skip the write gate — one table plus one interpreter.
 //
-// Each route used to spell the decision itself: `isReadOnly('/x', op) ? null : leaseGate(payload)`
-// plus a private exception in /worker (isolated) and /act (py with a caller). Changing one skip
-// rule meant editing eight files, and no single place could answer "which requests never reach
-// the gate?". Now the exceptions are data and the predicate has exactly one definition; the
-// routes only ask whether the gate applies.
+// 每个路由各写一份判定（`isReadOnly('/x', op) ? null : leaseGate(payload)`，外加 /worker 与 /act
+// 各一个私有例外）的话，改一条跳过规则要动八个文件，也没有任何一处能回答「哪些请求根本不到门」。
+// 现在例外是数据、谓词只有一处定义；路由只问「门适不适用」。
 //
 // Default is "gate it": an unknown path, an unknown op, or a missing rule all fall through to the
 // lease/session gate. Skipping is the exception and must be stated here.
@@ -28,7 +26,7 @@ export const READ_ONLY_OPS: Record<string, string[]> = {
   '/worker': ['status', 'list', 'see', 'ping'],
   '/txn': ['list', 'marks', 'help', 'edit_status'],
   '/preset': ['list', 'get', 'help'],
-  // v0.9.3：wait 只是"阻塞读"，kill 只作用于作业自己的子进程（不碰 live 场景）——
+  // wait 只是"阻塞读"，kill 只作用于作业自己的子进程（不碰 live 场景）——
   // 它们不该被别的会话的写租约挡住（否则"我的作业我收不回来"）。
   '/job': ['status', 'collect', 'list', 'wait', 'kill'],
 }
@@ -45,7 +43,7 @@ export function isReadOnly(path: string, op: unknown): boolean {
  * Only two routes need a rule beyond the read-only op table:
  * - /act: a py call with a caller is authorized and queued once in beginPy (it holds the py lock
  *   and honours wait_ms). Going through leaseGate first returns py_busy/scope_required before the
- *   wait, which is why the old route skipped it. Legacy clients without a caller keep the lease.
+ *   wait, so /act skips it. Legacy clients without a caller keep the lease.
  * - /worker: isolated work runs in its own subprocess/temp kernel, so it never touches the live
  *   scene the lease protects.
  */

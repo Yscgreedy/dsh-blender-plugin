@@ -29,6 +29,12 @@ npm package. npm scripts in package.json call these files; tests live under test
 | publish-extension.mjs | Upload one built extension version to extensions.blender.org (multipart version_file + release_notes); dry-run and token-missing fail closed | npm run publish:extension / Manual CD | network call only on a real publish |
 | build-win-helper.mjs | Build and self-test the Windows hidden-desktop helper with MSVC; Windows only | npm run build:win-helper / Windows CI | tools/win-hidden-desktop/out/ |
 | check-win-helper.mjs | Verify the staged helper's version, source commit, source/protocol, and sha256 against HEAD, then optionally that npm pack includes it | npm run check:win-helper / Windows CI / Manual CD | none (reads vendor/win-hidden-desktop) |
+| gen-gateway-schema.mjs | Render the Gateway handshake constants (TS + Python) from config/gateway.json | npm run build / gen:gateway-schema | runtime/transport/gateway-schema.generated.ts, extension/dsh_blender_bridge/gateway_schema.py |
+| gen-availability.mjs | Render the shared availability constants from config/availability.json | npm run gen:availability | generated availability modules (rendered by the script header) |
+| gen-capability-lock.mjs | Regenerate tests/fixtures/capability.lock.json from the catalog; --check fails on drift | npm run gen:capability-lock / lint | tests/fixtures/capability.lock.json |
+| gen-contracts.mjs | Render the families section of config/contracts.json from PLAN_CATALOG (+ hand-written pythonTables) | npm run gen:contracts / lint | config/contracts.json |
+| install-dsh.mjs | Install or update this checkout into a DSH profile (pack / link / reload / verify; merge-only copy, never deletes runtime/ext) | npm run dsh:install / dsh:link / dsh:reload / dsh:verify | profile package dir, .dsh-install-manifest.json |
+| setup-ext.mjs | Check or install the optional external channels (glTF-Validator / Open3D) | npm run setup:ext / check:ext | runtime/ext/ (install mode only) |
 
 ### Test entry points
 
@@ -37,6 +43,7 @@ npm package. npm scripts in package.json call these files; tests live under test
 | test.mjs                  | One entry for unit, integration, contract, python, extension-unit and e2e modes      | npm test / test:*         | none (test temp dirs) |
 | install-smoke.mjs         | Pack, install into a clean temp dir, load entry and check doctor/health          | npm run smoke:install     | temp install tree     |
 | python_function_budget.py | Emit Python function line counts as JSON; invoked by the function-budget checker | check-function-budget.mjs | stdout only           |
+| catalog_dispatch_keys.py | Extract literal Python dispatch keys (stdlib ast, no import) for the contract parity test | tests/unit/js/contract/catalog-dispatch-parity.test.ts | stdout only |
 
 ### Quality gates
 
@@ -62,6 +69,12 @@ npm package. npm scripts in package.json call these files; tests live under test
 | check-runtime-layout.mjs    | modules.json is the only Python module map; every module resolves            | check:finalization                           | stdout only                              |
 | check-structure.mjs         | Entry/file map, module budgets and import cycles                             | npm run check:structure / check:finalization | stdout only                              |
 | engine-probe.sh             | Manual engine/HTTP probe; not part of the pytest or npm gate                 | manual                                       | none                                     |
+| check-agent-prose.mjs       | Agent-facing prose invariants against capability.lock.json / gateway.json / runtime boundaries (also the single write-authority guard) | npm run lint / check:agent-prose | stdout only |
+| check-availability-schema.mjs | Assert the generated availability constants match config/availability.json byte for byte | npm run check:availability / check:finalization | stdout only |
+| check-gateway-schema.mjs    | Assert the generated Gateway constants are fresh and not hand-edited | npm run check:gateway-schema / check:finalization | stdout only |
+| check-occt.mjs              | Probe the optional OCCT precise-geometry backend (probe only: no install, no network); --check/--json/--help | npm run check:occt | stdout only |
+| check-installed.mjs         | Decide whether the plugin installed in a DSH profile is the same code as this checkout (manifest + git blob hashes); manual tool, no npm script | manual | stdout only |
+| check-bpy-pitfalls.py       | AST gate for mechanically enforceable Blender Python pitfalls (BPY001-BPY006); **no caller wired today** — see "Removed" note below | none | stdout only |
 
 ### Typecheck and development utilities
 
@@ -70,6 +83,8 @@ npm package. npm scripts in package.json call these files; tests live under test
 | setup-dev.mjs   | One-command dev environment: Python discovery, .venv, requirements, npm deps, --check/--force | npm run setup:dev               | .venv/ and node_modules/ when missing |
 | typecheck.mjs   | Reproducible tsc lookup and typecheck entry                                                   | npm run typecheck / typecheck:* | lib/runtime when build is requested   |
 | sync_counts.mjs | Refresh catalog counts in display text; --dry reports drift                                   | manual plus single-source test  | docs/AGENTS text (normal mode)        |
+| refresh-host-api-baseline.mjs | Write or compare the frozen host-API baseline ({package, version, pathSuffix, pathHash}, no home dir) | manual / docs/DSH-更新适配.md §2.1 | config/host-api-baseline.json (write mode) |
+| trace-summary.mjs | Offline aggregator for trace JSONL (recursive, skips blobs/, groups by workspace and session tree) | manual / ops guide §trace | stdout only |
 
 ## Checked scripts and type coverage
 
@@ -93,3 +108,7 @@ The following were deleted in the scripts cleanup because they had no callers an
 - kit_migrate.py
 - kit_uniform_api.py
 - pyrun.mjs
+
+Keep this list honest: two surviving scripts have no npm caller on purpose — `check-installed.mjs` (manual
+profile-vs-checkout comparison) and `check-bpy-pitfalls.py` (AST gate with no wiring yet). Either wire them
+into a composed check or move them here; do not leave a third one undocumented.

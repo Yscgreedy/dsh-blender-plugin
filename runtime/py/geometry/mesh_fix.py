@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DSH 网格修复闭环（v0.9.6 · 上游整合）—— audit_mesh 只诊断，这里负责治。
+"""DSH 网格修复闭环 —— audit_mesh 只诊断，这里负责治。
 
 现状：audit_mesh 报 boundary_edges / nonmanifold_edges / degenerate_faces / loose_verts /
 self_intersections / normals_inverted，但**纯只读**。上游 blend-ai 有 repair_mesh / decimate_mesh，
@@ -34,7 +34,7 @@ from dsh_kernel_boot import kernel_or_none, require_kit
 _KIT = require_kit("mesh_fix")
 
 
-_j = _KIT.j  # 共享内核（原自带实现已删）
+_j = _KIT.j  # 内核 JSON 序列化（ensure_ascii=False）
 def _load_shared():
     """geo_impl/shared.py 的唯一实现（num/int/flag/sum_stats）：geo.py 与 mesh_fix 共用。
 
@@ -633,7 +633,7 @@ def fix_dispatch(op, args_json):
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
 
 
-_DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
+_DshApi = _KIT.Api
 
 _K = kernel_or_none()
 if _K is not None:

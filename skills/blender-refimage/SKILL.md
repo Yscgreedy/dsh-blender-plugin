@@ -13,9 +13,10 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 ### 0.6.1 先量，再建：img_digest → img_probe/measure → img_calib
 
-1) **img_digest**：给参考图路径，拿原生分辨率 bbox、轮廓、直线、圆孔、对称轴、角点、可读性、原生裁剪与标注图。无标定时 verdict=needs_scale，所有 mm 字段为 null，绝不猜。
-2) **img_probe**：要某高度宽度用 scan_y/scan_x；要圆孔用 circle；要局部放大用 crop。
-3) **img_measure**：已知边长/两点距离 → 求 px_per_mm；再量宽高/孔径/角度。
+1) **img_digest**：给参考图路径，拿原生分辨率 bbox、轮廓、直线、圆孔、对称轴、角点、可读性、原生裁剪与标注图。
+   **标定也在这里做**：`known_len={mm, p1_px:[x,y], p2_px:[x,y]}`（标尺两端点或已知边长）→ 回 `px_per_mm`；不给 `known_len` ⇒ `verdict=needs_scale`、所有 mm 字段为 null，绝不猜。
+2) **img_probe**：按需量像素，`op=scan_y`/`scan_x`（某高度宽度）、`circle`/`holes`（圆孔）、`distance`（两点）、`profile`（灰度剖面）；局部放大用 `img_crop`。
+3) **img_measure**：把像素换算成 mm 并与期望值比（`targets`/`pairs` 每条给 `p1_px`/`p2_px`、`feature:"bbox_w"` 或 `px`，可选 `expect_mm`/`tol_mm`）。**它不做标定**：`px_per_mm` 显式传，拿不到就回 `needs_scale`。
 4) **img_calib**：多视图标定，求每视 px_per_mm 与跨视图尺度；单应只校正取点那个平面，跨深度误差按 Δz/(D+Δz) 估算。
 5) 标定后把所有尺寸写进 spec；没有标定的图只能做比例参考，不能写“宽 2000 mm”。
 
@@ -55,18 +56,22 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 
 ### Recipe 5.2 参考图 → 尺寸 → 白模 → 验收
 
-    # 1) 先量：无标定会给 needs_scale，不猜 mm
+    # 1) 先量：不给 known_len 就是 needs_scale —— 这一趟只为拿像素坐标/轮廓，不猜 mm
     blender_op(op="img_digest", args={path:"ref.png"})
-    # 2) 已知边长/两点 → px_per_mm
-    blender_op(op="img_measure", args={path:"ref.png", known_len:{...}})
-    # 3) 白模（mm 口径；先冻结 spec）
+    # 2) 标定：拿第 1 趟的像素坐标当标尺两端点，带 known_len 重跑 → provenance.px_per_mm
+    blender_op(op="img_digest", args={path:"ref.png",
+      known_len:{mm:100, p1_px:[100,80], p2_px:[420,80]}})
+    # 3) 换算：img_measure 用 px_per_mm 把像素变 mm（标定不在它这步）
+    blender_op(op="img_measure", args={path:"ref.png", px_per_mm:<img_digest 回的 provenance.px_per_mm>,
+      targets:[{key:"torso_w", p1_px:[100,80], p2_px:[420,80], expect_mm:300, tol_pct:2}]})
+    # 4) 白模（mm 口径；先冻结 spec）
     blender_op(op="blockout_base", args={
       name:"robot",
       parts:[{id:"torso", prim:"box", size_mm:[300,180,420], at_mm:[0,0,900]}],
       render:{views:"auto3", res:[512,512]},
       export:{glb:"D:/out/robot.glb"}
     })
-    # 4) 同机位像不像（同相机/同分辨率）
+    # 5) 同机位像不像（同相机/同分辨率）
     blender_op(op="visualreport_report", args={
       ref:"ref.png", render:"render.png", px_per_mm:0.16
     })

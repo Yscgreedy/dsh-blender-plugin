@@ -1,6 +1,4 @@
-// Headless run stages: job hand-off, process result collection, ledger
-// completion and receipt assembly. Extracted verbatim from createHeadlessRun().headless()
-// with behavior frozen; index.ts only sequences these stages.
+// headless 运行的各阶段：作业转交、进程结果收集、台账终态与回执装配。index.ts 只负责编排。
 import { winToWsl } from '../../config.js'
 import { PLUGIN_VERSION, pathAudit, sceneHygieneAudit } from '../../foundation/evidence.js'
 import { BLENDER_EXE, WIN_TMP } from '../../paths.js'
@@ -62,7 +60,7 @@ export function prepareRun(opts: HeadlessOpts, deps: HeadlessDeps): RunSetup {
   const p = prepareHeadlessOptions(opts, deps)
   const built = buildHeadlessScript(p)
   deps.metrics.headlessRuns++
-  // ---- v0.9.3：日志**边跑边写** + 运行台账登记（id 与作业同空间：op=status/collect id=run-…）
+  // 日志边跑边写 + 运行台账登记：run id 与作业同一命名空间（op=status/collect id=run-…）。
   const logDirWsl = p.outdirWsl || winToWsl(WIN_TMP)
   const logStreams = createHeadlessLogStreams(logDirWsl, t0, p.runId)
   const { runRec, stopRunHb } = createRunState({
@@ -144,7 +142,7 @@ export interface CollectInput {
 /** Spawn, parse, classify and collect artifacts — the synchronous body of the run. */
 export async function collectHeadlessOutcome(input: CollectInput): Promise<HeadlessOutcome> {
   const { p, built, opts, runRec, logStreams, logDirWsl, t0, sessionName, metrics } = input
-  // ---- 子进程环境：可选透传用户 Blender 配置（GPU 偏好在里面）
+  // 子进程环境：可选透传用户 Blender 配置（GPU 偏好就在里面）
   const childEnv = buildChildEnv(p, opts, sessionName)
   const { res, stdout, stderr, ms, logsClosed } = await executeHeadless({
     p,
@@ -157,11 +155,11 @@ export async function collectHeadlessOutcome(input: CollectInput): Promise<Headl
   metrics.lastHeadlessMs = ms
   const parsedOut = parseHeadlessStdout(stdout)
   let parsed = parsedOut.parsed
-  // ---- v0.9.3：路径静默改写体检
+  // 路径静默改写体检
   const pathWarnings: unknown[] = pathAudit(stdout, stderr)
-  // ---- v0.9.6：workDir 不共享 → 脚本改落别处，这件事必须出现在回执里（不许静默）
+  // workDir 不共享 → 脚本会落到别处；这件事必须出现在回执里，不许静默
   withWorkdirWarning(pathWarnings, built.sp ? built.sp.staging : null)
-  // ---- 日志兜底：正常路径已在 push() 里边跑边写；流没建起来时这里补一次全量
+  // 日志兜底：正常路径已在 push() 里边跑边写，流没建起来时这里补一次全量
   let logs = logStreams.logs
   if (!logStreams.soStream) {
     logs = writeFallbackLogs(logDirWsl, logStreams.stamp, p.runId, stdout, stderr)
@@ -174,7 +172,7 @@ export async function collectHeadlessOutcome(input: CollectInput): Promise<Headl
   const runOk = !res.timedOut && res.exitCode === 0 && !gpuFailed && (!expectEval || expectEval.ok)
   const failureClass = classifyFailure(res, !!gpuFailed, failure.lastException)
   const FAIL_HINT = failureHint(failureClass)
-  // ---- v0.9.3：shots 行 + 取景自诊断（主体占画面 <5% → warning）
+  // shots 行 + 取景自诊断（主体占画面 <5% 记 warning）
   const shotsSummary = parsedOut.shotsRes ? summarizeShots(parsedOut.shotsRes) : null
   parsed = applyShotsResult(parsed, shotsSummary)
   const outJsonInfo = writeResultJson(
@@ -183,8 +181,8 @@ export async function collectHeadlessOutcome(input: CollectInput): Promise<Headl
     { dumpResult: input.dumpResult, readScriptPath: input.readScriptPath },
     p.runId,
   )
-  // ---- v0.8.10：台账终态
-  // v0.9.3：结构化回执的"真值"落在 runRec 上 —— op=collect/status 与同步回执同一份数据
+  // 回执的真值落在 runRec 上（op=collect/status 与同步回执同一份数据）；
+  // 结果超过 4KB 已落盘时，回执里内联的那份就是截断版。
   const resultTruncated = !!(parsed !== null && outJsonInfo.path && outJsonInfo.bytes > 4000)
   return {
     childEnv,
@@ -262,7 +260,7 @@ export function recordCompletedRun(input: RecordInput): void {
       script: runRec.script,
       pid: runRec.pid,
       file: p.fileOpt === undefined ? null : String(p.fileOpt),
-      inputFile: p.inputFileInfo, // F-09
+      inputFile: p.inputFileInfo,
       stage: runRec.stageName || null,
       resultPath: outJsonInfo.path,
       stageMs: typeof runRec.stageAt === 'number' ? runRec.stageAt - runRec.startedAt : null,

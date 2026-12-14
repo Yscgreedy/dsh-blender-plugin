@@ -43,10 +43,10 @@ import type { UserGuiClaim } from '../../core/sessions/display-gate.js'
 import type { CallerIdentity, SessionRecord } from '../../core/sessions/types.js'
 
 /**
- * 4a：宿主层快照的 HTTP 边界取法。
+ * 宿主层快照的 HTTP 边界取法。
  *
- * 清单路径在这里从 env 读一次并**显式**传给 foundation —— 不再让 foundation 自己在深处发现
- * （R3 的隐式环境契约就断在这一行）。root 仍给本进程的宿主层根：共享目录里可能是别人的清单。
+ * 清单路径在这里从 env 读一次并显式传给 foundation —— 让 foundation 自己在深处发现就是隐式
+ * 环境契约。root 仍给本进程的宿主层根：共享目录里可能躺着别人的清单。
  */
 export function hostLayerAtEdge(): LayerSnapshot {
   return hostLayerSnapshot({ root: HOST_DIR, manifestPath: process.env[HOST_MANIFEST_ENV] || '' })
@@ -64,7 +64,7 @@ function provenanceOf(
   }
 }
 
-/** H5：队列里被标 lost 的作业（最多 5 条，字段精简成"丢了什么"）。 */
+/** 队列里被标 lost 的作业（最多 5 条，字段精简成「丢了什么」）。 */
 function lostJobsOf(queue: unknown): Array<Record<string, unknown>> {
   try {
     const list = (queue as { list?: (filter?: unknown) => unknown } | null)?.list
@@ -89,10 +89,10 @@ function lostJobsOf(queue: unknown): Array<Record<string, unknown>> {
 }
 
 /**
- * /status 的 payload（H7 版本自证 + H1 两层 provenance + H3 热更边界）。
+ * /status 的 payload：版本自证 + 两层 provenance + 热更边界。
  *
- * 为什么单独成函数：createHealthRoutes 是**路由表**（一行一个 handler），payload 是另一种职责；
- * 混在一起时它已经顶到 function-budget 的 120 行硬限。字段顺序 = 契约顺序，别重排。
+ * 单独成函数是因为 createHealthRoutes 是路由表（一行一个 handler），payload 是另一种职责；
+ * 混在一起会顶到 function-budget 的 120 行硬限。字段顺序 = 契约顺序，别重排。
  */
 function statusPayload(
   E: HealthRouteDeps,
@@ -102,19 +102,19 @@ function statusPayload(
 ): Record<string, unknown> {
   return {
     ok: true,
-    // H7：顶层版本自证。旧版只能从 provenance.pluginVersion 摸，脚本一步到位读不到。
+    // 顶层版本自证：脚本不必先去 provenance.pluginVersion 摸一层。
     pluginVersion: PLUGIN_VERSION,
     // 宿主进程装载的 lib/index.js 版本 —— Gateway 看不到宿主进程，由宿主面合并
     // （blender_session action=status 会补）；直连 /status 时是 null + versions.note 说明。
     hostModuleVersion: null,
     // Gateway 自报（= 本进程装载的那一代）
     runtimeVersion: PLUGIN_VERSION,
-    // H1：宿主层（宿主装载清单）+ 运行时层的合成自证（与 plugin.provenance 同一份，顶层直读）
+    // 宿主层（宿主装载清单）+ 运行时层的合成自证，与 plugin.provenance 同一份，顶层直读
     provenance: prov,
-    // H3：热更边界声明（能热更什么 / 什么必须重启）+ H2 的**读侧**：
-    // lastReload 是 DSH_BLENDER_WORKDIR/state/last-reload.json 的原样投影（两段式：
-    // 旧宿主写 pending/pidBefore，新一代宿主补 pidAfter/verdict）。以前只写不读，
-    // /status.hotReload.lastReload 恒 null —— 下游只能去 %TEMP% 翻文件。
+    // 热更边界声明（能热更什么 / 什么必须重启）+ lastReload 的读侧：
+    // lastReload 是 DSH_BLENDER_WORKDIR/state/last-reload.json 的原样投影（两段式：宿主写
+    // pending/pidBefore，下一代宿主补 pidAfter/verdict）。只写不读的话此处恒 null，
+    // 下游只能去 %TEMP% 翻文件。
     hotReload: { ...hotReloadView(), lastReload: readReloadState() },
     region: s.region,
     // 顶层镜像：status 不需要去 region 里翻；老 presenter/老 agent 也能直读。
@@ -134,19 +134,19 @@ function statusPayload(
     },
     runs: s.runs || [],
     jobs: s.jobs || [],
-    // H5：上一个 Gateway 换代时丢掉的作业（lost=true）。进程没了、记录还在 ——
-    // /status 必须自己说出来，否则调用者面对 status=unknown 只能猜。
+    // 上一个 Gateway 换代时丢掉的作业（lost=true）：进程没了、记录还在，/status 要自己
+    // 说出来，否则调用者面对 status=unknown 只能猜。
     jobsLost: lostJobsOf(E.jobQueue),
     ledger: s.ledger || null,
     stats: E.stats,
     metrics: m,
-    // P2-9：实际被 spawn 的 blender.exe 与版本（"headless 跑 5.2、GUI 是 5.3" 这类差异必须可见）
+    // 实际被 spawn 的 blender.exe 与版本（「headless 跑 5.2、GUI 是 5.3」这类差异必须可见）
     blender: blenderExeInfo(),
     diagnosis: m.lastError && m.lastDiagnosis ? m.lastDiagnosis : null,
   }
 }
 
-/** 查询串里的真值：1/true/yes 都算（工单 6 注入点用它，别要求用户记大小写）。 */
+/** 查询串里的真值：1/true/yes 都算（别要求用户记大小写）。 */
 function truthy(v: string | null | undefined): boolean {
   return v === '1' || v === 'true' || v === 'yes'
 }
@@ -218,8 +218,8 @@ export function createEvidenceLoader(options: EvidenceLoaderOptions = {}): Evide
 }
 
 /**
- * 工单 6：/status?evidence=1[&probeFixture=…]。
- * 默认**不扫**（tasklist/netstat 是百毫秒级，不该塞进 status 热路径）；list 与 doctor 显式要。
+ * /status?evidence=1[&probeFixture=…]：默认不扫（tasklist/netstat 是百毫秒级，不该塞进
+ * status 热路径），list 与 doctor 显式要。
  */
 async function evidenceFor(
   url: URL | undefined,
@@ -244,8 +244,7 @@ async function evidenceFor(
 }
 
 /**
- * worker 注册表里活着的 pid + 真实端口（工单 6d）。
- * 反馈 7: reporting only pids made every worker inherit the default port 9879.
+ * worker 注册表里活着的 pid + 真实端口：只报 pid 的话，每个 worker 都会被当成默认端口 9879。
  */
 function workerPidsOf(engine: {
   worker?: { list?: () => Array<Record<string, unknown>> }
@@ -266,11 +265,10 @@ function workerPidsOf(engine: {
 }
 
 /**
- * 工单 6 的 /doctor 注入点（工单里的键必须真能激活）：
+ * /doctor 的注入点 —— 这里的键必须真能激活：
  *   forceNoAddon=1 / force_no_addon=1 → 不看 addon 也出诊断（工具参数 forceNoAddon=true 同义）
- *   probeFixture=<path> → 用诱饵 fixture 回放端口证据（6c）
- *
- * 其它 P11 的注入键（版本漂移自证）走 P11 自己的差异面，不在这一份补丁里。
+ *   probeFixture=<path> → 用诱饵 fixture 回放端口证据
+ * 版本漂移自证的注入键走它自己的差异面，不在这里。
  */
 function doctorOptions(url: URL | undefined): Record<string, unknown> {
   const q = url?.searchParams
@@ -376,10 +374,9 @@ async function statusRoute(
 }
 
 /**
- * S-1：doctor 的 virtualGui 判定必须和 start 用**同一个**判据 ——
- * `registry.findForCaller(caller)`（不是 listFor，它会把别人的会话也列进来）
- * 命中一扇就绪的 user-gui 时，归属直接问 display-gate 导出的 userGuiClaim。
- * 只读：注册表坏了就按「没有窗口」算，/doctor 不许因此 500。
+ * doctor 的 virtualGui 判定必须和 start 用同一个判据：`registry.findForCaller(caller)`
+ * （不是 listFor，它会把别人的会话也列进来）；命中就绪的 user-gui 时，归属直接问 display-gate
+ * 导出的 userGuiClaim。只读：注册表坏了按「没有窗口」算，/doctor 不许因此 500。
  */
 function callerUserGuiClaim(E: HealthRouteDeps, caller: CallerIdentity): UserGuiClaim | null {
   try {
@@ -474,8 +471,8 @@ async function doctorRoute(
 // HTTP 路由 /health：健康/状态/医生 + 已移除面板 410
 /**
  * 三条浏览器可读的路由（/health /status /doctor）都把请求的 Origin 交给 json()：
- * 面板跨源读它们，没有 CORS 允许名单浏览器直接 `Failed to fetch`（2026-12-05 现场）。
- * 没有 Origin 的调用（看护、宿主、curl）响应头不变。
+ * 面板跨源读它们，没有 CORS 允许名单浏览器直接 `Failed to fetch`。没有 Origin 的调用
+ * （看护、宿主、curl）响应头不变。
  */
 export function createHealthRoutes(E: HealthRouteDeps, options: EvidenceLoaderOptions = {}) {
   const { engineProvenance, json, leaseView, reqCounts, rttView, stats } = E
@@ -494,10 +491,10 @@ export function createHealthRoutes(E: HealthRouteDeps, options: EvidenceLoaderOp
           stats: stats,
           lease: leaseView(),
           requests: Object.fromEntries(reqCounts),
-          // v0.9.4：分布 + 后端自身内存。⚠ 不含 blender.exe 的 RSS ——
+          // 分布 + 后端自身内存。⚠ 不含 blender.exe 的 RSS ——
           // 它在 Windows 侧，取一次要起 tasklist（~百 ms 级），不该塞进健康探针的热路径。
           rtt: rttView(),
-          // v0.9.6：加载版本自证（内容哈希，不是 mtime）——"要不要重启后端"在这里一眼可见。
+          // 加载版本自证（内容哈希，不是 mtime）——"要不要重启后端"在这里一眼可见。
           // 只做本地读+哈希（~0.5 ms），不 spawn 干净进程；强对拍走 /plan op=catalog args={verify:true}。
           provenance: provenanceOf(engineProvenance, { layers: { host: hostLayerAtEdge() } }),
           gateway:

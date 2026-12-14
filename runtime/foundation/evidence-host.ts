@@ -136,16 +136,11 @@ export function hostChangedFiles(
   return { files: all.slice(0, limit), count: all.length, truncated: all.length > limit }
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
- * H1 修复（2026-11-16 下游验收）：宿主层「已装载」**不再**是 Gateway 启动扫的盘。
- *
- * 旧实现（HOST_SELF）的洞：改 lib/constants.js → 只重启 Gateway → Gateway 重新扫盘，
- * 读到的是改过的磁盘 → host.verdict 自证成 current，而宿主进程里仍是旧代码。
- *
- * 现在「已装载」= 宿主插件装载那一刻写下的清单（runtime/foundation/layers.ts 的
- * writeHostManifest + DSH_BLENDER_HOST_MANIFEST）。宿主 fiber 不换，清单就不换 → 一直 stale，
- * 直到真的重组合。清单缺失（直接跑 gateway.js / 测试 / 隔离副本）才降级回扫盘，并写明降级。
- * ──────────────────────────────────────────────────────────────────────────── */
+/* 宿主层「已装载」不是 Gateway 启动时扫的盘，而是宿主插件装载那一刻写下的清单
+ * （runtime/foundation/layers.ts 的 writeHostManifest + DSH_BLENDER_HOST_MANIFEST）。
+ * 扫盘的话，改 lib/constants.js 再只重启 Gateway 就会读到改过的磁盘 → 自证 current，而宿主
+ * 进程里仍是旧代码。宿主 fiber 不换，清单就不换 → 一直 stale，直到真的重组合；清单缺失
+ * （直接跑 gateway.js / 测试 / 隔离副本）才降级回扫盘，并写明降级。 */
 const HOST_PROV_TTL_MS = 250
 let _hostProvCache: { at: number; value: HostLayerProvenance } | null = null
 

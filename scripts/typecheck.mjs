@@ -2,10 +2,8 @@
 /**
  * scripts/typecheck.mjs —— v0.9.6：把 `npm run typecheck` 变成**可复现**的一步
  *
- * 为什么要有它
- * ---------------------------------------------------------------------------
- * 旧脚本是 `tsc -p tsconfig.json --noEmit`。本包 **不把 typescript 打进依赖**（devDependencies 里声明了，
- * 但 node_modules 里没有），所以这台机器上 `npm run typecheck` 只会回一句
+ * 为什么要有它：旧写法是 `tsc -p tsconfig.json --noEmit`。本包 **不把 typescript 打进依赖**
+ * （devDependencies 里声明了，但 node_modules 里没有），于是 `npm run typecheck` 只会回一句
  *   sh: tsc: not found   （或 Windows 上的 'tsc' 不是内部或外部命令）
  * 既没说"去哪儿找"，也没说"为什么没有"，换台机器/换个人就只能猜。
  *

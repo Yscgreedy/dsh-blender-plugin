@@ -20,7 +20,7 @@ function workdirBlock(p: unknown): string {
 }
 
 /**
- * v0.9.6（现场反馈 #4 · MK1 冒烟测试踩到）：script_file 的内容是**内联**进 dsh_headless_*.py 的，
+ * script_file 的内容是**内联**进 dsh_headless_*.py 的，
  * 于是脚本里 __file__ 指向那个临时包装文件、脚本自己的目录也不在 sys.path —— 多文件工程第一行
  * import 就 ModuleNotFoundError: No module named 'spec'。这里显式把原路径与目录补给脚本。
  */
@@ -69,7 +69,7 @@ function envPrelude(envPairs: unknown): string {
 }
 
 /**
- * v0.9.3：路径体检 —— Windows Blender 把 '/home/x' 当"当前盘根下的相对路径"，
+ * 路径体检 —— Windows Blender 把 '/home/x' 当"当前盘根下的相对路径"，
  * 静默写到 C:\home\x（证据：Saved: 'C:homesixtyseven67DSH…' 紧随其后 os.path.exists() -> false）。
  * 这里在脚本收尾时检查 scene.render.filepath；配合 stdout 里的 Saved: 扫描（pathAudit）。
  *

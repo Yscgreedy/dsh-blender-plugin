@@ -91,7 +91,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 3. **headless ops**：这段脚本里有没有**事件型**算子（`mesh.knife_tool` / `mesh.loopcut_slide` / `mesh.bisect` / `view3d.*` / `render.opengl` / `ed.undo`）？有 ⇒ 改 bmesh/data API；普通 `mesh.bevel` / `mode_set` / `uv.*` / `object.convert` 可以直接用，但必须用回执的 `changed` / `faces_delta` 自证（坑四）。
 
 **怎么验**：checklist 三条各自能在代码里指出对应的一行（轴注释 / 压中线那两行 / 没有 ops 调用）；
-机械判定的三条则必须出现在交付回执里（§0.5.5）。
+机械判定的三条则必须出现在交付回执里（回执形状见 `blender-delivery` §7）。
 
 ### 坑一：细长物体的"长轴 / 宽轴 / 薄轴"语义
 
@@ -243,7 +243,7 @@ def normal_health(obj, probe_point=None):
    ⚠ **这只是"单体单壳"的快检**：一个对象里可以有多块互不相连的壳，`bm.calc_volume(signed=True)` 把它们**相加**——
    大正向壳（+8）+ 分离的小反向壳（−1）总和仍是 +7 > 0 ⇒ 反向的那块被吞掉。多壳件交给 `audit_mesh`
    （当前版本 起**逐连通壳**判：`normals_state` ∈ `pass`/`fail`/`unknown`/`n/a`，明细在 `normals_shells[]`，含逐壳 `state`/`signed_volume`/`nested`）。
-2. 装配层**统一兜底**一次 recalc（Recipe 8 的那一行），别指望每个 builder 都记得。
+2. 装配层**统一兜底**一次 recalc（法线门见 `blender-assembly` A.6 ④），别指望每个 builder 都记得。
 3. 判据写在报告里时要带**法线前提**："在法线朝外的前提下，X 深入 Y 12mm"。
 4. 双向确认：同一对件用 `audit_interference` 与 `audit_measure` 各跑一遍，结论相反就先查法线。
 5. **`unknown` 不许当 pass**（当前版本 的逐壳判据）：
@@ -294,8 +294,8 @@ panel 级根本没法 QC —— 最后是组员自己改成"**灰材质 + 单侧
 | 镜像件要浑然一体 | **Mirror 在前**，Bevel / SubSurf 在后 | 让镜像缝先焊成连续面，再统一倒角/细分；反过来缝处会被当成自由边处理 |
 | 重复阵列的每个单元各自带倒角 | **Bevel 在前**，Array 在后 | 后级只复制前级的结果；反了则倒角作用在"整排"的接缝上 |
 | 薄壳（钣金/壳体）要边缘圆润 | **Solidify 在前**，Bevel 在后 | 先有厚度才有"实心边"可倒；实测反着放倒角基本被吃掉（54 面 → 6 面） |
-| 光滑曲面但要保棱 | **Bevel 在前**，SubSurf 在后 | 倒角提供支撑边，细分才不会把棱圆掉（配方 2b） |
-| 分面硬表面（装甲板/军模） | **不要 SubSurf** | 细分会把棱边全部圆成"肥皂"→ 走配方 2a（小倒角 + 平坦着色） |
+| 光滑曲面但要保棱 | **Bevel 在前**，SubSurf 在后 | 倒角提供支撑边，细分才不会把棱圆掉 |
+| 分面硬表面（装甲板/军模） | **不要 SubSurf** | 细分会把棱边全部圆成"肥皂" → 小倒角 + 平坦着色 |
 | 布尔开孔 | Boolean **尽量靠后**、导出前再 apply | 保持非破坏；布尔后的 n-gon 还会影响后续细分 |
 | 拓扑定型后再镜像 | **apply Mirror 在改拓扑之前** | 拓扑一变，镜像缝的对齐就不保证 |
 
@@ -307,14 +307,14 @@ panel 级根本没法 QC —— 最后是组员自己改成"**灰材质 + 单侧
 | 症状 | 修法 |
 |---|---|
 | 一看就是默认方块 | 加 Bevel（0.02m / 3 段）+ SubSurf（**仅限光滑件**） |
-| **装甲棱边被圆掉、像塑料玩具** | 这是分面件误用了 SubSurf → 删掉 SubSurf，改走配方 2a（小倒角 + 平坦着色） |
+| **装甲棱边被圆掉、像塑料玩具** | 这是分面件误用了 SubSurf → 删掉 SubSurf，改小倒角 + 平坦着色 |
 | 圆形上出现夹点 | Bevel 要在 SubSurf **之前** |
 | 渲染出黑面 | 重算法线（坑五）；先查有符号体积判断是不是整体朝内 |
 | 布尔产生 n-gon | apply 布尔后跑 `fix_quads`（去退化面 → 有限溶解 → tris_to_quads，回执自带 audit 复检；只要单步就 `fix_tris_to_quads`），再 SubSurf |
 | 对称破掉 | 用 Mirror 修改器，不要复制再翻转 |
 | **网格里有看不见的内部面 / 埋在实体里的面** | ★ **不是 `Delete Loose`**（它只删"不属于任何面的点/边"，一个面都不删）→ 见下方专条 |
 | 细分后发皱 / 塌陷 | 缺支撑边：加环切固定结构，别继续加细分层级 |
-| 阵列首尾对不上（履带 / 链节） | 本配方口径的 `FIT_CURVE` 阵列给不了精确闭环节距 → 配方 6b 参数化**销轴弦长**路径 |
+| 阵列首尾对不上（履带 / 链节） | `FIT_CURVE` 阵列给不了精确闭环节距 → 改参数化**销轴弦长**路径（`generator_*`） |
 | headless 里 ops 报 poll 错或回 CANCELLED | 坑四：事件型算子（knife/loopcut/bisect）改 bmesh；普通 bevel/mode_set/uv 可用但要看 `changed` / `faces_delta` |
 
 ### A.5.1 「删除内部面」的正确做法（★ 老版本这里教错了）

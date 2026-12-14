@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Split from deliver.py; behavior preserved by the facade."""
+"""交付域 · 导出主链：预检 → 门 → 逐件写出 → manifest（deliver_export）。"""
 from .common import *  # noqa: F401,F403
 from .materials import _dv_bbox, _dv_eval_part, _dv_grey_seed, _dv_mat_ref, _dv_material_of, _dv_units_info, _dv_write_mtl, _dv_write_obj, _dv_write_stl, _dv_write_text
 from .glb import _dv_write_glb

@@ -45,10 +45,9 @@ export interface ParsedHeadlessStdout {
 }
 
 export function parseHeadlessStdout(stdout: string): ParsedHeadlessStdout {
-  // ---- 结果契约：HEADLESS <单行 JSON>（取最后一条）
-  // v0.9.3：末行不是合法 JSON 时**不再覆盖 raw**（旧版回 {_parse_error, raw} 顶掉真实输出，
-  // 调用方只能看到 "_parse_error: Unexpected token 'O'"）。现在 parsed 保持 null，解析失败单独记在
-  // resultParseError 里，stdout 原文（stdoutTail / logs）原样保留。
+  // 结果契约：HEADLESS <单行 JSON>，取最后一条。
+  // 解析失败时 parsed 保持 null、错误单记 parseError —— 不用 {_parse_error, raw} 顶掉真实输出，
+  // stdout 原文（stdoutTail / logs）原样保留给调用方。
   let parsed: unknown = null
   let parseError: { message: string; line: string } | null = null
   const head = lastTaggedPayload(stdout, 'HEADLESS ')
@@ -59,7 +58,7 @@ export function parseHeadlessStdout(stdout: string): ParsedHeadlessStdout {
       parseError = { message: errorMessage(e).slice(0, 200), line: head.slice(0, 400) }
     }
   }
-  // ---- v0.9.3：shots 回执（DSH_SHOTS <单行 JSON>）
+  // shots 回执：DSH_SHOTS <单行 JSON>
   let shotsRes: Record<string, unknown> | null = null
   const shot = lastTaggedPayload(stdout, 'DSH_SHOTS ')
   if (shot !== null) {
@@ -69,7 +68,7 @@ export function parseHeadlessStdout(stdout: string): ParsedHeadlessStdout {
       shotsRes = { ok: false, parse_error: errorMessage(e).slice(0, 200) }
     }
   }
-  // ---- GPU 回执（前导打印 DSH_GPU）
+  // GPU 回执：DSH_GPU <单行 JSON>，由引擎前导打印
   let gpu: Record<string, unknown> | null = null
   const g = lastTaggedPayload(stdout, 'DSH_GPU ')
   if (g !== null) {
@@ -260,7 +259,7 @@ export function writeResultJson(
   d: Pick<HeadlessDeps, 'dumpResult' | 'readScriptPath'>,
   runId: string,
 ): OutJsonInfo {
-  // ---- v0.9.1（93-A3）：结构化结果落盘（>4KB 自动落，或 outJson= 指定路径）—— 不必再从 stdout 里 indexOf 切片
+  // 结构化结果落盘：超过 4KB 自动落，或 outJson= 指定路径 —— 调用方不必再从 stdout 切片。
   const outJsonInfo: OutJsonInfo = { path: null, bytes: 0, wsl: null }
   try {
     if (parsed !== null && parsed !== undefined) {

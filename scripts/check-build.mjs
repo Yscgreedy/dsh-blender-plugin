@@ -4,8 +4,8 @@
  *
  * 不写仓库里的 lib/（那是发布产物，由 scripts/build.mjs / npm run build 在发版时重建），而是：
  *   ① 用与 npm run typecheck 同一个 tsc（scripts/typecheck.mjs --print）把 src 编译到临时目录；
- *   ② 断言入口 / 15 工具 / 类型声明确实产出，且 src 里没有 @ts-nocheck；
- *   ③ 运行 scripts/check-structure.mjs（入口行数、文件地图、15 handler、无环）；
+ *   ② 断言入口 / 7 工具 / 类型声明确实产出，且 src 里没有 @ts-nocheck；
+ *   ③ 运行 scripts/check-structure.mjs（入口行数、文件地图、工具 handler、无环）；
  *   ④ 运行 scripts/build-client.mjs --check（lib/client.js 是否与 src/client 同步）。
  *
  * 用法：
@@ -118,7 +118,7 @@ function walk(dir) {
       if (ent.name === 'venv' || ent.name === 'node_modules' || ent.name === '__pycache__') continue
       walk(p)
     }
-    // src/tui-host.ts 已在 删除（facade 迁到 src/tui/index.ts），这里只做通用断言
+    // 通用断言：任何 .ts 带 @ts-nocheck 即失败（src/tui-host.ts 已并入 src/tui/index.ts）
     else if (ent.name.endsWith('.ts') && fs.readFileSync(p, 'utf8').includes('@ts-nocheck')) {
       nocheck.push(path.relative(ROOT, p).split(path.sep).join('/'))
     }

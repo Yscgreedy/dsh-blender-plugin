@@ -103,7 +103,7 @@ export async function handleHost(
     await handleHostJobsLog(E, url, res, origin)
     return
   }
-  // v2.6.1：通道 / 租约 / 渲染 / 作业 / AI 暂停一次给全（零 Blender 往返）
+  // 通道 / 租约 / 渲染 / 作业 / AI 暂停一次给全（零 Blender 往返）
   if (req.method === 'GET' && p === '/host/state') {
     hostJson(res, 200, hostStateView(E), origin)
     return

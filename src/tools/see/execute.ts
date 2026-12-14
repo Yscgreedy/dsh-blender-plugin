@@ -3,7 +3,7 @@
  *
  * 规则来自 tool-surface spec：viewport / camera / custom 三视角，固定档位
  * 1:1、4:3、16:9；camera 只 frame；sequence 只 viewport/custom 且不执行 code、
- * 不改场景、失败不回落 worker。headless 渲染归 blender_run(kind=render)。
+ * 不改场景、失败不回落 worker。headless 渲染归 blender_job(kind=render)。
  */
 import { BACKEND_HINT } from '../../constants.js'
 import { asRecord, text } from '../../contracts/dynamic.js'
