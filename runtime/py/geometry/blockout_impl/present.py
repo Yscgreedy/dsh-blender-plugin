@@ -133,27 +133,6 @@ def _bg_rgb(background, what="background"):
     raise ValueError("%s 只支持 white/gray/black/transparent（收到 %r）" % (what, background))
 
 
-def _hide_other_objects(sc, objs):
-    objset = set(objs)
-    hidden = []
-    for ob in list(sc.objects):
-        if ob in objset:
-            continue
-        if ob.type in _RENDERABLE_TYPES:
-            hidden.append((ob, bool(ob.hide_render)))
-            ob.hide_render = True
-    return hidden
-
-
-def _unhide_objects(hidden):
-    for ob, hv in hidden or []:
-        try:
-            if bpy.data.objects.get(ob.name) is not None:
-                ob.hide_render = hv
-        except Exception:
-            pass
-
-
 def _present_setup(sc, res, background, neutral=0.62):
     """Workbench + 白底/透明 + 中性 SINGLE 色（不动物体材质）+ Standard 色彩变换。
 
@@ -683,8 +662,8 @@ def _tt_payload(pr, pres, video, sequence, degraded, error, warnings, t_start):
     return out
 
 
-def _tt_cleanup(sc, cam, cam_data, hidden, st):
-    """移除相机/孤立动画/相机数据，恢复隐藏状态与场景状态。"""
+def _tt_cleanup(sc, cam, cam_data, iso, st):
+    """移除相机/孤立动画/相机数据，退出隔离（装置/旧路径都还原）并恢复场景状态。"""
     act = None
     try:
         ad = cam.animation_data if cam is not None else None
@@ -706,8 +685,9 @@ def _tt_cleanup(sc, cam, cam_data, hidden, st):
             bpy.data.cameras.remove(cam_data)
         except Exception:
             pass
-    _unhide_objects(hidden)
+    record = iso.release() if iso is not None else None
     _present_state_restore(sc, st)
+    return record
 
 
 def blockout_turntable(objects=None, collection=None, name=None, out_dir=None, frames=96, fps=24,
@@ -725,12 +705,14 @@ def blockout_turntable(objects=None, collection=None, name=None, out_dir=None, f
         return _err("%s: %s" % (type(e).__name__, str(e)), op="turntable")
     sc = bpy.context.scene
     st = _present_state_save(sc)
-    hidden = []
+    iso = None
+    out = None
     cam = None
     cam_data = None
     warnings = []
     try:
-        hidden = _hide_other_objects(sc, pr["objs"])
+        # issue #35：单件隔离走临时只读视图层装置（主层零污染）；装不上才退回对象级 hide_render
+        iso = _CaptureIsolation(sc, pr["objs"], tag="turntable")
         cam_data = bpy.data.cameras.new("BO_TT_CAM")
         cam = bpy.data.objects.new("BO_TT_CAM", cam_data)
         sc.collection.objects.link(cam)
@@ -741,11 +723,15 @@ def blockout_turntable(objects=None, collection=None, name=None, out_dir=None, f
         cam_data.clip_end = 1e4
         sc.camera = cam
         video, sequence, degraded, error, pres, fatal = _tt_render(sc, cam, pr, warnings)
-        if fatal is not None:
-            return fatal
-        return _tt_payload(pr, pres, video, sequence, degraded, error, warnings, t_start)
+        out = fatal if fatal is not None else _tt_payload(
+            pr, pres, video, sequence, degraded, error, warnings, t_start)
+        return out
     except Exception as e:
         return _err("%s: %s" % (type(e).__name__, str(e)[:280]),
                     hint="转台需要已建白模（BO-* 对象）；检查场景/对象名", op="turntable")
     finally:
-        _tt_cleanup(sc, cam, cam_data, hidden, st)
+        record = _tt_cleanup(sc, cam, cam_data, iso, st)
+        if record is not None:
+            warnings.extend(_iso_warnings(record))
+            if out is not None:
+                out["isolation"] = record

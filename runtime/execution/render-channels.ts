@@ -9,6 +9,10 @@
  *   - 这里只做**参数/回执**（纯函数）：命令尾段、CHANNELS 标记解析、verdict 合成、repro；
  *   - 指标本身由 runtime/py/render/channels_impl/metrics.py 在渲染进程内用 numpy 算（无 cv2）；
  *   - 三态判据放在 JS：Python 侧只报每通道 status/metrics/reason，判定集中一处。
+ *
+ * 隔离事实（issue #35 PR2b）：ink 通道为了"只渲线稿"必须隐藏别的对象，Python 侧现在走临时只读
+ * 视图层装置，回执里带 view_layer_isolation / isolation_verdict / isolation_reason。这些字段参与
+ * 三态判定：isolation_verdict != "pass"（含缺事实）→ 整条通道 degraded，绝不静默 pass。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +43,15 @@ export type ChannelName = (typeof CHANNEL_NAMES)[number]
 export type ChannelStatus = 'ok' | 'skipped' | 'error'
 export type ChannelVerdict = 'pass' | 'degraded' | 'fail'
 
+/**
+ * 会"为了只拍这几件而隐藏别人"的通道：只有 ink。
+ *
+ * 这些通道在 Python 侧走临时只读视图层装置（runtime/py/render/view_impl/isolation.py），回执里带
+ * view_layer_isolation / isolation_verdict / isolation_reason。请求了它们却没有这份事实 = 缺证据
+ * （例如老后端、装置没跑），必须 degraded，绝不静默 pass。
+ */
+export const ISOLATING_CHANNELS: readonly string[] = ['ink']
+
 export interface ChannelMetrics {
   foreground_px: number
   coverage: number
@@ -54,6 +67,22 @@ export interface ChannelEntry {
   reason: string | null
 }
 
+/**
+ * 隔离事实（issue #35 PR2 的通道侧）：Python 报了"为了出这张图，谁被怎么藏起来了"。
+ *
+ * verdict 是 Python 侧的三态（iso_verdict）；reported=false 表示回执里根本没有这份事实 ——
+ * 缺事实同样降级，见 isolationGate。
+ */
+export interface ChannelIsolation {
+  reported: boolean
+  verdict: ChannelVerdict | null
+  reason: string | null
+  /** 原样的 view_layer_isolation：通道名 → {device, fallback, path_shift} */
+  channels: Record<string, unknown>
+  /** 这条事实把整条通道降级的原因（null = 没降级） */
+  degraded_reason: string | null
+}
+
 export interface ChannelEvidence extends Record<string, unknown> {
   requested: string[]
   channels: ChannelEntry[]
@@ -62,6 +91,7 @@ export interface ChannelEvidence extends Record<string, unknown> {
   ink_objects: string[]
   frame: number | null
   channels_receipt: 'present' | 'missing' | 'malformed'
+  isolation: ChannelIsolation
 }
 
 export interface ChannelReceipt extends Record<string, unknown> {
@@ -189,16 +219,90 @@ function stringList(raw: unknown): string[] {
   return isArray(raw) ? raw.map((v) => String(v)).filter(Boolean) : []
 }
 
+function asVerdict(raw: unknown): ChannelVerdict | null {
+  return raw === 'pass' || raw === 'degraded' || raw === 'fail' ? raw : null
+}
+
+/** CHANNELS 标记 → 隔离事实；没有任何 isolation 字段时返回 null（"没报"，不是"报通过"）。 */
+function asIsolation(payload: Record<string, unknown>): ChannelIsolation | null {
+  const raw = payload.view_layer_isolation
+  const channels = isRecord(raw) ? raw : {}
+  const verdict = asVerdict(payload.isolation_verdict)
+  const reported = verdict !== null || Object.keys(channels).length > 0
+  if (!reported) return null
+  const reason =
+    payload.isolation_reason === undefined || payload.isolation_reason === null
+      ? null
+      : String(payload.isolation_reason)
+  return { reported, verdict, reason, channels, degraded_reason: null }
+}
+
+interface IsolationGate {
+  reason: string
+}
+
 /**
- * 三态判定：render 底图没了才是 fail；缺通道（skipped/error/没回）一律 degraded。
+ * 隔离事实 → 降级判据：只有明确 pass 才放行。
+ *
+ * 缺事实（请求了 ink 却没有 isolation 字段）= degraded（AGENTS：缺端口/跳过的检查必须是 degraded）；
+ * 有记录没判定（view_layer_isolation 在、isolation_verdict 缺）= degraded；判定不是 pass = degraded。
+ * 这里只产出 degraded，fail 仍由 render 底图缺失那条既有规则决定（isolated 装置 fail 时，通道本身
+ * 也会缺产物 → 落到 skipped/error/missing 的既有口径，不退化成 pass）。
+ */
+function isolationGate(
+  isolation: ChannelIsolation | null,
+  requested: string[],
+): IsolationGate | null {
+  const expected = requested.some((name) => ISOLATING_CHANNELS.includes(name))
+  if (isolation === null) {
+    if (!expected) return null
+    return {
+      reason:
+        '缺隔离事实：请求了会隐藏别人的通道（' +
+        ISOLATING_CHANNELS.join('/') +
+        '），但回执里没有 view_layer_isolation / isolation_verdict',
+    }
+  }
+  if (isolation.verdict === 'pass') return null
+  if (isolation.verdict === null) {
+    return {
+      reason:
+        '缺 isolation_verdict：回执带了 view_layer_isolation 却没有三态判定（按 degraded，不静默 pass）',
+    }
+  }
+  return {
+    reason: isolation.reason || '隔离装置 verdict=' + isolation.verdict + '（degraded 不是通过）',
+  }
+}
+
+function isolationEvidence(
+  isolation: ChannelIsolation | null,
+  gate: IsolationGate | null,
+): ChannelIsolation {
+  return {
+    reported: isolation !== null,
+    verdict: isolation === null ? null : isolation.verdict,
+    reason: isolation === null ? null : isolation.reason,
+    channels: isolation === null ? {} : isolation.channels,
+    degraded_reason: gate === null ? null : gate.reason,
+  }
+}
+
+/**
+ * 三态判定：render 底图没了才是 fail；缺通道（skipped/error/没回）或隔离不干净一律 degraded。
  * degraded ≠ 通过（AGENTS 硬规则），所以 skipped 的 ink 不会把作业写成完成态通过。
  */
-function verdictOf(entries: ChannelEntry[], requested: string[]): ChannelVerdict {
+function verdictOf(
+  entries: ChannelEntry[],
+  requested: string[],
+  gate: IsolationGate | null,
+): ChannelVerdict {
   const render = entries.find((e) => e.name === 'render')
   if (requested.includes('render') && (!render || render.status !== 'ok')) return 'fail'
   if (entries.some((e) => e.status !== 'ok')) return 'degraded'
   const missing = requested.filter((name) => !entries.some((e) => e.name === name))
-  return missing.length > 0 ? 'degraded' : 'pass'
+  if (missing.length > 0) return 'degraded'
+  return gate === null ? 'pass' : 'degraded'
 }
 
 /** 作业 stdout → 回执：先取 CHANNELS 标记再折成回执；没请求通道时返回 null（旧作业不变）。 */
@@ -225,6 +329,7 @@ export function channelReceiptFrom(
     ink_objects: [],
     frame: null,
     channels_receipt: 'missing',
+    isolation: isolationEvidence(null, isolationGate(null, requested)),
   }
   if (!isRecord(payload)) {
     return { verdict: 'degraded', channels: [], evidence: missingReceipt, repro }
@@ -234,6 +339,8 @@ export function channelReceiptFrom(
     .filter((e): e is ChannelEntry => e !== null)
   const missing = requested.filter((name) => !entries.some((e) => e.name === name))
   const receiptState = payload.ok === false ? 'malformed' : 'present'
+  const isolation = asIsolation(payload)
+  const gate = isolationGate(isolation, requested)
   const evidence: ChannelEvidence = {
     requested,
     channels: entries,
@@ -242,7 +349,8 @@ export function channelReceiptFrom(
     ink_objects: stringList(payload.ink_objects),
     frame: Number.isFinite(Number(payload.frame)) ? Number(payload.frame) : null,
     channels_receipt: receiptState,
+    isolation: isolationEvidence(isolation, gate),
     ...(payload.error === undefined ? {} : { error: String(payload.error) }),
   }
-  return { verdict: verdictOf(entries, requested), channels: entries, evidence, repro }
+  return { verdict: verdictOf(entries, requested, gate), channels: entries, evidence, repro }
 }

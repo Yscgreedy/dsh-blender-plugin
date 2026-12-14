@@ -844,9 +844,12 @@ def shapesolve_selftest():
     objs = []
     try:
         bpy.context.scene.unit_settings.scale_length = 0.001
+        # 为什么这里只能对象级（上不了临时视图层装置）：自检要让 _collect_scene_tris 只看见测试盒，
+        # 而那条路读的是 scene.objects 上的 hide_render/hide_viewport —— 视图层的集合 exclude 对它
+        # 完全无效（它不看渲染可见性）。所以保留 try/finally，并在 finally 里逐项写回 before。
         for ob in bpy.context.scene.objects:
             if ob.type == "MESH" and not ob.hide_render:
-                hidden.append(ob)
+                hidden.append((ob, bool(ob.hide_render)))
                 ob.hide_render = True
         import bmesh
         me = bpy.data.meshes.new("__ss_box")
@@ -916,9 +919,9 @@ def shapesolve_selftest():
                     bpy.data.meshes.remove(me2)
             except Exception:
                 pass
-        for ob in hidden:
+        for ob, before in hidden:
             try:
-                ob.hide_render = False
+                ob.hide_render = before          # 原值还原（不是一律 False：本来隐藏的件要回到隐藏）
             except Exception:
                 pass
         if tmp:
