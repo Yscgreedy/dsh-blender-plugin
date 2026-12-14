@@ -138,17 +138,13 @@ def test_ensure_kernel_creates_and_registers_the_module():
 # ────────────────────────────── e：静态唯一性
 
 
-def _py_files():
-    for path in sorted(PY.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        yield path
+def _py_files(source_tree):
+    return source_tree.files(PY)
 
 
-def _source_hits_kernel_name(path):
+def _source_hits_kernel_name(source_tree, path):
     """内核模块名出现在字符串常量里（或任何标识符里）就算一处复制。"""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
+    for node in ast.walk(source_tree.tree(path)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and KERNEL in node.value:
             return node.lineno
         if isinstance(node, ast.Name) and KERNEL in node.id:
@@ -158,25 +154,24 @@ def _source_hits_kernel_name(path):
     return None
 
 
-def test_kernel_module_name_lives_in_exactly_two_files():
+def test_kernel_module_name_lives_in_exactly_two_files(source_tree):
     offenders = {}
-    for path in _py_files():
+    for path in _py_files(source_tree):
         rel = path.relative_to(ROOT).as_posix()
-        line = _source_hits_kernel_name(path)
+        line = _source_hits_kernel_name(source_tree, path)
         if line is not None and rel not in BOOTSTRAP_FILES:
             offenders[rel] = line
     assert offenders == {}, "内核取法只能有一处（kernel_boot.py）：%r" % offenders
 
 
-def test_no_module_rolls_its_own_sys_modules_lookup():
+def test_no_module_rolls_its_own_sys_modules_lookup(source_tree):
     """更细的一条：除了引导件，谁也不许读 sys.modules 里的内核条目。"""
     bad = []
-    for path in _py_files():
+    for path in _py_files(source_tree):
         rel = path.relative_to(ROOT).as_posix()
         if rel in BOOTSTRAP_FILES:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
+        for node in ast.walk(source_tree.tree(path)):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -198,13 +193,13 @@ def _manifest():
         return json.load(fh)
 
 
-def _module_sources(name, domain):
+def _module_sources(source_tree, name, domain):
     """模块自己的文件 + 它的 <name>_impl 包（facade 只是转发，能力声明写在实现里）。"""
-    parts = [(PY / domain / (name + ".py")).read_text(encoding="utf-8")]
+    parts = [source_tree.source(PY / domain / (name + ".py"))]
     impl = PY / domain / (name + "_impl")
     if impl.is_dir():
-        for sub in sorted(impl.rglob("*.py")):
-            parts.append(sub.read_text(encoding="utf-8"))
+        for sub in source_tree.files(impl):
+            parts.append(source_tree.source(sub))
     return chr(10).join(parts)
 
 
@@ -225,14 +220,14 @@ def test_deps_values_use_the_declared_vocabulary():
         assert set(caps) <= vocabulary, (name, caps)
 
 
-def test_deps_declares_what_the_source_actually_asks_for():
+def test_deps_declares_what_the_source_actually_asks_for(source_tree):
     mod = kernel_boot()
     modules = _manifest()["modules"]
     missing = []
     for name, domain in modules.items():
         if name == "kernel_boot":
             continue
-        src = _module_sources(name, domain)
+        src = _module_sources(source_tree, name, domain)
         caps = set(mod.DEPS[name])
         if "require_kit(" in src and "kit" not in caps:
             missing.append((name, "kit"))
@@ -241,8 +236,8 @@ def test_deps_declares_what_the_source_actually_asks_for():
     assert missing == [], missing
 
 
-def test_bootstrap_files_are_the_only_kernel_readers():
+def test_bootstrap_files_are_the_only_kernel_readers(source_tree):
     """kernel_boot.py 自身的实现约束：取法只有 kernel_or_none 一处读 sys.modules。"""
-    source = BOOT_FILE.read_text(encoding="utf-8")
+    source = source_tree.source(BOOT_FILE)
     assert source.count("sys.modules.get(KERNEL_MODULE)") == 1
     assert "def require_kit" in source and "def kernel_or_none" in source and "def ensure_kernel" in source
