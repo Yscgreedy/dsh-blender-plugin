@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 2026-12-14 治理波次：otsu 下沉共享层、worker 侧 see 口径、GUI 不可达的 worker 引导、队列双车道
+
+- **#114 共享纯逻辑层落地**：`runtime/py/core/otsu.py` → `runtime/py/_shared/otsu.py`（非域包，不入
+  `modules.json`），四处调用方改走 `runtime.py._shared.otsu`。`scripts/check-import-boundaries.mjs` 新增
+  「`_shared` 不得反向依赖任何业务域」断言 —— 原来 `geometry|render → core` 的跨域字符串导入让
+  `npm run check:finalization` 在 main 上恒红，这次是收口，不是放宽门禁。
+- **#17 PR1 worker 侧 `blender_see`**：`shading` 改为大小写不敏感并归一到
+  `WIREFRAME|SOLID|MATERIAL|RENDERED`（非法值回 `invalid_params`，不再静默退化成 Workbench 灰模）；
+  worker 新增 `viewpoint="camera"` 通路（用场景相机出图，缺相机回 `see_camera_missing` 而不是退回广角）；
+  `display.shading` / `display.render_aa` 改为出图后无痕还原（原来只还原 `render.*`）。
+- **#31 PR1 GUI 不可达时的 worker 引导**：`addon-unreachable` 与工具回执（`blender_op` /
+  `blender_inspect`）在存在活跃热无头 worker 时附 `available_workers` 与可直接复制的
+  `target="worker:<name>"`；没有 worker 的现场回执逐字节不变。
+- **#35 PR1 队列双车道**：新增 `lane: interactive|heavy`、等待老化（aging）与同车道 Fair-Share，
+  `decision.reason` 扩出 `lane` / `aging` / `fair_share`；`blender_job(action="perf")` 增 `lanes` 与
+  `slots.headless.available`。`DEFAULT_CAPACITY` 数值未动。
+
 ### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
 
 - **判据**：DSH 宿主的 `loadLayeredEnv` 把整个 `DSH_` 前缀当 bootstrap-only，任何 `DSH_*` 写进
