@@ -169,6 +169,10 @@ export const JOB_OUTPUT_SCHEMA = toolOutputSchema({
   jobs: OPEN_ARRAY,
   outputs: OPEN_ARRAY,
   channels: NULLABLE_OBJECT,
+  // issue #15：render pass 回执（manifest 目录：verdict/passes/evidence/repro）。像素数组不在这里。
+  passes: NULLABLE_OBJECT,
+  // #35：作业车道（interactive|heavy），有就透出。
+  lane: NULLABLE_STRING,
 })
 
 export const INSPECT_OUTPUT_SCHEMA = toolOutputSchema(

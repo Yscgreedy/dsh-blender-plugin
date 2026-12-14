@@ -112,6 +112,46 @@ export function normalizeChannels(value: unknown): { channels: ChannelName[] } |
   return { channels: out }
 }
 
+/**
+ * render passes（depth / normal / object_index）：允许列表只在这一处。
+ *
+ * 词表单一来源是 runtime/py/render/passes_impl/passes.json，但宿主层不能 import runtime
+ * 源码，所以这里保留模型面允许列表 —— pass-vocabulary.test.ts 负责与 JSON 逐字对拍。
+ * 不传 passes = 不采 pass 证据（旧行为：命令尾段一个参数都不加）。
+ */
+export const RENDER_PASS_NAMES = ['depth', 'normal', 'object_index'] as const
+export type RenderPassName = (typeof RENDER_PASS_NAMES)[number]
+
+const PASSES_ALLOWED = RENDER_PASS_NAMES.join(' | ')
+
+function isRenderPass(name: string): name is RenderPassName {
+  return (RENDER_PASS_NAMES as readonly string[]).includes(name)
+}
+
+/** 归一化 passes：undefined → [](不采)；string 按逗号分词；未知/空列表/非字符串都是 invalid_params。 */
+export function normalizePasses(value: unknown): { passes: RenderPassName[] } | { error: string } {
+  if (value === undefined || value === null) return { passes: [] }
+  const raw = typeof value === 'string' ? value.split(',') : value
+  if (!Array.isArray(raw))
+    return {
+      error: 'passes 只认字符串数组（如 ["depth"]；也收逗号分隔字符串），收到 ' + typeof value,
+    }
+  const out: RenderPassName[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string')
+      return {
+        error: 'passes 每项都必须是 pass 名（收到 ' + typeof item + '）；允许：' + PASSES_ALLOWED,
+      }
+    const name = item.trim()
+    if (!name) continue
+    if (!isRenderPass(name))
+      return { error: '未知的 render pass：' + name + '；允许：' + PASSES_ALLOWED }
+    if (!out.includes(name)) out.push(name)
+  }
+  if (out.length === 0) return { error: 'passes 不能是空列表；允许：' + PASSES_ALLOWED }
+  return { passes: out }
+}
+
 const RENDER_KEYS = [
   'file',
   'output',
@@ -126,6 +166,11 @@ const RENDER_KEYS = [
   'compute_device_type',
   // Q-5：render 唯一放行的脚本钩子（渲染前跑一次的场景准备）。漏在这里 = 静默丢弃。
   'pre_script',
+  // #35：车道与质检标记。漏在这里 = 静默丢弃 → QC 快车道从工具面不可达。
+  'lane',
+  'qc',
+  'preview',
+  'draft',
 ]
 const HEADLESS_KEYS = [
   'script',
@@ -150,6 +195,11 @@ const HEADLESS_KEYS = [
   'hard_exit',
   'gpu',
   'run_id',
+  // #35：headless 也放行车道与质检标记（显式 lane=heavy 才让脚本活排到最后）。
+  'lane',
+  'qc',
+  'preview',
+  'draft',
 ]
 const ACTIONS = ['submit', 'status', 'wait', 'collect', 'cancel', 'list', 'perf', 'tune', 'help']
 
@@ -303,10 +353,16 @@ function submitPayload(rawArgs: Record<string, unknown>): Record<string, unknown
     const channels = normalizeChannels(args.channels)
     if ('error' in channels) return channels.error
     payload.channels = channels.channels
+    // render passes：默认不采（不传就不加尾段），非法值 invalid_params 并还回允许列表。
+    const passes = normalizePasses(args.passes)
+    if ('error' in passes) return passes.error
+    if (passes.passes.length > 0) payload.passes = passes.passes
     return payload
   }
   if (args.channels !== undefined)
     return 'channels 只对 kind=render 有效（headless 跑脚本，没有通道回执）：删掉 channels 或改用 kind=render'
+  if (args.passes !== undefined)
+    return 'passes 只对 kind=render 有效（headless 跑脚本，没有 pass manifest）：删掉 passes 或改用 kind=render'
   if (!present(args.script) && !present(args.script_file) && !present(args.file))
     return 'headless 需要 script / script_file / file 之一'
   for (const k of HEADLESS_KEYS) if (present(args[k])) payload[k] = args[k]
