@@ -479,6 +479,13 @@ export function formatList(
   return lines.join(LF)
 }
 
+/** 一个实例池的读数：limit=0 是"未设上限"，此时 available 写 unlimited（不是 0）。 */
+function poolText(pool: Record<string, unknown>): string {
+  const available =
+    pool.available === null || pool.available === undefined ? 'unlimited' : text(pool.available)
+  return 'used=' + text(pool.used ?? 0) + '/' + text(pool.limit ?? 0) + ' available=' + available
+}
+
 export function formatPerf(perf: Record<string, unknown>): string {
   const byState = asRecord(perf.byState)
   const slots = asRecord(perf.slots)
@@ -488,6 +495,7 @@ export function formatPerf(perf: Record<string, unknown>): string {
   const interactive = asRecord(lanes.interactive)
   const heavy = asRecord(lanes.heavy)
   const headless = asRecord(slots.headless)
+  const pools = asRecord(perf.pools)
   const lines = [
     'RUN perf · pending=' + text(perf.pending),
     'byState  ' +
@@ -520,6 +528,15 @@ export function formatPerf(perf: Record<string, unknown>): string {
       text(headless.available ?? 0),
     'oldestQueuedAt ' + iso(perf.oldestQueuedAt),
   ]
+  // #31 PR2 增量：两种实例池各自的名额（GUI 池 / 无头 worker 池），与上面的 slots 不是同一维度。
+  // 池读数缺失的老载荷不出这一行 —— 增量不改旧文本。
+  if (Object.keys(pools).length)
+    lines.push(
+      'pools    virtual-gui ' +
+        poolText(asRecord(pools.virtualGui)) +
+        ' · headless ' +
+        poolText(asRecord(pools.headless)),
+    )
   return lines.join(LF)
 }
 

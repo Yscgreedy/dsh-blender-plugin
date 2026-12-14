@@ -13,6 +13,7 @@ import { inputPathBaseList, resolveExistingInput } from '../../execution/input-p
 import { buildLocalOpJob } from '../../execution/local-op/index.js'
 import { channelsPostlude } from '../../execution/render-channels.js'
 import { buildRenderConfig, renderConfigPrelude } from '../../execution/render-config.js'
+import { passesPostlude, passesPreRender } from '../../execution/render-passes.js'
 import { headlessDevicePrelude } from '../../execution/render-device.js'
 import type { JobRecord } from './types.js'
 
@@ -311,10 +312,13 @@ export function buildJobArgs(job: JobRecord, tempDir: string): BuiltJobArgs {
     }
     const renderParams = { ...params, output }
     args.push(...renderEntryArgs(params, tempDir, renderParams))
+    // issue #15：passes 前段必须赶在渲染之前（渲染进程要先知道采哪几个 pass、落哪）；
+    // 没传 passes 时 passesPreRender 返回 []，argv 与接线之前逐字一致。
+    args.push(...passesPreRender(renderParams, outdir))
     const frames = frameRange(params)
     if (frames) args.push('-s', String(frames.start), '-e', String(frames.end), '-a')
-    // render channels：-a 之后追加一次 numpy 收尾（没传 channels 时一个参数都不加）
-    args.push(...channelsPostlude(renderParams, outdir))
+    // render channels / passes：-a 之后各追加一次 numpy 收尾（没传时两者都不加参数）
+    args.push(...channelsPostlude(renderParams, outdir), ...passesPostlude(renderParams, outdir))
     if (output && !output.endsWith('/') && !output.endsWith('\\'))
       ensureRenderDir(path.dirname(output), output)
     return {

@@ -19,6 +19,7 @@ import {
   type RenderConfigFailure,
 } from '../../execution/render-config.js'
 import { parseRenderDeviceMarker } from '../../execution/render-device.js'
+import { passReceiptFor } from '../../execution/render-passes.js'
 import { buildJobArgs, ensureDir, workRoot } from './job-args.js'
 import type { Prepared } from './job-args.js'
 import type { JobExecutionResult, JobExecutor, JobHandle, JobRecord } from './types.js'
@@ -315,7 +316,7 @@ export class SpawnJobExecutor implements JobExecutor {
         // issue #19：前置参数失败的标记优先于退出码；超时仍然是最具体的失败。
         const configFailure = job.kind === 'render' ? parseRenderConfigError(logs.stdout) : null
         const headless = job.kind === 'headless' ? parseHeadless(logs.stdout) : null
-        const parsed =
+        const receipt: Record<string, unknown> | undefined =
           job.kind === 'headless'
             ? headless === null && device === null
               ? undefined
@@ -326,6 +327,12 @@ export class SpawnJobExecutor implements JobExecutor {
             : render || device
               ? { ...(render || {}), ...(device ? { applied: device } : {}) }
               : undefined
+        // issue #15：passes 回执**嵌成对象**（parsed.passes），绝不摊平 ——
+        // channelReceiptFor 的 verdict/evidence/repro 已经平铺在 parsed 上，摊平 pass 回执
+        // 会撞键；presenter 的 formatPasses 读的正是 parsed.passes 这一格。
+        // 没请求 passes 时 passReceiptFor 返回 null：parsed 连键都不多一个（旧作业不变）。
+        const passes = job.kind === 'render' ? passReceiptFor(job.params, logs.stdout) : null
+        const parsed = passes === null ? receipt : { ...(receipt || {}), passes }
         resolve({
           exitCode,
           signal,
