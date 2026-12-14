@@ -8,12 +8,13 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 PY_DIR = ROOT / "runtime" / "py"
-CORE_DIR = PY_DIR / "core"
+CORE_DIR = PY_DIR / "core"  # `import kit` 的 sys.path 入口
+SHARED_DIR = PY_DIR / "_shared"  # `_shared.otsu` 回退导入的 sys.path 入口
 
 
 def _load_callers():
     """Import callers lazily at test execution time so pytest collection does not pre-populate sys.modules."""
-    for _p in (str(ROOT), str(PY_DIR), str(CORE_DIR)):
+    for _p in (str(ROOT), str(PY_DIR), str(CORE_DIR), str(SHARED_DIR)):
         if _p not in sys.path:
             sys.path.insert(0, _p)
     if "bpy" not in sys.modules:
@@ -23,7 +24,7 @@ def _load_callers():
 
         sys.modules["dsh_kernel_boot"] = kernel_boot
     import kit  # noqa: F401
-    from runtime.py.core.otsu import otsu_threshold
+    from runtime.py._shared.otsu import otsu_threshold
     from runtime.py.geometry import shapesolve
     from runtime.py.render.imgtools_impl import common as img_common
     from runtime.py.render.qc_impl import align as qc_align
@@ -73,7 +74,7 @@ def test_high_key_low_contrast_bimodal():
     assert 0.80 < img_common._otsu(img) < 0.96
 
 
-def test_all_four_callers_delegate_to_core_otsu():
+def test_all_four_callers_delegate_to_shared_otsu():
     otsu_threshold, shapesolve, img_common, qc_align, vr_image = _load_callers()
     for mod in (shapesolve, img_common, qc_align, vr_image):
         assert mod.otsu_threshold is otsu_threshold

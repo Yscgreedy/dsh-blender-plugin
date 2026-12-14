@@ -4,9 +4,9 @@ from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 s
 import importlib
 
 try:
-    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("runtime.py._shared.otsu").otsu_threshold
 except ImportError:
-    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("_shared.otsu").otsu_threshold
 
 
 def _bbox(mask):
@@ -81,7 +81,7 @@ def qc_align_iou(ref_srgb, ref_mask, render_rgba, pad_frac=0.05):
 def _otsu(vals, bins=64):
     """Otsu 阈值（动态上界 = 输入最大值）；空输入 / 全零返回 0.0。
 
-    实现已收敛到 core/otsu.py（全仓唯一一份）：值域仍按输入动态给到 [0, hi)，
+    实现已收敛到 _shared/otsu.py（全仓唯一一份）：值域仍按输入动态给到 [0, hi)，
     这样"到背景色距离"这类没有固定量纲的输入不会被 0..1 直方图粗化。
     """
     v = np.asarray(vals, dtype=np.float32).ravel()

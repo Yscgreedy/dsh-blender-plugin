@@ -22,6 +22,8 @@ with open(MANIFEST_FILE, encoding="utf-8") as _fh:
 DOMAINS = {d: [n for n, dom in MANIFEST["modules"].items() if dom == d] for d in MANIFEST["domains"]}
 ALL_MODULES = [n for names in DOMAINS.values() for n in names]
 DOMAIN_NAMES = tuple(MANIFEST["domains"])
+#: 共享纯逻辑层（不是域，不进 modules.json；#114 起 otsu 住在这里）
+SHARED_PKG = "_shared"
 
 
 def _parse(path):
@@ -44,7 +46,13 @@ def test_no_flat_runtime_modules():
 
 def test_domain_packages_and_real_files():
     assert os.path.isfile(os.path.join(PY, "__init__.py"))
-    assert sorted(d for d in os.listdir(PY) if os.path.isdir(os.path.join(PY, d)) and d != "__pycache__") == sorted(DOMAINS)
+    subdirs = sorted(
+        d for d in os.listdir(PY)
+        if os.path.isdir(os.path.join(PY, d)) and d not in ("__pycache__", SHARED_PKG)
+    )
+    assert subdirs == sorted(DOMAINS), subdirs
+    # _shared 是域目录之外的纯逻辑包：必须真存在且有 __init__.py（否则 runtime.py._shared.otsu 导入不到）
+    assert os.path.isfile(os.path.join(PY, SHARED_PKG, "__init__.py")), SHARED_PKG
     for dom, names in DOMAINS.items():
         d = os.path.join(PY, dom)
         assert os.path.isdir(d), d
@@ -181,7 +189,7 @@ def test_modules_manifest_is_single_source():
     """modules.json 唯一清单，paths.ts / offline_bootstrap.py 都读它。"""
     assert MANIFEST["version"] >= 1
     assert MANIFEST["domains"] == ["core", "geometry", "assembly", "render", "export"]
-    assert len(MANIFEST["modules"]) == len(set(MANIFEST["modules"])) == 51
+    assert len(MANIFEST["modules"]) == len(set(MANIFEST["modules"])) == 50
     for name, dom in MANIFEST["modules"].items():
         assert dom in MANIFEST["domains"], (name, dom)
         p = os.path.join(PY, dom, name + ".py")

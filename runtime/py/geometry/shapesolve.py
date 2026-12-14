@@ -37,12 +37,12 @@ import numpy as np
 from dsh_kernel_boot import kernel_or_none, require_kit
 
 try:
-    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("runtime.py._shared.otsu").otsu_threshold
 except ImportError:
     _PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     if _PY_ROOT not in sys.path:
         sys.path.insert(0, _PY_ROOT)
-    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("_shared.otsu").otsu_threshold
 
 SHAPESOLVE_VERSION = 1
 MASK_MODES = ("auto", "alpha", "otsu", "luma")
@@ -206,7 +206,7 @@ def _norm_objective(raw):
 def _otsu_threshold(lum):
     """Otsu 阈值（0..1），直方图 256 档；空图 / 常数图返回 None。
 
-    实现已收敛到 core/otsu.py（全仓唯一一份）；平台并列取中位 bin 中心，
+    实现已收敛到 _shared/otsu.py（全仓唯一一份）；平台并列取中位 bin 中心，
     旧 argmax 在干净双峰图上会落到平台最左端（阈值≈0 ⇒ 掩膜退化）。
     """
     arr = np.asarray(lum, dtype=np.float64)

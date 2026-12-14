@@ -4,9 +4,9 @@ from .common import *  # noqa: F401,F403  # common 负责把 runtime/py 放进 s
 import importlib
 
 try:
-    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("runtime.py._shared.otsu").otsu_threshold
 except ImportError:
-    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("_shared.otsu").otsu_threshold
 
 # ────────────────────────────── 读写图 / 掩膜 ──────────────────────────────
 def _srgb_from_linear(rgb):
@@ -67,7 +67,7 @@ def _bg_from_border(srgb):
 
 
 def _otsu(vals):
-    """Otsu 阈值（0..1，超界值 clip）；空图 / 单色图返回 0.10 地板。实现见 core/otsu.py。"""
+    """Otsu 阈值（0..1，超界值 clip）；空图 / 单色图返回 0.10 地板。实现见 _shared/otsu.py。"""
     return float(otsu_threshold(vals, bins=256, value_range=(0.0, 1.0), empty_default=0.10, clip=True))
 
 
