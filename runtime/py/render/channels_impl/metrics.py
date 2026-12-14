@@ -17,6 +17,8 @@
 import json
 import os
 import re
+import sys
+import types
 
 import numpy as np
 
@@ -264,8 +266,34 @@ def _ink_objects(scene):
     return ink_object_names(names)
 
 
+_ISO_MODULE = "dsh_view_isolation"
+
+
+def _isolation():
+    """隔离装置（render/view_impl/isolation.py）：两条加载路都要能拿到它。
+
+    本模块在 "-a 之后的收尾片段" 里是按 __file__ 直接 exec 的（没有包上下文），相对 import 不可用；
+    装置本身顶层不 import bpy、只依赖标准库，所以按文件加载在两条路上都成立。
+    """
+    module = sys.modules.get(_ISO_MODULE)
+    if module is not None:
+        return module
+    path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                         "..", "view_impl", "isolation.py"))
+    module = types.ModuleType(_ISO_MODULE)
+    module.__dict__["__file__"] = path
+    with open(path, encoding="utf-8") as fh:
+        exec(compile(fh.read(), path, "exec"), module.__dict__)
+    sys.modules[_ISO_MODULE] = module
+    return module
+
+
 def _hide_others(scene, ink_names):
-    """只留 ink 对象参与渲染，返回 [(对象名, 原 hide_render)] 供还原。"""
+    """**旧路径（只在隔离装置装不上时用）**：只留 ink 对象参与渲染，返回 [(对象名, 原 hide_render)]。
+
+    这条路改的是对象的 hide_render（全局渲染可见性）：issue #35 的撞车就出在这里 —— 同进程另一个
+    子代理在这期间渲整机会拍到缺件。保留它只作为"临时层建不出来"时的降级，回执里会标 degraded。
+    """
     saved = []
     for ob in scene.objects:
         if ob.name in ink_names:
@@ -275,20 +303,81 @@ def _hide_others(scene, ink_names):
     return saved
 
 
-def _ink_png(scene, channel_dir, frame, ink_names):
-    """ink 通道：只渲 ink 对象 + Freestyle 线稿（无 ink 对象时调用方直接 skipped）。"""
-    path = _channel_path(channel_dir, "ink", frame)
-    saved = _hide_others(scene, ink_names)
+def _restore_hide_others(scene, saved):
+    """把 _hide_others 改过的 hide_render 逐项还原并核对（没还回去的列进 mismatches）。"""
+    mismatches = []
+    for name, hidden in saved:
+        ob = scene.objects.get(name) if hasattr(scene.objects, "get") else None
+        if ob is None:
+            mismatches.append({"name": name, "error": "对象已不在场景里（跳过还原）"})
+            continue
+        try:
+            ob.hide_render = hidden
+            if bool(ob.hide_render) != bool(hidden):
+                mismatches.append({"name": name, "before": bool(hidden), "after": bool(ob.hide_render)})
+        except Exception as exc:
+            mismatches.append({"name": name, "error": "%s: %s" % (type(exc).__name__, str(exc)[:120])})
+    return {"ok": not mismatches, "mismatches": mismatches, "objects": len(saved)}
+
+
+def _find_rendered(path):
+    """渲染写出去了、但文件名不是我们要的那个（多视图层的输出命名差异）：目录里找唯一候选。"""
+    folder = os.path.dirname(os.path.abspath(path)) or "."
+    name = os.path.basename(path)
+    stem = os.path.splitext(name)[0]
     try:
-        return _render_still(scene, path, transparent=True, freestyle=True)
+        names = sorted(entry for entry in os.listdir(folder)
+                       if entry != name and entry.startswith(stem) and entry.endswith(".png"))
+    except OSError:
+        return None
+    return os.path.join(folder, names[0]) if len(names) == 1 else None
+
+
+def _settle_render_path(rendered, wanted, record):
+    """核对产物路径：写偏了就收下唯一候选并标 degraded；找不到就原样返回（下游报 skipped，不编造）。"""
+    if rendered and os.path.exists(rendered):
+        return rendered
+    found = _find_rendered(wanted)
+    if found:
+        record["path_shift"] = {"requested": wanted, "actual": found,
+                                "why": "渲染写出的文件名不是 requested（多视图层/输出命名差异），已按唯一候选收下"}
+        return found
+    return rendered or wanted
+
+
+def _ink_png(scene, channel_dir, frame, ink_names, evidence=None):
+    """ink 通道：只渲 ink 对象 + Freestyle 线稿（无 ink 对象时调用方直接 skipped）。
+
+    隔离走**临时只读视图层**（render/view_impl/isolation.py），不再直接改主层的可见性：
+      - 集合级：与 ink 对象无关的集合在临时层上整棵排除 —— 主 ViewLayer 的 exclude 一个都不动，
+        所以同进程另一个子代理的整机渲染不会拍到"缺件"；
+      - 对象级残余：和 ink 对象挤在同一个集合里的对象没法靠排除集合藏（排掉会连 ink 对象一起排掉），
+        而 Blender 没有"按层隐藏单个对象"的渲染开关（渲染可见性 = 每层集合 exclude + 全局
+        hide_render），只能临时改 hide_render —— 由装置保存/还原并逐项核对；
+      - 装置装不上（ok:false，例如没有 scene.view_layers）：退回 _hide_others 的对象级路径，
+        回执里标 degraded，绝不静默当成 pass。
+    """
+    path = _channel_path(channel_dir, "ink", frame)
+    iso = _isolation()
+    state = iso.iso_begin(keep=list(ink_names), tag="ink", scene=scene)
+    record = {"device": iso.iso_receipt(state), "fallback": None, "path_shift": None}
+    try:
+        if state.get("ok"):
+            rendered = _render_still(scene, path, transparent=True, freestyle=True)
+        else:
+            saved = _hide_others(scene, ink_names)
+            try:
+                rendered = _render_still(scene, path, transparent=True, freestyle=True)
+            finally:
+                record["fallback"] = _restore_hide_others(scene, saved)
+        return _settle_render_path(rendered, path, record)
     finally:
-        for name, hidden in saved:
-            ob = scene.objects.get(name)
-            if ob is not None:
-                ob.hide_render = hidden
+        record["device"] = iso.iso_end(state)
+        if evidence is not None:
+            evidence.setdefault("isolations", {})["ink"] = record
 
 
-def _channel_image(scene, name, channel_dir, frame, ink_names, transparent_path):
+def _channel_image(scene, name, channel_dir, frame, ink_names, transparent_path, evidence=None):
     """按通道名出图 → (path, rgba)；出不了图就返回 None（回执里记 error/skipped）。"""
     if name == "render":
         path = _beauty_path(scene, frame)
@@ -297,12 +386,45 @@ def _channel_image(scene, name, channel_dir, frame, ink_names, transparent_path)
     elif name == "ink":
         if not ink_names:
             return None
-        path = _ink_png(scene, channel_dir, frame, ink_names)
+        path = _ink_png(scene, channel_dir, frame, ink_names, evidence)
     else:
         return None
     if not path or not os.path.exists(path):
         return None
     return path, _load_rgba(path)
+
+
+def isolation_verdict(isolations):
+    """隔离回执 → (verdict, reason)：装置 fail / 退出不干净 / 退回对象级 / 产物路径漂移 都不许算 pass。
+
+    三态口径：
+      fail     装置装不上、也没别的路可退（这张通道本来就不该出图，下游会记 skipped/error）
+      degraded 装置装不上但退回了对象级（原值已核对还原），或装置退出不干净/产物路径漂移
+      pass     装置装上、干净退出、产物落在预期路径
+    """
+    items = list((isolations or {}).values())
+    hard_fail, soft = False, []
+    for item in items:
+        device = item.get("device") or {}
+        verdict = str(device.get("verdict"))
+        fallback = item.get("fallback")
+        if verdict == "fail" and fallback is None:
+            hard_fail = True
+        if verdict != "pass":
+            soft.append(str(device.get("reason") or "隔离装置没装上/退出不干净"))
+        if fallback is not None:
+            soft.append("隔离装置装不上，退回对象级 hide_render（原值已核对还原）")
+        if item.get("path_shift"):
+            soft.append(str(item["path_shift"].get("why")))
+    unique = []
+    for text in soft:
+        if text and text not in unique:
+            unique.append(text)
+    if hard_fail:
+        return "fail", "；".join(unique) or None
+    if not unique:
+        return "pass", None
+    return "degraded", "；".join(unique)
 
 
 def run_channels(spec=None):
@@ -318,13 +440,21 @@ def run_channels(spec=None):
     if any(name in ("alpha", "mask") for name in requested):
         transparent_path = _transparent_png(scene, channel_dir, frame)
     images = {}
+    evidence = {}
     for name in requested:
         try:
-            pair = _channel_image(scene, name, channel_dir, frame, ink_names, transparent_path)
+            pair = _channel_image(scene, name, channel_dir, frame, ink_names, transparent_path, evidence)
         except Exception:
             pair = None
         if pair is not None:
             images[name] = pair
     out = receipt(requested, images, ink_names, frame)
     out["outdir"] = channel_dir
+    isolations = evidence.get("isolations") or {}
+    if isolations:
+        # issue #35：只读出图的临时层隔离要不要标 degraded，判据集中在一个纯函数里（三态，不静默）
+        verdict, reason = isolation_verdict(isolations)
+        out["view_layer_isolation"] = isolations
+        out["isolation_verdict"] = verdict
+        out["isolation_reason"] = reason
     return out

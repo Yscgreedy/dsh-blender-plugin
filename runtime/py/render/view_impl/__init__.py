@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Implementation package for view.py; public facade keeps the original module path."""
-from . import api, capture, common, diag, gui, host, matrices, readback
+from . import api, capture, common, diag, gui, host, isolation, matrices, readback
 
 __all__ = []
-for _module in (common, readback, matrices, diag, capture, gui, host, api):
+for _module in (common, readback, matrices, diag, capture, gui, host, isolation, api):
     for _name, _value in vars(_module).items():
         if _name.startswith("__"):
             continue

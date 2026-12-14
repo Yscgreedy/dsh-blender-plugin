@@ -13,6 +13,52 @@ from .inspection import INSPECTION_MODE, inspection_plan
 from .parts import _legend_line_count, _parts_override, _parts_restore, _write_parts_legend
 
 
+def _hide_scene_lights(sc, hidden_lights):
+    """临时屏蔽场景灯（inspection / lights_mode="only"）：逐个存原值再隐藏，返回条数。
+
+    为什么这一层**不能**上临时视图层（issue #35 里唯一保留的对象级点位）：Blender 的渲染可见性
+    只有两种 —— 每层集合 exclude，或对象 hide_render（全局）。灯常常和要拍的几何挤在同一个集合里，
+    把集合排掉会把形体一起排掉；而"按层隐藏单个对象"的渲染开关并不存在。所以只能改对象属性，
+    但因此**必须**逐项存原值 + 退出回读核对（_restore_scene_lights）：旧实现退出时统一写
+    hide_render = False，会把调用方本来隐藏的灯点亮（等于污染场景，而且是静默的）。
+    """
+    count = 0
+    for ob in list(getattr(sc, "objects", None) or ()):
+        if getattr(ob, "type", None) != "LIGHT":
+            continue
+        before = bool(getattr(ob, "hide_render", False))
+        if before:
+            continue                                   # 本来就是隐藏的：不碰，也别记进还原表
+        try:
+            ob.hide_render = True
+        except Exception:
+            continue
+        if bool(getattr(ob, "hide_render", False)):
+            hidden_lights.append((str(getattr(ob, "name", "")), ob, before))
+            count += 1
+    return count
+
+
+def _restore_scene_lights(hidden_lights):
+    """把临时隐藏的灯逐项还原成进入前的值并回读核对（没还回去的进 failed，不许静默）。"""
+    items, failed = [], []
+    for name, ob, before in list(hidden_lights or ()):
+        after, error = None, None
+        try:
+            ob.hide_render = before
+            after = bool(getattr(ob, "hide_render", None))
+        except Exception as exc:
+            error = "%s: %s" % (type(exc).__name__, str(exc)[:120])
+        ok = (after == before and error is None)
+        item = {"name": name, "before": before, "after": after, "ok": ok}
+        if error:
+            item["error"] = error
+        items.append(item)
+        if not ok:
+            failed.append(name)
+    return {"ok": not failed, "objects": items, "failed": failed, "count": len(items)}
+
+
 def _qv_scene(st):
     a, css, hidden_lights, lights_cfg, lights_mode = (
         st["a"], st["css"], st["hidden_lights"], st["lights_cfg"], st["lights_mode"])
@@ -41,18 +87,14 @@ def _qv_scene(st):
         # 世界用**副本**（原 world 一个字段都不动），灯挂进 rig —— 两者都在 _qv_restore 里逐项还原并核对。
         if insp_mode:
             world_state = _world_set_gray(sc, insp_plan["background"])
-            for ob in list(sc.objects):
-                if ob.type == "LIGHT" and not ob.hide_render:
-                    ob.hide_render = True
-                    hidden_lights.append(ob)
+            # 屏蔽场景灯只能走对象级（灯常与几何同集合，排集合会连形体一起排掉）——
+            # 原值存在 hidden_lights 里，_qv_restore 逐项还原并核对。
+            _hide_scene_lights(sc, hidden_lights)
             rig = _add_sun(insp_plan["lights"])
         # 三点光（只在本进程内临时建）
         elif lights_cfg and lights_mode != "off":
             if lights_mode == "only":
-                for ob in list(sc.objects):
-                    if ob.type == "LIGHT" and not ob.hide_render:
-                        ob.hide_render = True
-                        hidden_lights.append(ob)
+                _hide_scene_lights(sc, hidden_lights)
             rig = _add_rig(0.0, lights_cfg)
         # 临时相机
         cam_data = bpy.data.cameras.new("DSH_QC_CAM")
@@ -445,11 +487,9 @@ def _qv_restore(st):
                     bpy.data.cameras.remove(cd, do_unlink=True)
                 except Exception:
                     pass
-            for ob in hidden_lights:
-                try:
-                    ob.hide_render = False
-                except Exception:
-                    pass
+            # issue #35：场景灯的临时隐藏是对象级（集合级做不到，见 _hide_scene_lights），
+            # 所以退出必须逐项还原成进入前的值并核对；旧代码统一写 False 会点亮本来隐藏的灯。
+            lights_restore = _restore_scene_lights(hidden_lights)
             sc.camera = saved["camera"]
             rs = sc.render
             rs.resolution_x = saved["res_x"]
@@ -522,6 +562,7 @@ def _qv_finish_checks(st):
         st["lock_res"], st["parts_enabled"], st["parts_info"], st["pc_restore"], st["scope_warnings"])
     stopped_early, t0, vt_restore = st["stopped_early"], st["t0"], st["vt_restore"]
     world_restore = st.get("world_restore")      # v3.3.1（C5）
+    lights_restore = st.get("lights_restore")     # issue #35：场景灯的对象级还原核对
     try:
         # ---- v0.8.10（D1）：临时资源泄漏自检
         db_delta = {}
@@ -549,6 +590,13 @@ def _qv_finish_checks(st):
             if err is None:
                 err = {"error": "view_transform 还原核对失败（场景色彩变换与渲染前不同，先检查再继续出图）",
                        "view_transform_restore": vt_restore}
+        # ---- issue #35：灯的临时隐藏没还原回去（本来隐藏的灯被点亮）= 场景被污染 → 不静默成功
+        if lights_restore is not None and not lights_restore.get("ok"):
+            scope_warnings.append("场景灯 hide_render 还原**没通过核对**：%s"
+                                  % ", ".join(lights_restore.get("failed") or []))
+            if err is None:
+                err = {"error": "场景灯 hide_render 还原核对失败（本来隐藏的灯可能被点亮，先检查再继续出图）",
+                       "lights_restore": lights_restore}
         # ---- v3.3.1（C5）：inspection 的临时 world 没清干净 = 场景被污染 → 同样不静默成功
         if world_restore is not None and not world_restore.get("ok"):
             scope_warnings.append("inspection 世界还原**没通过核对**：%s"
@@ -596,6 +644,7 @@ def _qv_finish_out(st):
         st["views_from"], st["vlist"], st["vt_before"], st["vt_mode"], st["vt_raw"])
     vt_restore, vt_target, vt_used, warmup_info, within = (
         st["vt_restore"], st["vt_target"], st["vt_used"], st["warmup_info"], st["within"])
+    lights_restore = st.get("lights_restore")     # issue #35：场景灯的对象级还原核对
     try:
         out = {"ok": err is None and len(entries) > 0,
                "version": QC_RENDER_VERSION,
@@ -631,6 +680,8 @@ def _qv_finish_out(st):
                "view_transform_assigned": (str(vt_target) if vt_target is not None else None),
                "view_transform_scene": (str(vt_before) if vt_before is not None else None),
                "view_transform_restore": vt_restore,
+               # ---- issue #35：场景灯的临时隐藏只能对象级（集合级做不到），这里给逐项还原核对
+               "lights_restore": lights_restore,
                # ---- v0.9.1（E1）：渲染锁（holder/waited_ms/acquired/stale_broken/path —— 计时口径可审计）
                "lock": lock_line, "lock_dir": os.path.dirname(os.path.dirname(lock_path)),
                "view_group_of": dict((str(v.get("name")), VIEW_GROUP_OF.get(str(v.get("name")))) for v in vlist

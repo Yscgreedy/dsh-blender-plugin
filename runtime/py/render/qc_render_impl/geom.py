@@ -17,6 +17,12 @@ def _md5(path):
 # ---------------------------------------------------------------- 目标 AABB + 取景
 
 def _collect_objs(names=None):
+    """取景/配色参与的对象（**只读**：只读 hide_render/visible_get 判定，不写任何可见性）。
+
+    issue #35：这里的 hide_render 只是读取；"为拍单件而隐藏别人"必须走
+    render/view_impl/isolation.py 的临时 ViewLayer —— 在这里改对象属性就是主层污染，
+    同进程另一个子代理的整机渲染会拍到缺件的假图。
+    """
     scn = bpy.context.scene
     skipped = {"hidden": 0, "empty": 0, "missing": []}
     objs = []
