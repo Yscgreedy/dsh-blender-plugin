@@ -1,5 +1,12 @@
 # Proposal
 
+> **状态（2026-12-14 审计）：proposal-only，未实施，未纳入任何 release。**
+> 正文保留写作时的快照；下面三处事实基准已变，读正文时按现状换算：
+>
+> - 作业入口是 `blender_job`（正文里的 `run` 是 3.1 期的旧名）；`see` / `op` 的公开名是 `blender_see` / `blender_op`。
+> - 模型工具面是 **7 个**（`blender_tx` 已独立），不是正文说的 6 个：`capability.lock.json` 的 `tools_count=7`。
+> - 「`openspec/specs/` 为空」已不成立：现有 8 份规格，含 `blender-job-queue` / `blender-tool-surface`。
+
 ## Why
 
 3.1 的 `see` 只返回 8-bit RGB 预览，`watch` 吸收进 `see` 后也只保留“帧 + hash”的能力；`op` 里的 imgtools 是纯 bpy + numpy，能测轮廓、尺寸、颜色和简单差分，但拿不到最终渲染的精确深度、法线、对象可见性，也无法做像素级运动/时序分析。结果是 agent 面对“这个画面里前后关系是什么、哪个物体被遮挡、这段动画有没有抖动/穿帮”时只能靠看图猜，缺少可复核的数字证据。

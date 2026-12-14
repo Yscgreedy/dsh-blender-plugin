@@ -1,5 +1,17 @@
 # plan-op-dispatch Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> 本 spec 的 parity 判据仍按原文执行；只修调用名。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| 调用名 `blender_rt_plan(op=...)` | `blender_op(op=...)`（catalog 名不变：`qc_compare_auto` / `qc_align_iou` / `qc_render_views` 都在当前 283 个 op 里） |
+| `config/contracts.json` 的 `hostOps` / parity 门禁 | 现状以 `node scripts/check-parity.mjs` 与 `config/contracts.json` 为准，未在本次审计中改动 |
+
 ## Purpose
 plan catalog 是 plan op 的对外契约。本 capability 让该契约可被机械验证：目录声明的每个 op 都能通过其声明入口解析到真实的 Python 分派键，链接层不得把不可分派的 op 当作"已知漂移"放过，worker/无头入口与主入口保持同一 API 与 preload。
 

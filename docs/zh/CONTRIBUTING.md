@@ -56,8 +56,10 @@ AGENTS.md 说明各层怎么拼在一起、什么算“装好了”，以及命�
 定义一次。请使用那里的命令，不要从更旧的文档里抄变体。正常 clone 已不再携带 `lib/`，本地跑后端前
 需要先构建。
 
-Blender 侧：从 release 的 zip 安装 addon，启用并点 **Connect**。只有 `doctor` 返回 `kind=ok`
-（GUI 路线），或 worker 加 `see` 能返回一帧图（纯无头路线），才算装好。
+Blender 侧：从 release 的 zip 安装 addon 并启用 —— addon 会自己拨 Gateway（auto-start），
+**Connect** 只用于点过 **Stop** 之后重新拨号。只有 `doctor` 返回 `kind=ok`（GUI 路线），或
+`blender_job(action="submit", kind="headless")` 后接 `wait`/`collect` 能取回作业与产物
+（纯无头路线），才算装好。
 
 ## 仓库结构
 
@@ -69,6 +71,7 @@ Blender 侧：从 release 的 zip 安装 addon，启用并点 **Connect**。只�
 | `extension/` | Blender addon 包——唯一受支持的 addon |
 | `skills/` | 随包的 `blender-modeling` skill，自动注册 |
 | `tests/` | 单元、集成、端到端三层；见 [tests/README.md](../../tests/README.md) |
+| `scripts/` | 开发用构建/检查/测试脚本；见 [scripts/README.md](../../scripts/README.md) |
 | `docs/` | 用户指南（中文）、架构说明、重构规格与证据包 |
 
 ## 测试
@@ -98,7 +101,7 @@ capability lock，再跑契约测试。在 PR 里说明 lock 为什么变；不�
 - 在 [CHANGELOG.md](../../CHANGELOG.md) 的下一个版本标题下更新；有破坏性变更还要更新
   [MIGRATIONS.md](../../MIGRATIONS.md)。
 - 修改边界或契约前先读 [docs/architecture.md](../../docs/architecture.md)，并让架构文档与代码同步。
-- AI 协助要在 commit trailer 和 PR 两处披露；见 AGENTS.md §6。
+- AI 协助要在 commit trailer 和 PR 两处披露；见 [AGENTS.md](../../AGENTS.md) 的 **Disclosure** 一节。
 - 不要提交 `node_modules`、虚拟环境、`__pycache__`、`.tgz` 产物或依赖软链。控制评审体积：单个 PR
   目标不超过 400 行改动。
 

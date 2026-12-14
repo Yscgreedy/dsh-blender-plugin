@@ -62,9 +62,10 @@ The build, typecheck, test, lint, and package commands are defined once in
 [AGENTS.md §1](AGENTS.md#1-commands-single-source). Use those commands; do not copy variants from older
 documents. A normal clone no longer ships `lib/`: build it before running the backend locally.
 
-Blender side: install the addon package from the release zip, enable it, and click **Connect**. The
-installation is good only when `doctor` returns `kind=ok` (GUI route), or the worker plus `see` returns
-a frame (headless-only route).
+Blender side: install the addon package from the release zip and enable it — the addon dials the
+Gateway on its own (auto-start); **Connect** only re-dials after **Stop**. The installation is good only
+when `doctor` returns `kind=ok` (GUI route), or `blender_job(action="submit", kind="headless")`
+followed by `wait`/`collect` returns the job and its outputs (headless-only route).
 
 ## Repository layout
 
@@ -108,7 +109,8 @@ contract tests. Explain in the pull request why the lock changed; never hand-edi
 - Update [CHANGELOG.md](CHANGELOG.md) under the next version heading, and [MIGRATIONS.md](MIGRATIONS.md)
   for any breaking change.
 - Read [docs/architecture.md](docs/architecture.md) before changing a boundary or contract.
-- Disclose AI assistance in both the commit trailer and the pull request; see AGENTS.md §6.
+- Disclose AI assistance in both the commit trailer and the pull request; see the **Disclosure**
+  section of [AGENTS.md](AGENTS.md).
 - Do not commit `node_modules`, virtualenvs, `__pycache__`, `.tgz` artifacts, or symlinks to
   dependencies. Keep a review-sized diff: the target is at most 400 changed lines per pull request.
 

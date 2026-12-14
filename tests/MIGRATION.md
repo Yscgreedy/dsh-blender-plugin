@@ -1,6 +1,6 @@
 # Legacy test migration ledger (T11)
 
-Every file that lived in `tests/` before the refactor is listed here with a disposition. Status is `migrated` / `merged` / `moved` / `replaced` / `rewritten`; there is no `pending` row. The legacy `npm run test:legacy` chain was removed from `package.json` in T11.
+Every file that lived in `tests/` before the refactor is listed here with a disposition. Status is `migrated` / `merged` / `moved` / `replaced` / `rewritten`, plus `native` for the E2E modules in §4; there is no `pending` row. The legacy `npm run test:legacy` chain was removed from `package.json` in T11.
 
 Targets were written first, then each legacy file was deleted (plan section 6.7). Unit and integration tests run in the default `npm test`; every real-Blender/GUI E2E case is release-gated and excluded from the default pytest collection.
 
@@ -33,7 +33,7 @@ Targets were written first, then each legacy file was deleted (plan section 6.7)
 | tests/linux_selftest.mjs | merged | tests/unit/js/platform-paths.test.ts | merged | merged with mac_selftest.mjs into a platform decision table |
 | tests/mac_selftest.mjs | merged | tests/unit/js/platform-paths.test.ts | merged | merged with linux_selftest.mjs; macOS branch skipIf on this host |
 | tests/windows_hide_selftest.mjs | migrated | tests/unit/js/static/windows-hide.test.ts | migrated | static source guard |
-| tests/win_spawn_selftest.mjs | migrated | tests/unit/js/win-spawn.test.ts | migrated | issue #51: win32 spawn/port cleanup + parser/wiring guards |`
+| tests/win_spawn_selftest.mjs | migrated | tests/unit/js/win-spawn.test.ts | migrated | issue #51: win32 spawn/port cleanup + parser/wiring guards |
 
 ## 2. Integration layer (JS)
 
@@ -44,11 +44,11 @@ Targets were written first, then each legacy file was deleted (plan section 6.7)
 | tests/ledger_recover_e2e_selftest.mjs | split | tests/integration/js/ledger-recover-e2e.test.ts | migrated | recovery from jobs index.jsonl; real-headless branch lives in E2E layer |
 | tests/launch_selftest.mjs | split | tests/integration/js/launch.test.ts | migrated | cross-platform subset; POSIX fake-blender spawn is release-gated E2E (exempt here) |
 | tests/backend_probe_selftest.mjs | migrated | tests/integration/js/backend-probe.test.ts | migrated |  |
-| tests/selection_store_selftest.mjs | migrated | tests/integration/js/selection-store.test.ts | migrated | imports the pure module, no backend needed |
+| tests/selection_store_selftest.mjs | migrated | tests/integration/js/selection-store.test.ts（**后随 selection 推送通道一起删除**：该测试与 selection 存储层 `runtime/selectionstore.mjs`、`/host/selection*` 路由均已不存在） | migrated | imports the pure module, no backend needed |
 | tests/dsh_api_compat_probe.mjs | migrated | tests/integration/js/dsh-api-compat.test.ts | migrated | matrix-driven; host-package probe skips when no DSH tree is installed |
 | tests/tui_host_selftest.mjs | split | tests/integration/js/tui-selection.test.ts + tui-footer.test.ts + tui-commands.test.ts | migrated |  |
 | tests/view_diag_selftest_runner.mjs | moved | tests/e2e/blender/native/view_diag.py + tests/e2e/gui/native/view_capture.py | migrated | T11b.9 final shape: headless diagnostics + GUI OpenGL capture split |
-| tests/gui_channel_probe.mjs | moved | tools/gui-channel-probe.mjs | migrated | T11b.7 manual probe (M layer): not a pytest test; needs a real GUI Blender + connected add-on + backend |`
+| tests/gui_channel_probe.mjs | moved | tools/gui-channel-probe.mjs | migrated | T11b.7 manual probe (M layer): not a pytest test; needs a real GUI Blender + connected add-on + backend |
 
 ## 3. Unit layer (Python)
 
@@ -56,7 +56,7 @@ Targets were written first, then each legacy file was deleted (plan section 6.7)
 | --- | --- | --- | --- | --- |
 | tests/gate_eval_selftest.py | migrated | tests/unit/python/test_gate_eval.py | migrated | AST whitelist + 15 equivalence + 11 rejection cases |
 | tests/generator_dispatch_selftest.py | migrated | tests/unit/python/test_generator_dispatch.py | migrated | code-vs-script and nested-args field bugs pinned |
-| tests/modules_selftest.py | replaced | tests/unit/python/test_import_smoke.py + per-module tests | migrated | Blender-only modules stay in the Blender E2E layer; dependency boundary pinned |`
+| tests/modules_selftest.py | replaced | tests/unit/python/test_import_smoke.py + per-module tests | migrated | Blender-only modules stay in the Blender E2E layer; dependency boundary pinned |
 
 ## 4. End-to-end layer (final T11b shape)
 
@@ -124,4 +124,4 @@ Removed: `test:legacy` and its 22 per-selftest aliases (`test:matrix`, `test:dis
 
 ## 7. Row count
 
-Rows: 23 unit JS + 10 integration JS + 3 unit Python + 25 E2E + 6 moved/kept = **67**, matching the 67 files inventoried before T11. No row is `pending`; the only deferred execution is the release-gated real-Blender E2E run, which the plan excludes from PR CI.
+Rows: 24 unit JS + 10 integration JS + 3 unit Python + 25 E2E + 6 moved/kept = **68**. No row is `pending`; the only deferred execution is the release-gated real-Blender E2E run, which the plan excludes from PR CI.

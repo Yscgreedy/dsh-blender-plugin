@@ -1,5 +1,18 @@
 # blender-job-queue Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> 作业状态机、持久化、owner 策略未逐条复测 ⇒ 按原文保留。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| 作业入口叫 `run` | `blender_job`（`action=submit|status|wait|collect|cancel|list|tune`） |
+| 最多 64 个待处理作业；默认 1 GPU + 2 CPU 槽 | **仍成立**（`runtime/config-queue.ts`：gpu 1 / cpu 2 / pending 64 / ownerQuota 8） |
+| wait 默认 120 s、上限 600 s | **仍成立**（`src/tools/job/execute.ts`：默认 120000 ms，`Math.min(600000, ...)`） |
+
 > 来源：change `gateway-topology-3-1`（capability `blender/job-queue`），归档于 2026-11-30。
 > 归档目录：`openspec/changes/archive/2026-11-30-gateway-topology-3-1/`。本文件由该 change 的 spec delta 合并生成：
 > ADDED Requirements 全部并入；该 delta 没有 MODIFIED / REMOVED 段，因此没有覆盖或删除。

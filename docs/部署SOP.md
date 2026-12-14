@@ -34,6 +34,9 @@ plan catalog 应能列出 **39 family / 283 op**。
 
 ## 2. 安装插件
 
+> 安装步骤的权威版本是 [给第三方的安装清单](给第三方的安装清单.md) §0–§3（前置条件 → 拿插件 → 装 addon → 装进 profile）。
+> 本节只保留 SOP 需要的最小命令序列与判据；两者冲突时以该文为准。
+
 **npm 发布已关闭**：公共 registry 的同名包是第三方 3.0.6，不要从 registry 安装同名包（`npm i -g` / `dsh plugin add` 用 registry 名字都不行）。主路径是 checkout：
 
 ~~~bash

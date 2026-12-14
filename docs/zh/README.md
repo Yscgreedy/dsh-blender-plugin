@@ -36,7 +36,7 @@ DSH × Blender 把 DeepSeek Harness 接到 Blender，让 AI 能在真实 Blender
 
 - 已安装并可用的 DSH（DeepSeek Harness）。
 - 运行插件用的是 DSH 自带的 Node 运行时；只有从源码构建或走 `npm run dsh:install` 才需要 Node.js **24.9** 或更高版本。Node.js **24.9** 是最低支持版本，CI 使用 Node 24。
-- Blender **4.2 LTS** 是已验证版本；4.x 可能可用，5.x 尚未验证。GUI 模式必须先安装随包 addon；无头模式只需要能找到 Blender 可执行文件。
+- Blender **4.2 LTS** 是发布的端到端基准版本。5.x 属 preview 级支持：CI 在 4.2.10 与 5.3.0 上各跑一遍 addon 的 `extension validate` 校验与 Linux preview 取帧链路（见 [CONTRIBUTING](./CONTRIBUTING.md)）。GUI 模式必须先安装随包 addon；无头模式只需要能找到 Blender 可执行文件。
 - addon 兼容性：随包 addon 是唯一需要、也是唯一支持的 agent 桥。其他 addon 与之不冲突；旧的 `MCP for Blender` / `blender_mcp` 不受支持（仍可能占用 127.0.0.1:9876），停用即可，不必卸载。
 - 可选：如果你想重新构建插件，需要 DSH 源码 checkout。
 
@@ -51,7 +51,7 @@ addon 与插件都请从本仓 Releases 下载，不要用上游的包。
 
 支持的安装来源是**本仓库与它的 GitHub Release**。npm 发布已关闭：公共 registry 上的 `dsh-blender-plugin` 名字属于第三方（3.0.6）。**不要从 registry 安装同名包**——既不要全局 `npm i -g`，也不要用 registry 名字跑 `dsh plugin add`：那装到的是**别人的包**。
 
-1. **先安装随包 addon。** 从 [最新 GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest) 下载 `dsh_blender_bridge.zip`；在 Blender 中打开 `Edit > Preferences > Extensions > Install from Disk...`，选择 zip，启用 **DSH Blender Bridge**，在 3D 视图按 `N` 打开面板，点 **Connect**。
+1. **先安装随包 addon。** 从 [最新 GitHub Release](https://github.com/Yscgreedy/dsh-blender-plugin/releases/latest) 下载 `dsh_blender_bridge.zip`；在 Blender 中打开 `Edit > Preferences > Extensions > Install from Disk...`，选择 zip 并启用 **DSH Blender Bridge**。启用后 addon 会自己拨 Gateway（auto-start）；在 3D 视图按 `N` 打开面板，只有在你点过 **Stop** 之后才需要用 **Connect** 重新拨号。
 
 2. **从 checkout（推荐）或 GitHub Release tarball 安装 DSH 插件。**
 
@@ -171,13 +171,13 @@ addon 仍然是唯一支持的 Blender 侧 agent 桥。其他 Blender 侧 agent 
 
 | 工具 | 它能给你什么 |
 |---|---|
-| blender_session | GUI 会话生命周期与归属：list/status/doctor、attach、claim/release、写作用域 grant/revoke、暂停状态、presence，以及 worker 生命周期（`target=gui\|worker[:name]`）。Blender 与 Gateway 由宿主管理。 |
+| blender_session | GUI 会话生命周期与归属：list/status/doctor、attach、claim/release、写作用域 grant/revoke、暂停状态、presence、锁、virtual-gui 同意请求、reload，以及 GUI/worker 生命周期（`target=gui\|worker[:name]`）。Blender 与 Gateway 由宿主管理。 |
 | blender_tx | 场景事务与回滚（写工具）：`op=checkpoint\|rollback\|list\|prune\|mark\|revert\|marks\|drop`。破坏性一步之前先留回退点，不要指望改动可逆。 |
-| blender_op | 能力目录（`op="catalog"`，39 family / 283 op）与执行入口，覆盖建模、审计、装配、交付、评估；另有 `action=loop|opt|preset`。执行 op 需要 ready 的 GUI 会话。 |
-| blender_py | 在已 attach 的 GUI 会话里执行 Python，内核跨调用保留；`see=true` 顺带回一帧。仅 GUI，没有无头回退。 |
-| blender_see | 仅用于 GUI 取帧：`viewpoint=viewport|camera|custom`、`mode=frame|sequence`，固定宽高比分档。相机动画与批量渲染走 `blender_job(action="submit", kind="render")`。 |
-| blender_job | 唯一作业入口：`action=submit` 配 `kind=render|headless` 立即返回 job id；`status/wait/collect/cancel/list` 管理作业；`action=tune` 管渲染性能。 |
-| blender_inspect | 列出并执行 addon 的可执行只读命令（`command=` + `args=`）；已删除的写命令返回 `wrong_tool` 提示。 |
+| blender_op | 能力目录（`op="catalog"`，39 family / 283 op）与执行入口，覆盖建模、审计、装配、交付、评估；另有 `action=loop\|opt\|preset`。执行 op 需要 ready 的 GUI 会话，例外是「功能」一节列出的带 `file` 的只读体检 op —— 它们无会话也会排成同一个无头作业。 |
+| blender_py | 在 GUI 会话或热无头 worker（`target=gui\|worker[:name]`）里执行 Python，内核跨调用保留；`see=true` 顺带回一帧。没有自动回退：要么显式指定 worker，要么提交作业。 |
+| blender_see | 从 GUI 会话或热无头 worker（`target=gui\|worker[:name]`）取帧：`viewpoint=viewport\|camera\|custom`、`mode=frame\|sequence`，固定宽高比分档。相机动画与批量渲染走 `blender_job(action="submit", kind="render")`。 |
+| blender_job | 唯一作业入口：`action=submit` 配 `kind=render\|headless` 立即返回 job id；`status/wait/collect/cancel/list` 管理作业；`action=tune` 管渲染性能。 |
+| blender_inspect | 列出并执行 addon 的可执行只读命令（`command=` + `args=`），并用 `topic=index\|target\|session\|tx\|see\|job\|py\|op\|collab` 提供离线域文档；已删除的写命令返回 `wrong_tool` 提示。 |
 
 3.0 的旧工具名不再注册；完整迁移表（含已退役的作业名与事务子面）见 [MIGRATIONS.md](../../MIGRATIONS.md) §0.3。
 
@@ -195,15 +195,17 @@ Windows 与 Linux 上 Gateway 可以为 agent 拉起一个隔离的 Blender GUI�
 - 第三方安装清单：[docs/给第三方的安装清单.md](../给第三方的安装清单.md)
 - DSH 升级适配：[docs/DSH-更新适配.md](../DSH-更新适配.md)
 - 架构说明：[docs/architecture.md](../architecture.md)
-- 当前架构与公理化设计审计：[ARCHITECTURE.md](../../ARCHITECTURE.md)
+- 公理化设计审计与演进记录（当前架构以 docs/architecture.md 为准）：[ARCHITECTURE.md](../../ARCHITECTURE.md)
 - 建模 skill：[skills/blender-modeling/](../../skills/blender-modeling/)（总入口 · router）+ 7 个任务页 [skills/](../../skills/)
+- 从旧版本迁移：[MIGRATIONS.md](../../MIGRATIONS.md)
+- 安全策略：[SECURITY.md](./SECURITY.md) · 贡献指南：[CONTRIBUTING](./CONTRIBUTING.md)
 - 版本说明：[GitHub Releases](https://github.com/Yscgreedy/dsh-blender-plugin/releases) 与 [CHANGELOG.md](../../CHANGELOG.md)
 
 ## 常见问题
 
 | 现象 | 处理 |
 |---|---|
-| doctor 没回 kind=ok | 检查 Blender 是否在跑、addon 是否 Connect。GUI 路线只认这一条。 |
+| doctor 没回 kind=ok | 检查 Blender 是否在跑、addon 是否已启用并连上（面板里能看到 running）。GUI 路线只认这一条。 |
 | 没有 GUI | 逐步交互需要 GUI 会话。用 `blender_job(action="submit", kind="headless")` 提交后台作业，再用 `action="wait"`/`collect` 收取；渲染图从作业产物里取。`audit_mesh` / `img_*` / `visualreport_report` / `qc_render_views` / `montage` 可直接给 `blender_op` 传 `args.file`，无会话也会排同一个无头作业（`job_id` + `degraded`，取件才算）。 |
 | 另一个会话正在写同一个场景 | 用 `blender_session(action="grant", scopes=...)` 声明写作用域，或 attach 另一个 GUI 会话；并行作业走 `blender_job` 即可。 |
 | 还在启用旧 MCP for Blender / blender_mcp | 停用它（不必卸载），改用随包的 DSH Blender Bridge addon；3.1 桥主动外连不占端口，但两个 agent 桥会互相干扰；旧 MCP 桥仍监听 127.0.0.1:9876。 |
@@ -221,7 +223,7 @@ Windows 与 Linux 上 Gateway 可以为 agent 拉起一个隔离的 Blender GUI�
   `.venv`；需要换解释器时用 `PYTHON` 指向别处（Windows 另设 `PYTHONIOENCODING=utf-8`、
   `PYTHONUTF8=1`）；测试直接导入 TypeScript 源码。
 - 命令的唯一事实源（构建、typecheck、测试、lint、打包）见
-  [`AGENTS.md` §1](../../AGENTS.md#1-commands-single-source)；`lib/` 由 `src/` 重新构建，不要手改。
+  [`AGENTS.md` §1](../../AGENTS.md#1-commands-single-source)；`lib/` 由 `runtime/` 与 `src/` 构建，不要手改。
 - 测试分层、fixture 与各层命令：[`tests/README.md`](../../tests/README.md)。
 - 贡献流程：[English CONTRIBUTING](../../CONTRIBUTING.md) · [中文 CONTRIBUTING](./CONTRIBUTING.md)。
 - 非 Web 的 DSH profile：`desktop` 由 Electron 托管，但 CLI profile（`acp`、`headless`、`dsh-tui`）可直接装 ——

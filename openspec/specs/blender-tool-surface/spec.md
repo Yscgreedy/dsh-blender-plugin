@@ -1,5 +1,19 @@
 # blender-tool-surface Specification
 
+> **状态（2026-12-14 审计）：已与当前实现漂移。** 本文是 change `gateway-topology-3-1` 归档时的契约快照，
+> 需求原文保留不动（不凭空删需求）；下表是**已核实**的差异，冲突时以「现状」列为准。
+> 事实源：`tests/fixtures/capability.lock.json`、`config/gateway.json`、`extension/dsh_blender_bridge/command_registry.py`、
+> `runtime/**`；门禁 `npm run check:agent-prose`、`node scripts/gen-capability-lock.mjs --check`。
+
+> 未核实项：presence 不新增第七个工具的断言仍成立（`blender_session(action="presence")`）。
+
+| 本文档的断言 | 现状 |
+|---|---|
+| 模型工具面恰好 **六个**，名字含 `blender_run` | **七个**：`blender_session` / `blender_tx` / `blender_op` / `blender_py` / `blender_see` / `blender_job` / `blender_inspect`（`capability.lock.json` 的 `tools_count` 与 `tools`） |
+| `blender_run` 同时承载 render 与 headless | `blender_job`（`blender_run` 已被 `check-agent-prose.mjs` 列为 retired 名，出现即门禁失败） |
+| `blender_session` 兼管事务（txn `restore`/`mark`/`revert`） | 事务已拆成独立写工具 `blender_tx`（`op=checkpoint/rollback/mark/revert/...`，`isConcurrencySafe: false`） |
+| addon 命令面 **25 registered（21 只读 + 4 内部）/ 26 wire** | **23 registered / 24 wire**（`command_registry.py` 的 `REGISTERED_COMMAND_COUNT=23`、`WIRE_COMMAND_COUNT=24`，`tests/unit/python/test_addon_command_registry.py` 断言） |
+
 > 来源：change `gateway-topology-3-1`（capability `blender/tool-surface`），归档于 2026-11-30。
 > 归档目录：`openspec/changes/archive/2026-11-30-gateway-topology-3-1/`。本文件由该 change 的 spec delta 合并生成：
 > ADDED Requirements 全部并入；该 delta 没有 MODIFIED / REMOVED 段，因此没有覆盖或删除。

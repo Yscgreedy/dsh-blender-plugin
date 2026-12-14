@@ -74,21 +74,19 @@ describe('check-doc-paths', () => {
     // 同日新增 docs/待办收益审计-2026-11-30.md（+1）。
     expect(report!.docs.extendedCount).toBe(28)
     expect(report!.findings.orphanDocs).toHaveLength(0)
-    expect(report!.findings.missingRefs).toHaveLength(7)
+    // 2026-12-14：宿主契约文档改指现行 Vitest 套件后，3 条 legacy selftest 引用退场，基线从 7 收缩到 4。
+    expect(report!.findings.missingRefs).toHaveLength(4)
     expect(report!.baseline.present).toBe(true)
     expect(report!.baseline.review).not.toBeNull()
     expect(report!.baseline.review!.owner).toBeTruthy()
     expect(report!.baseline.review!.reason).toBeTruthy()
     expect(report!.baseline.review!.reviewBy).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(report!.baseline.acceptedOrphans).toBe(0)
-    expect(report!.baseline.acceptedMissingRefs).toBe(7)
+    expect(report!.baseline.acceptedMissingRefs).toBe(4)
     expect(report!.baseline.matches).toBe(true)
     expect(report!.findings.missingRefs.map((entry) => entry.doc + ' -> ' + entry.target)).toEqual([
-      'docs/宿主集成-接口契约-v2.3增补.md -> tests/selection_store_selftest.mjs',
-      'docs/宿主集成-接口契约-v2.3增补.md -> tests/host_routes_selftest.mjs',
-      'docs/宿主集成-接口契约-v2.3增补.md -> tests/client_bundle_selftest.mjs',
-      'docs/宿主集成-接口契约-v2.3增补.md -> tests/tui_host_selftest.mjs',
       'docs/宿主集成-接口契约-v2.3增补.md -> runtime/selectionstore.mjs',
+      'docs/宿主集成-接口契约-v2.3增补.md -> tests/tui_host_selftest.mjs',
       'MIGRATIONS.md -> docs/宿主集成-接口契约.md',
       'MIGRATIONS.md -> scripts/addons/dsh_blender_bridge/',
     ])

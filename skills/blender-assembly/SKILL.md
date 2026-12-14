@@ -1,6 +1,6 @@
 ---
 name: blender-assembly
-description: 多零件装配的完整闭环：Recipe 5.3（清单 → 扫描 → 安全修复 → 门 → 导出）、A.6 唯一的权威数值门清单、A.6.1 交接前必跑的三条命令与一张回执；含 clash / hidden_ok / contact / gap / float / contained / unresolved 七类判定口径与白名单（allow）写法。触发词：装配、拼装、拼件、干涉、穿模、浮空、悬空、接缝、对齐、清单、manifest、asm_scan、asm_gate、数值门、验收门、pass、degraded。
+description: 多零件装配的完整闭环：Recipe 5.3（清单 → 扫描 → 安全修复 → 门 → 导出）、A.6 唯一的权威数值门清单、A.6.1 交接前必跑的四条命令与一张回执；含 clash / hidden_ok / contact / gap / float / contained / unresolved 七类判定口径与白名单（allow）写法。触发词：装配、拼装、拼件、干涉、穿模、浮空、悬空、接缝、对齐、清单、manifest、asm_scan、asm_gate、数值门、验收门、pass、degraded。
 compatibility: Blender 5.x（实测 5.3）+ dsh-blender-plugin v3.3.1；工具面 / family / op 的计数口径以主技能 blender-modeling 为唯一来源
 license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOTICE.md）
 ---
@@ -34,7 +34,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 ### A.6. 数值门清单（交付 / 交接前逐条过）★**本节是唯一的权威门表**，其余章节一律引用它
 
 > v1 这一节只有"清理清单"，实测证明**肉眼验收不可靠** —— 这里给每条判据配上可命令与字段。
-> 单件交付跑 ①–④，装配完成后跑 ①–⑧。**缺字段 = 没跑**。
+> 单件交付跑 ①–④，装配完成后跑 ①–⑩。**缺字段 = 没跑**。
 >
 > ★ **三态口径（当前版本，比"红/绿"多一态）**：`audit_mesh` / `audit_scene` 顶层给 `state`（等价字段 `verdict`）= `pass` / `fail` / `degraded`。
 > `clean` 收紧为"**查完了而且没缺陷**"⇒ `degraded` 时 `clean=false`。**`clean=false` 有两种成因**（确有缺陷 / 没查完），
@@ -59,7 +59,7 @@ license: MIT（同 blender-modeling；来源与许可见 ../blender-modeling/NOT
 **MUST NOT**：轮廓没认可就删 blockout；过早 apply 所有修改器；留默认名；没有比例参照就开始建模；跳过清理；
 **用单张成品图验收形体**；**在法线未验证的前提下下穿模结论**；**拿单视 IoU 当"整体像不像"**。
 
-### A.6.1 交接前必跑（P0-4）：三条命令 + 一张回执
+### A.6.1 交接前必跑（P0-4）：四条命令 + 一张回执
 
 照抄命令；**判据与字段一律查附录 A.6 那张表**（本节不重复门表）。
 
@@ -80,7 +80,7 @@ blender_op(op="audit_scene", args={"summary_only": True, "top_k": 10, "self_inte
 > ⇒ **交付/验收口径一律传 `self_intersect=true`**（代价按面数走）；只看"哪几个最脏"的日常初筛可以不开，
 > 但那时**不能**把回执当门。
 
-**验收回执模板 + 三条硬纪律见 §0.5.5**（含 `.blend` md5 与 `fingerprint.digest` 的写法）。
+**验收回执模板见本页末尾 `## 回执契约`**（含 `.blend` md5 与 `fingerprint.digest` 的写法）。
 
 **三条口径（实测，别混）**：
 1. `audit_mesh` 读**未求值的 `ob.data`** —— 未 apply 的修改器不算数（带 Mirror 的半个件报基础网格的 `verts=4 / boundary_edges=4`）；

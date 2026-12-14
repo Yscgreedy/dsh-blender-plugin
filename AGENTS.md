@@ -1,6 +1,10 @@
 # AGENTS.md
 
-DSH x Blender plugin (`Yscgreedy/dsh-blender-plugin`). Commands live in `package.json` (`scripts`); surface counts live in `tests/fixtures/capability.lock.json` and `config/gateway.json`. Run `npm run lint` and `npm run check:structure` after edits.
+DSH x Blender plugin (`Yscgreedy/dsh-blender-plugin`).
+
+## 1. Commands (single source)
+
+Commands live in `package.json` (`scripts`); surface counts live in `tests/fixtures/capability.lock.json` and `config/gateway.json`. Run `npm run lint` and `npm run check:structure` after edits.
 
 ## Hard invariants
 

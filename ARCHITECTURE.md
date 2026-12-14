@@ -1,6 +1,7 @@
-# ARCHITECTURE.md — DSH × Blender 插件：当前架构与公理化设计审计
+# ARCHITECTURE.md — DSH × Blender 插件：公理化设计审计与演进记录
 
-> **性质**：架构现状 + 公理化设计（AD）审计。规范以 [docs/architecture.md](docs/architecture.md) 与 [AGENTS.md](AGENTS.md) 为准；本文回答“现在长什么样、哪里仍然耦合、为什么、下一步拆哪”。
+> **性质**：公理化设计（AD）审计与演进记录。**架构的规范文档只有 [docs/architecture.md](docs/architecture.md)**（层职责、边界、构建、门禁都在那里）；本文不复述它，只回答“哪里仍然耦合、为什么、下一步拆哪”，§7 是逐刀演进账本。两者冲突时以 docs/architecture.md 为准。
+> **计数口径**：工具面 / family / op / addon 命令 / HTTP 路由只认 `tests/fixtures/capability.lock.json`、`config/gateway.json` 与 `runtime/http/routes/index.ts` 的 `CONTRACT_ROUTES`；本文引用的是当期值。
 > **代码基线**：`5476cb3`（P0 + P1-1a + P2 第一批已合并）。文档提交不影响该基线；§7 记录演进。
 > **方法**：Nam P. Suh 公理化设计——FR–DP 映射、独立公理（三角化/破环）、信息公理（I 最小）、之字形分解。
 > **证据**：结论给 `文件:行` 或生成物路径；✅ = 本报告复核，◐ = 分层审计给出（原始报告在 `.audit/`，本地忽略）。
@@ -23,7 +24,7 @@
 | Python 源码层 SCC（import + API 字面） | **5 个单点**（P1-1a 收尾） | §7.2 |
 | Python 端口层 SCC | `{core, export}` 互调（交付必须过门，产品语义） | §7.2 |
 | 写鉴权 | **单一入口 + fail-closed**；跳过谓词仍分散 | §2.4、§4.4 |
-| 契约计数 | 6 工具 / 39 family / 275 op / 46 路由行 / 45 Python 模块 / 25 addon 命令 / 29 HTTP 路由 / protocol 12 | `capability.lock.json` |
+| 契约计数 | 7 工具 / 39 family / 283 op / 46 GUI 路由行 / 51 Python 模块 / 23 addon 命令（+ping=24 wire）/ 26 HTTP 路由 / protocol 12 | `capability.lock.json`、`config/routing.json`、`runtime/py/modules.json` |
 | 测试面 | unit 137 文件 / 1210 passed（2 skipped）；integration 32 / 309；contract 49 / 432；pytest 522 | §7.4、§7.6 |
 
 **评级：Decoupled（主干）/ Coupled（局部）**。仍 Coupled 的只剩 R4：`core→` 域 API 12 条字面 + `geometry↔assembly` 的归属（复核后确认要先做截面策略，不能靠搬文件解）。R2/D3/D4 均已收口。详见 §4。
@@ -45,6 +46,8 @@
 
 ### 1.2 度量口径（代码基线 `427a02f`）
 
+> 本节与 §5 的行数/边数/跳数是**那次审计的冻结快照**，随后续提交已漂移，不要当当前值引用；当前值用同口径命令重算（§9.2）。
+
 | 指标 | 值 | 口径 |
 |---|---|---|
 | TS 源文件 / 相对导入边 | **303 / 1094** | `src/**` + `runtime/**` 的 `.ts`（不含 `.d.ts`）；相对 import/export 解析 `.js`→`.ts`（含 type import） |
@@ -55,7 +58,7 @@
 | Python 源码层 SCC | **5 个单点**（import + API 字面） | §7.2 |
 | 模块 fan-in 前 5 | config **57**、foundation/json **53**、contracts/dynamic **50**、paths **32**、src/constants **27** | 直接 import |
 | `DSH_*` 环境变量 | 唯一 **88** / 出现 **312 次**（config.ts 内 30 处） | `grep -rhoE "DSH_[A-Z0-9_]+"` |
-| 契约规模 | 6 / 39 / 275 / 46 / 45 / 25 / 29 / 12 | 见 §2.8 |
+| 契约规模 | 7 / 39 / 283 / 46 / 51 / 23 / 26 / 12 | 见 §2.8 |
 | 债务台账 | 函数预算 **110**、路径例外 **14**（file-budget 4 / py-private-import 8 / reexport 2） | `config/*.json` |
 | 测试面 | **312** 文件（ts/mjs/py） | `tests/**` |
 
@@ -67,41 +70,18 @@
 
 ---
 
-## 2 当前架构
+## 2 架构锚点（规范见 docs/architecture.md）
 
-### 2.1 进程与调用链
+> 层职责、目录布局、构建与门禁的唯一规范是 [docs/architecture.md](docs/architecture.md)（§1 系统形状、§2 宿主、§3 后端、§4 Python 域、§5 addon）。本节只留审计要引用的锚点，不重复描述。
 
-```
-DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http + engine）
-                                            │  WebSocket /addon（addon 拨出）
-                                            ▼
-                                     Blender addon（25 命令）
-                                            │
-                                            ▼ bpy
-```
-
-三段进程边界：宿主只走 HTTP；addon 只拨 Gateway；只有 addon 调用 bpy。Gateway 拥有作业、租约、会话、回执与路由；宿主拥有模型工具与 headless 回退策略。
-
-### 2.2 宿主层（`src/`）
-
-- `src/index.ts` 仅入口；`src/plugin*.ts` 装配；`src/tools/*` 一工具一目录；`src/host/*` 后端生命周期与 HTTP；`src/contracts/*` 边界类型；`src/ui`、`src/tui`、`src/client/index.js` 呈现。
-- 6 个工具之间**没有横向业务 import**；共享的是 `src/tools/shared/session.ts` 的 `SessionRef/resolveSession`（会话解析单一链）与 `utils/frame-cache`（状态，见 D4）。
-- 回执与判定：`src/tools/receipt.ts` 是 verdict 与 `receipt.v2` 的唯一构造器；失败面由 `errors.ts` 的 `toolError` 起头、再并进同一形状。`src/headless/receipts/**`（648 行、0 生产调用）已删除。
-
-### 2.3 后端 TypeScript（`runtime/` → `lib/runtime/`）
-
-| 层 | 职责 | 约束 |
-|---|---|---|
-| `runtime/foundation/` | json/errors/progress/scripts/output/kernel/evidence*/layers | **不许** import `runtime/core/**` 或 `runtime/execution/**` |
-| `runtime/contracts/` | `routes.generated.ts`、`route-match.ts`、`local-lane.ts`（生成） | 纯数据/纯函数；dispatcher 与 execution 共同消费 |
-| `runtime/core/` | dispatcher、catalog、engine、engine-api、sessions、queue、plan | 编排；允许依赖 foundation/execution |
-| `runtime/execution/` | headless、jobs、workers、ledger、local-op、txn、preset | 执行；**0** 反向 import core |
-| `runtime/http/`、`runtime/gateway/`、`runtime/transport/` | 29 路由、租约、写门判据（只读表 + 跳过规则，`write-skip.ts`）、addon WS | HTTP 只消费 engine |
-| `runtime/config.ts`、`paths.ts`、`launch/`、`display/` | 配置/路径/启动/显示 | 基础常量，fan-in 最高 |
+- **三段进程边界**：宿主只走 HTTP；addon 只拨 Gateway；只有 addon 调用 bpy。Gateway 拥有作业、租约、会话、回执与路由；宿主拥有模型工具与 headless 回退策略。
+- **7 个宿主工具之间没有横向业务 import**；共享的只有 `src/tools/shared/session.ts` 的 `SessionRef/resolveSession`（会话解析单一链）与 `utils/frame-cache`（状态，见 D4）。
+- **回执单点**：`src/tools/receipt.ts` 是 verdict 与 `receipt.v2` 的唯一构造器；失败面由 `errors.ts` 的 `toolError` 起头、再并进同一形状（死模块 `src/headless/receipts/**` 已删）。
+- **分层硬约束**：`runtime/foundation/` **不许** import `runtime/core/**` 或 `runtime/execution/**`；`runtime/execution/` **0** 反向 import core。这条约束是 §4.2 R1 判"已断"的依据，不是描述性事实。
 
 ### 2.4 会话、写鉴权与同意
 
-- `runtime/core/sessions/registry.ts` 管归属/租约/presence/selection/py 窗口（**535 行**）：五刀拆分完成——写授权、同意面、只读视图、实例簿、生命周期各成一个协作者，registry 只做装配与转发。
+- `runtime/core/sessions/registry.ts` 管归属/租约/presence/selection/py 窗口：五刀拆分完成——写授权、同意面、只读视图、实例簿、生命周期各成一个协作者，registry 只做装配与转发（行数随提交漂移，当前值用 `wc -l` 现取，不在本文硬编码）。
 - **写鉴权单一入口**：`runtime/http/session-gate.ts` 的 `sessionWriteGate(payload, registry)`；`leaseGate(payload, registry)` 在 `gateway/app.ts` 绑定 registry。**带 caller 头但 registry 缺失 → fail-closed（`session_unavailable`）**；无 caller 头的旧客户端仍走 LEASE 兼容路径。
 - **写门判据单入口（P2）**：`runtime/http/write-skip.ts` 的 `shouldGateWrite(path, payload)` 是唯一解释器；**只读 op 表 `READ_ONLY_OPS` 与 `isReadOnly` 也在同一文件**（B16 从 `lease.ts` 原样迁入，不再有第二份），例外只有两条例外规则（`/act` 的 `py+caller`、`/worker` 的 `isolated`），路由只问“要不要过门”，不再自己拼三元式。默认是过门：未知路径/未知 op 一律落到写门。`lease.ts` 只管租约、不反向 import 写门，依赖单向 `write-gate → write-skip`。
 - virtual-gui 同意：`consent.ts`（一次性令牌）、`consent-requests.ts`（持久化、人类批准）、`consent-policy.ts`（env → policy 文件 → 配置 → 默认 manual，≤250 ms 生效）。
@@ -114,7 +94,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 ### 2.6 Blender Python（`runtime/py/`）
 
-- 五域：`core`（audit/contract/gate/motion/planner/txn…）、`geometry`、`assembly`、`render`、`export`；`modules.json` 是唯一注册表（44 模块）。
+- 五域：`core`（audit/contract/gate/motion/planner/txn…）、`geometry`、`assembly`、`render`、`export`；`modules.json` 是唯一注册表（51 模块）。
 - 域包之间 **0 跨域 import**（硬守卫）；跨域能力经内核命名空间 `K` 与 **端口**：
   - `K.dsh_ports` + `register_port / port_available / call_port / port_names`（`core/kit.py`）；
   - `view_capture`（render 注册，core 的 `c_evidence` 消费）；
@@ -124,19 +104,19 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 ### 2.7 Blender 扩展（`extension/dsh_blender_bridge/`）
 
-- 2.0.0 / protocol 12；`command_registry.py` 是 25 命令的唯一真源（+ping=26 wire）；catalog 与它双向对拍。
+- 2.0.0 / protocol 12；`command_registry.py` 是 23 条注册命令的唯一真源（+ping=24 wire）；catalog 与它双向对拍。
 - addon 只拨 Gateway，无入站端口；凭据只存 addon preferences（无 Scene 镜像）。
 
 ### 2.8 契约与生成物
 
 | 事实 | 源 | 生成/消费 | 门 |
 |---|---|---|---|
-| GUI 路由（45 行） | `config/routing.json` | `runtime/contracts/routes.generated.ts` | `check:routes` |
+| GUI 路由（46 行） | `config/routing.json` | `runtime/contracts/routes.generated.ts` | `check:routes` |
 | 本地车道（8 op） | `config/local-ops.json` | `runtime/contracts/local-lane.ts` + `src/contracts/local-lane.ts` | `check:local-ops` |
 | catalog ↔ Python | `config/contracts.json` | Python dispatch 表 / catalog | `catalog-dispatch-parity` |
 | 可用性 schema | `config/availability.json` | 3 份生成文件 | `check:availability` |
 | 计数 | catalog | `capability.lock.json` + 文档 + `sync_counts` | `test:contract` |
-| 只读清单 | `runtime/catalog/data.ts` | 宿主 `src/tools/op/read-only.ts`（104） | `op-read-only-parity` |
+| 只读清单 | `runtime/catalog/data.ts` | 宿主 `src/tools/op/read-only.ts`（109） | `op-read-only-parity` |
 
 ### 2.9 三个单入口（P2 第一批）
 
@@ -154,15 +134,15 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 | ID | FR | 观测面 | 证据 |
 |---|---|---|---|
-| FR1 | 会话取得与授权：attach/claim/heartbeat/release；virtual-gui 需人类同意 | 会话型工具（op/py/see/run） | `src/tools/shared/session.ts`、`core/sessions/registry.ts` |
-| FR2 | 规划面解析与 op 调用：39/275 可发现、可路由 GUI/本地无头 | `blender_op` | `catalog/data.ts`、`core/dispatcher/plan-call.ts`、`src/tools/op/local.ts` |
+| FR1 | 会话取得与授权：attach/claim/heartbeat/release；virtual-gui 需人类同意 | 会话型工具（session/op/py/see/tx/job） | `src/tools/shared/session.ts`、`core/sessions/registry.ts` |
+| FR2 | 规划面解析与 op 调用：39/283 可发现、可路由 GUI/本地无头 | `blender_op` | `catalog/data.ts`、`core/dispatcher/plan-call.ts`、`src/tools/op/local.ts` |
 | FR3 | GUI 内执行与观察：Python、取帧、事务、worker 热内核 | `blender_py`/`blender_see` | `src/tools/py/*`、`see/*`、`runtime/py/core/worker.py` |
 | FR4 | 作业执行：render/headless 提交、排队、执行、恢复、回收 | `blender_job` | `core/queue/*`、`execution/jobs/*` |
 | FR5 | 证据与验收：provenance/verdict/receipt，三态判定 | 所有返回值 | `foundation/evidence.ts`、`src/tools/receipt.ts` |
 | FR6 | 装配与生命周期：装载、Gateway 启停/热重载、显示、doctor | `blender_session action=doctor` | `src/plugin-lifecycle.ts`、`gateway/app.ts`、`foundation/layers.ts` |
-| FR7 | 契约稳定：6/39/275/25/29/12、单源、迁移门 | `test:contract` | `tests/unit/js/contract/*`、`scripts/check-*.mjs` |
+| FR7 | 契约稳定：7/39/283/23/26/12、单源、迁移门 | `test:contract` | `tests/unit/js/contract/*`、`scripts/check-*.mjs` |
 | FR8 | 人类可见面：Web 面板/TUI/卡片；可批准同意 | 右侧栏 tab + chip | `src/client/index.js`（3058 行）、`src/tui/*` |
-| FR9 | 扩展命令执行：25 命令在 bpy 内执行并回传 | `blender_inspect`/`/cmd` | `extension/.../command_registry.py` |
+| FR9 | 扩展命令执行：23 条注册命令在 bpy 内执行并回传 | `blender_inspect`/`/cmd` | `extension/.../command_registry.py` |
 
 ### 3.2 DP（12 个）
 
@@ -170,13 +150,13 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 |---|---|---|---|
 | A | 宿主工具面 | `src/plugin*.ts`、`src/tools/*`、`src/host/*` | 87 TS / 11.5k 行 |
 | B | HTTP 契约层 | `runtime/http/*` | 46 文件 |
-| C | 会话域 | `runtime/core/sessions/*` | registry 1193 行 |
+| C | 会话域 | `runtime/core/sessions/*` | registry 1193 → 535 行（随后仍有增量，现约 600） |
 | D | 规划与目录 | `core/{dispatcher,catalog}`、`contracts/routes.generated.ts` | 5 + 4 文件 |
 | E | 队列 | `core/queue/*` | 4 文件 / ~1.4k 行 |
 | F | 执行 | `runtime/execution/*` | 40+ 文件 |
 | G | 传输 / Gateway | `runtime/transport/*`、`gateway/*` | 10 文件 |
 | H | 内核与证据 | `runtime/foundation/*` + `core/local-evidence.ts` | ~3k 行 |
-| I | Blender Python | `runtime/py/*` + `modules.json` | 44 模块 |
+| I | Blender Python | `runtime/py/*` + `modules.json` | 51 模块 |
 | J | 扩展 | `extension/dsh_blender_bridge/*` | 73 文件 / 7.2k 行 |
 | K | 配置/路径/显示/启动 | `config.ts`、`paths.ts`、`launch/*`、`display/*` | config fan-in 57 |
 | L | 契约表与生成物 | `config/*.json`、生成 schema、lock、`scripts/gen-*` | 12+ 文件 |
@@ -219,7 +199,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 | **R3** | 证据 ↔ 重载 跨进程回路 | 状态 | **已断（P0-4a）**：显式快照；`unknown` 可单测 |
 | **R4** | Python 五域功能 SCC | 功能 | **源码层已解（P1-1a）**：5 个单点；端口层 `{core, export}` 属产品语义；剩余 `core→` 域 API 12 条字面；`geometry↔assembly` 委托已收成 1 入口（P1-1b 第一刀） |
 | **R5** | 会话 ⇄ 热更 ⇄ 生命周期 两代写 | 状态 | **已断（P0-4b）**：`reloadOnce` 单入口；`globalThis` 探针收敛 |
-| **D1** | 只读判定腐坏 | 契约 | **已修（P0-1a）**：104 + parity 门 |
+| **D1** | 只读判定腐坏 | 契约 | **已修（P0-1a）**：单份只读清单 + parity 门（当时 104 项，现 109） |
 | **D2** | op 可达性双向破洞 | 契约 | **已加 ratchet（P0-1d）**：exact op 可发现、catch-all 唯一且表尾、重名只允许 `help` |
 | **D3** | 本地车道 ↔ 作业回执 | 契约 | **已修（P2）**：`/job` 请求体与不可达回执单源（`shared/queue-job.ts`），两个车道共用 |
 | **D4** | py 抓帧 ↔ see 取帧 共享去重状态 | 状态 | **已修（P2）**：键统一由 `shared/frame-key.ts` 构造（通道 + 调用方 + 参数） |
@@ -230,7 +210,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 - **R1**：`execution/**` 45 条 `core/*` 反向边在 P0-2b 后为 **0**；`core/queue` 与 `core/engine` 对 execution 的正向边保留（16 条）。`routes.generated`/`local-lane` 已迁 `runtime/contracts/`，`local-op/table.ts` 不再 import `core/dispatcher`。
 - **R3**：`engineProvenance({layers})` / `hostProvenance(fresh, snapshot)` 显式；`tests/unit/js/provenance-snapshot.test.ts` 用构造快照断言 current/stale/unknown。
 - **R5**：`src/host/reload/index.ts` 的 `reloadOnce({settle})` 收口“提交→等待→收尾”；`plugin-lifecycle.ts` 只调一次。
-- **D1**：`src/tools/op/read-only.ts` 104 项；`op-read-only-parity.test.ts` 与 catalog 对拍。
+- **D1**：`src/tools/op/read-only.ts` 109 项（随 catalog 增长）；`op-read-only-parity.test.ts` 与 catalog 对拍。
 - **D2**：`route-catalog-parity.test.ts` 三条 ratchet。
 - **D5**：`channel-vocabulary.test.ts` 三处集合相等。
 - **D3/D4**：`job-transport-single-source.test.ts` 锁"只有 `shared/queue-job.ts` POST /job、`op:'submit'` 只写一次、两个车道都经构造器"；`frame-key.test.ts` 锁"同通道同参数、不同调用方 → 不同键；无调用方 → 显式 `no-caller`"。
@@ -276,7 +256,7 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 ### 5.2 Python 信息量（P1-1a 后）
 
 - **已降**：core 不再认识 `view/deliver` API 名；export 不再认识 `gate` API 名；三个端口是显式契约（`view_capture`、`deliver_export/verify`、`gate_run`）。
-- **仍高**：preload 提示 83 处、17 处软缺失降级、10/45 路由无 preload、13/44 模块从不 preload；`scale_length` 71 处、`select_set` 40 / `active=` 26 / `mode_set` 13 / `context.mode` 读 1；`def _kernel()` 18 份；`Api.__call__` 与 `dispatch` 两套返回契约。
+- **仍高**：preload 提示 83 处、17 处软缺失降级、部分 GUI 路由与模块从不 preload（审计快照：10 条路由 / 13 个模块）；`scale_length` 71 处、`select_set` 40 / `active=` 26 / `mode_set` 13 / `context.mode` 读 1；`def _kernel()` 18 份；`Api.__call__` 与 `dispatch` 两套返回契约。
 - 这些是 P1-1c 的靶子（`scene_ctx`、DEPS/preload 生成、事务合并）。
 
 ### 5.3 债务
@@ -289,9 +269,9 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 
 | 层 | 现状 | 最早引入点 |
 |---|---|---|
-| L1 宿主 | 6 工具独立；共享 `SessionRef` 与 `frame-cache` | `src/host/runtime-bridge.ts`（构建前置）、`host-manifest.ts`（装载期副作用） |
-| L2 HTTP/Gateway | 29 路由单源；写门单入口 | `session-gate.ts` 旧全局（已删）、`gateway/app.ts` 复用门面（仍在） |
-| L3 会话 | 49 方法 / 1193 行；就绪双源 | consent/presence 并入 registry 的那次演进 |
+| L1 宿主 | 7 工具独立；共享 `SessionRef` 与 `frame-cache` | `src/host/runtime-bridge.ts`（构建前置）、`host-manifest.ts`（装载期副作用） |
+| L2 HTTP/Gateway | 26 路由单源；写门单入口 | `session-gate.ts` 旧全局（已删）、`gateway/app.ts` 复用门面（仍在） |
+| L3 会话 | 49 方法 / 五刀后 535 行；就绪双源 | consent/presence 并入 registry 的那次演进 |
 | L4 规划/目录 | `routing.json → routes.generated`；`PlanCallDeps` 40 字段 | 手写依赖注入 + `plan-dispatch` 历史旁路 |
 | L5 队列/执行 | 队列职责清晰；反向边已断 | 渠道模块曾放在 execution 而 queue 直接消费（P0-2b 已解） |
 | L6 Python | 语法 0 跨域；源码层 5 单点；端口 3 个 | `kit.install_kernel` 的 `setattr(K, "dsh_%s_api")`；P1-1a 用端口补了三个方向 |
@@ -302,6 +282,8 @@ DSH host ──src/tools（6 工具）──HTTP──> Gateway（runtime/http +
 ---
 
 ## 7 演进记录
+
+> 本节逐刀记录**当次提交**的度量、验证数字与契约计数；后续提交会改写它们（工具数 6→7、op 275→283、addon 命令 25→23、HTTP 路由 29→26）。它们是历史账本，不是当前值。
 
 ### 7.1 P0（commits `fbea0a3` + `f5b0ed0`）
 
