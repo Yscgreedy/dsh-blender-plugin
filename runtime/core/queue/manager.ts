@@ -27,8 +27,10 @@ import {
   queueSnapshot,
   slotFor,
 } from './scheduler.js'
+import type { SnapshotPoolLimits } from './scheduler.js'
+import { defaultPoolLimits } from './pool-limits.js'
+import { cap, tailText } from './log-tail.js'
 
-const LOG_CAP = 65536
 const WAIT_DEFAULT_MS = 120000
 const WAIT_MAX_MS = 600000
 
@@ -37,6 +39,11 @@ export interface QueueOptions {
   store?: JobStore
   capacity?: Partial<QueueCapacity>
   reservedGpu?: () => number
+  /**
+   * 两种实例池的名额（#31 PR2）。装配层（app.ts）不需要传：默认读配置文件，
+   * 而 perf 每次现算 —— 改配置 ≤250 ms 就能在容量快照里看到。
+   */
+  poolLimits?: () => SnapshotPoolLimits
   now?: () => number
   id?: () => string
   /**
@@ -98,6 +105,7 @@ export class JobQueue {
   private readonly executor: JobExecutor
   private readonly capacity: QueueCapacity
   private readonly reservedGpu: () => number
+  private readonly poolLimits: () => SnapshotPoolLimits
   private readonly now: () => number
   private readonly newId: () => string
   private readonly ledgerLookup: ((id: string) => Record<string, unknown> | null) | null
@@ -109,7 +117,10 @@ export class JobQueue {
   constructor(opts: QueueOptions) {
     this.executor = opts.executor
     this.store = opts.store || new JsonJobStore()
-    this.capacity = { ...DEFAULT_CAPACITY, ...opts.capacity }
+    this.poolLimits = opts.poolLimits || defaultPoolLimits
+    // 无头池名额与槽位同时生效，缺省 0 = 不额外限流（既有 cpu/gpu 就是默认上限）。
+    const headless = opts.capacity?.headless ?? this.poolLimits().headless.limit
+    this.capacity = { ...DEFAULT_CAPACITY, ...opts.capacity, headless }
     this.reservedGpu = opts.reservedGpu || (() => 0)
     this.now = opts.now || (() => Date.now())
     this.newId = opts.id || (() => 'job-' + randomUUID())
@@ -375,13 +386,15 @@ export class JobQueue {
     const byState: Record<string, number> = {}
     for (const state of ['queued', 'assigned', 'running', 'completed', 'failed', 'canceled'])
       byState[state] = this.jobs.filter((job) => job.state === state).length
-    const snap = queueSnapshot(this.jobs, this.capacity, this.reservedGpu())
+    const snap = queueSnapshot(this.jobs, this.capacity, this.reservedGpu(), this.poolLimits())
     return {
       pending: snap.pending,
       byState,
       capacity: { ...this.capacity },
       lanes: snap.lanes,
       slots: snap.slots,
+      // #31 PR2：两种实例池的名额与占用（GUI 池 / 无头池），perf 读的就是这一份。
+      pools: snap.pools,
       oldestQueuedAt: this.oldestQueuedAt(),
     }
   }
@@ -569,28 +582,4 @@ function clampPriority(value: unknown): number {
   const n = Number(value)
   if (!Number.isFinite(n)) return 0
   return Math.max(-100, Math.min(100, Math.trunc(n)))
-}
-
-function cap(text: string): string {
-  return text.length > LOG_CAP ? text.slice(-LOG_CAP) : text
-}
-
-/**
- * 日志尾部（T-1）：`tail` 仍是**字符上限**，但窗口起点不落在行中间。
- *
- * 按字符 slice 会把一行切成两半：JSON / `HEADLESS {...}` 这类结构化行一旦断在开头，
- * 逐行解析就失败（现场看到的 "STK_JSON 解析不出来"，其实是回执把行截断了）。
- * 所以只做一件事：窗口起点在行中间时，丢掉那半行、从下一个换行之后开始。
- *
- * 两条保持原样：整段没有换行（单行超长输出只能按字符切），以及窗口本来就落在换行后。
- */
-function tailText(text: string, tail: number): string {
-  const n = Math.max(0, Math.min(LOG_CAP, Number(tail) || 4000))
-  if (text.length <= n) return text
-  const cut = text.length - n
-  const slice = text.slice(cut)
-  // 上一字符是换行 ⇒ 窗口正好从行首开始，整段都能用。
-  if (text.slice(cut - 1, cut) === '\n') return slice
-  const at = slice.indexOf('\n')
-  return at < 0 ? slice : slice.slice(at + 1)
 }

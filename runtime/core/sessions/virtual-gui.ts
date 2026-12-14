@@ -5,16 +5,28 @@
 // process or a half-registered session.
 import { randomUUID } from 'node:crypto'
 import { addTraceWaitMs } from '../../http/trace.js'
-import { AVAILABILITY_STAGES, availabilityFailure } from '../availability.js'
-import type { AvailabilityFailure, AvailabilityStage } from '../availability.js'
-import { isRecord } from '../../foundation/json.js'
+import { availabilityFailure } from '../availability.js'
+import type { AvailabilityFailure } from '../availability.js'
 import { startVirtualGuiGate } from './display-gate.js'
+import type { VirtualGuiGateSuccess } from './display-gate.js'
 import { fail, ownerMatches, ownerOf, sessionView } from './types.js'
-import type { CallerIdentity, InstanceRef, SessionRecord, SessionResult } from './types.js'
+import type {
+  CallerIdentity,
+  InstanceRef,
+  SessionCleanup,
+  SessionRecord,
+  SessionResult,
+} from './types.js'
 import { admitVirtualGui, VIRTUAL_GUI_JOB_MEMORY_ESTIMATE_BYTES } from '../../display/limits.js'
 import type { VirtualGuiAdmission, VirtualGuiLimits } from '../../display/limits.js'
 import type { DisplayCapabilities, DisplayInstance, DisplayProvider } from '../../display/types.js'
 import { awaitVirtualGuiHandshake } from './virtual-gui-handshake.js'
+import {
+  handshakeDiagnostics,
+  providerFailure,
+  verifyCleanup,
+} from './virtual-gui-diagnostics.js'
+import { poolQuota, poolQuotaFailure } from './pool-quota.js'
 import { CFG } from '../../config.js'
 
 /**
@@ -78,43 +90,6 @@ export interface VirtualGuiStartOptions {
   consentToken?: string
   /** Manual consent: how long this start waits for the human's decision. */
   waitMs?: number
-}
-
-function stageOf(value: unknown): AvailabilityStage {
-  const text = String(value || '')
-  return (AVAILABILITY_STAGES as readonly string[]).includes(text)
-    ? (text as AvailabilityStage)
-    : 'spawn'
-}
-
-function providerFailure(error: unknown): AvailabilityFailure {
-  if (error instanceof Error && 'view' in error && typeof error.view === 'function') {
-    const view = (error as unknown as { view: () => unknown }).view()
-    if (isRecord(view)) {
-      return availabilityFailure({
-        stage: stageOf(view.stage),
-        code: String(view.code || 'provider_start_failed'),
-        rootCause: String(view.root_cause || error.message || 'the display provider failed'),
-        fix: String(view.fix || 'inspect the provider error and retry'),
-        fallback: {
-          kind: 'unavailable',
-          summary: 'virtual-gui did not start; no Blender process was left behind',
-        },
-        evidence: isRecord(view.evidence) ? view.evidence : {},
-      })
-    }
-  }
-  return availabilityFailure({
-    stage: 'spawn',
-    code: 'provider_start_failed',
-    rootCause: error instanceof Error ? error.message : String(error),
-    fix: 'inspect the Gateway log and the display prerequisites, then retry',
-    fallback: {
-      kind: 'unavailable',
-      summary: 'virtual-gui did not start; no Blender process was left behind',
-    },
-    evidence: {},
-  })
 }
 
 function gib(bytes: number): string {
@@ -217,10 +192,23 @@ export class VirtualGuiLifecycle {
   private readonly selectProvider: ProviderSelector
   /** Pending post-ready budget rechecks, keyed by session id (S-5b). */
   private readonly rechecks = new Map<string, ReturnType<typeof setTimeout>>()
+  /**
+   * 已经预留、还没进会话表的实例名（#31 PR2 配额记账）。
+   *
+   * 没有它，两个并发 start 各自读到 used=limit-1 就会各起一个进程 —— 池的上限在
+   * spawn 期间是虚的。预留从拿到 instanceId 起、到 addSession 之后才撤，中间的空窗
+   * 也算占用；finally 里一定撤，失败路径不会漏账。
+   */
+  private readonly inflight = new Set<string>()
 
   constructor(host: VirtualGuiHost, selectProvider: ProviderSelector = () => null) {
     this.host = host
     this.selectProvider = selectProvider
+  }
+
+  /** 池占用：会话表里的实例 + 正在 spawn 的预留（配额与内存预算共用同一个口径）。 */
+  private usedSlots(): number {
+    return this.host.virtualGuiCount() + this.inflight.size
   }
 
   async start(
@@ -228,6 +216,10 @@ export class VirtualGuiLifecycle {
     opts: VirtualGuiStartOptions = {},
   ): Promise<SessionResult<{ session: Record<string, unknown> }>> {
     const capability = this.host.display()
+    // 配额先说话：名额已经满了就不该去问人、更不该起进程。回执是结构化的
+    // evidence.reason=virtual_gui_quota（不是静默排队）——没有多起一个 Blender。
+    const quota = poolQuota('virtual-gui', this.usedSlots())
+    if (!quota.ok) return poolQuotaFailure(quota)
     const gated = await startVirtualGuiGate({
       caller,
       kind: opts.kind,
@@ -244,7 +236,7 @@ export class VirtualGuiLifecycle {
     // free memory read right now — not with a value cached at startup (S-5) —
     // after reserving what the running jobs hold (S-5c).
     const admission = admitVirtualGui({
-      used: this.host.virtualGuiCount(),
+      used: this.usedSlots(),
       configured: Math.min(limits.limit, limits.configured),
       freeMemBytes: limits.free_mem_bytes,
       totalMemBytes: limits.total_mem_bytes,
@@ -260,39 +252,67 @@ export class VirtualGuiLifecycle {
         capability.fix || 'enable a display provider or use user-gui / headless render',
         { provider: capability.provider, missing: capability.missing },
       )
+    return this.launch(caller, capability, provider, gated)
+  }
+
+  /**
+   * spawn → 握手 → 入表（配额预留从拿到 instanceId 到入表为止都算占用）。
+   *
+   * Split out of start() so the gate / quota / admission sequence above stays one
+   * readable list of refusals, and so the reservation is released on every exit
+   * path (a throwing provider must not hold a slot for the rest of the process).
+   */
+  private async launch(
+    caller: CallerIdentity,
+    capability: DisplayCapabilities,
+    provider: DisplayProvider,
+    gated: VirtualGuiGateSuccess,
+  ): Promise<SessionResult<{ session: Record<string, unknown> }>> {
     const instanceId = 'vgui-' + randomUUID().replace(/-/g, '').slice(0, 24)
-    let display: DisplayInstance
+    this.inflight.add(instanceId)
     try {
-      display = await provider.start({ sessionId: instanceId, instanceId })
-    } catch (error) {
-      return providerFailure(error)
-    }
-    // The handshake budget belongs to the waiter; the watch only cuts it short
-    // when the provider says the instance is already gone (issue #86).
-    const handshake = await awaitVirtualGuiHandshake({
-      wait: this.host,
-      provider,
-      display,
-      instanceId,
-      timeoutMs: resolveVirtualGuiHandshakeTimeoutMs(),
-    })
-    if (handshake) {
-      await this.dispose(display, provider)
-      return handshake
-    }
-    const session = this.readySession(caller, instanceId, display, provider)
-    this.host.addSession(session)
-    this.scheduleRecheck(session)
-    // consent_source 说明这次为什么被允许（policy / token / human approval）。
-    // existing_user_gui 是门对「本次启动不必听命的 user-gui」的三态说明：没有它，
-    // policy=allow 会静默成功，调用方分不清「没别人」和「有别人但不管你」。
-    return {
-      ok: true,
-      session: {
-        ...sessionView(session),
-        consent_source: gated.consent_source,
-        ...(gated.existing_user_gui ? { existing_user_gui: gated.existing_user_gui } : {}),
-      },
+      let display: DisplayInstance
+      try {
+        display = await provider.start({ sessionId: instanceId, instanceId })
+      } catch (error) {
+        return providerFailure(error, capability)
+      }
+      // The handshake budget belongs to the waiter; the watch only cuts it short
+      // when the provider says the instance is already gone (issue #86).
+      const budgetMs = resolveVirtualGuiHandshakeTimeoutMs()
+      const waitStartedAt = Date.now()
+      const handshake = await awaitVirtualGuiHandshake({
+        wait: this.host,
+        provider,
+        display,
+        instanceId,
+        timeoutMs: budgetMs,
+      })
+      if (handshake) {
+        await this.dispose(display, provider)
+        return handshakeDiagnostics(handshake, {
+          instanceId,
+          display,
+          budgetMs,
+          waitedMs: Date.now() - waitStartedAt,
+        })
+      }
+      const session = this.readySession(caller, instanceId, display, provider)
+      this.host.addSession(session)
+      this.scheduleRecheck(session)
+      // consent_source 说明这次为什么被允许（policy / token / human approval）。
+      // existing_user_gui 是门对「本次启动不必听命的 user-gui」的三态说明：没有它，
+      // policy=allow 会静默成功，调用方分不清「没别人」和「有别人但不管你」。
+      return {
+        ok: true,
+        session: {
+          ...sessionView(session),
+          consent_source: gated.consent_source,
+          ...(gated.existing_user_gui ? { existing_user_gui: gated.existing_user_gui } : {}),
+        },
+      }
+    } finally {
+      this.inflight.delete(instanceId)
     }
   }
 
@@ -339,7 +359,7 @@ export class VirtualGuiLifecycle {
   async stop(
     caller: CallerIdentity,
     sessionId?: string,
-  ): Promise<SessionResult<{ stopped: boolean }>> {
+  ): Promise<SessionResult<{ stopped: boolean; cleanup?: SessionCleanup }>> {
     const session = sessionId
       ? this.host.getSession(String(sessionId))
       : this.host.findForCaller(caller)
@@ -365,8 +385,8 @@ export class VirtualGuiLifecycle {
     }
     if (!session.owner) session.owner = ownerOf(caller)
     this.host.removeSession(session.id)
-    await this.disposeSession(session)
-    return { ok: true, stopped: true }
+    const cleanup = await this.disposeSession(session)
+    return { ok: true, stopped: true, cleanup }
   }
 
   /**
@@ -377,12 +397,17 @@ export class VirtualGuiLifecycle {
    * a timer that outlived its session would price an instance that no longer
    * exists and could mark a stopped record degraded.
    */
-  async disposeSession(session: SessionRecord): Promise<void> {
+  async disposeSession(session: SessionRecord): Promise<SessionCleanup> {
     this.cancelRecheck(session.id)
-    if (session.provider && session.display) await this.dispose(session.display, session.provider)
+    const display = session.display
+    if (session.provider && display) await this.dispose(display, session.provider)
+    // 停完再敲一次门：providers 说 stop 了不等于进程树清干净了（#31 PR2）。
+    const cleanup = await verifyCleanup(display)
     session.display = null
     session.provider = null
     session.status = 'stopped'
+    session.cleanup = cleanup
+    return cleanup
   }
 
   /** Arm the post-ready budget recheck (S-5b); replaces any pending one. */

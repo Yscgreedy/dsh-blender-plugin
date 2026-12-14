@@ -183,6 +183,25 @@ export interface SessionDegradation {
 }
 
 /**
+ * 一次 teardown 的进程清理回执（#31 PR2）。
+ *
+ * 「停掉了」和「进程树清干净了」不是一件事：provider.stop() 只负责关 helper，
+ * 隐藏 Blender 到底退没退要停完再敲一次门（orphan-check.ts）。三态，不两态：
+ * unknown 表示这次拿不到可核对的 pid —— 那是 degraded，不是通过。
+ */
+export interface SessionCleanup {
+  /** 被检查的进程（provider 报告的 Blender pid；null = 没报告）。 */
+  pid: number | null
+  verdict: 'clean' | 'orphaned' | 'unknown'
+  alive: boolean
+  /** 判定窗口结束时仍在活的 pid（只有 pid 本身能被确证，不编造子进程）。 */
+  orphans: number[]
+  waited_ms: number
+  at: number
+  detail: string
+}
+
+/**
  * Human-side signals of one session, redacted to names/revisions.
  *
  * Two questions, two keys: `humanModified` = what the human changed and an agent must re-read,
@@ -276,6 +295,8 @@ export interface SessionRecord {
   lastActivityAt: number
   /** Post-ready budget verdict (S-5b); absent = the budget still holds. */
   degradation?: SessionDegradation | null
+  /** Last teardown's process cleanup verdict (#31 PR2); absent = never torn down. */
+  cleanup?: SessionCleanup | null
 }
 
 export type SessionResult<T> = ({ ok: true } & T) | AvailabilityFailure

@@ -12,9 +12,28 @@ import type {
   JobRecord,
   JobSlot,
   LaneCounts,
+  PoolCounts,
   QueueCapacity,
   QueueSnapshot,
 } from './types.js'
+
+/**
+ * 两种实例池的名额（#31 PR2）：limits 来自配置（file:… / default），
+ * source 只用于回执溯源，不参与任何调度判断。
+ */
+export interface PoolLimitInput {
+  limit: number
+  source: string
+}
+export interface SnapshotPoolLimits {
+  virtualGui: PoolLimitInput
+  headless: PoolLimitInput
+}
+const UNCAPPED_POOL: PoolLimitInput = { limit: 0, source: 'default' }
+const DEFAULT_POOL_LIMITS: SnapshotPoolLimits = {
+  virtualGui: UNCAPPED_POOL,
+  headless: UNCAPPED_POOL,
+}
 
 export function isTerminal(job: JobRecord): boolean {
   return (TERMINAL_STATES as readonly string[]).includes(job.state)
@@ -152,15 +171,46 @@ export function queuedAheadCount(jobs: JobRecord[], job: JobRecord, now: number)
   return ahead
 }
 
-function canUseSlot(
+/** 正在跑（占着进程）的作业数：两个车道都算，无头池的名额就是照它数的。 */
+function runningJobs(jobs: JobRecord[]): number {
+  return jobs.filter((job) => job.state === 'assigned' || job.state === 'running').length
+}
+
+/** 无头池名额是否已经用尽（0 / 缺省 = 未设上限，恒 false）。 */
+export function headlessQuotaReached(jobs: JobRecord[], capacity: QueueCapacity): boolean {
+  const limit = Math.max(0, Math.floor(Number(capacity.headless ?? 0) || 0))
+  if (!limit) return false
+  return runningJobs(jobs) >= limit
+}
+
+const SLOT_BUSY_DETAIL = 'target slot is busy'
+const HEADLESS_QUOTA_DETAIL =
+  'headless worker pool is full (features.maxHeadlessWorkers): the next slot frees when a running job finishes'
+
+/**
+ * 这个作业现在为什么起不来（null = 可以起）。
+ *
+ * 顺序固定：无头池名额 → 目标槽位。名额先判，因为它与槽位无关（槽位可能还有空，
+ * 但运维给池子的名额已经用完），报出来的原因必须是用户能改的那一条。
+ * 既有两种原因（capacity / virtual_gui）的映射逐字保留。
+ */
+function blockedReason(
   job: JobRecord,
   jobs: JobRecord[],
   capacity: QueueCapacity,
   reservedGpu: number,
-): boolean {
+): { reason: JobDecision['reason']; detail: string } | null {
+  if (headlessQuotaReached(jobs, capacity))
+    return { reason: 'headless_quota', detail: HEADLESS_QUOTA_DETAIL }
   const slot = slotFor(job.kind, job.params)
-  if (slot === 'gpu') return slotUse(jobs, 'gpu') < Math.max(0, capacity.gpu - reservedGpu)
+  if (slot === 'gpu') {
+    const usable = Math.max(0, capacity.gpu - reservedGpu)
+    if (slotUse(jobs, 'gpu') < usable) return null
+    return { reason: reservedGpu > 0 ? 'virtual_gui' : 'capacity', detail: SLOT_BUSY_DETAIL }
+  }
   return slotUse(jobs, 'cpu') < capacity.cpu
+    ? null
+    : { reason: 'capacity', detail: SLOT_BUSY_DETAIL }
 }
 
 export interface Admission {
@@ -212,10 +262,9 @@ export function nextAdmission(
       blocked = blocked || waiting('quota', 'owner quota is full')
       continue
     }
-    if (!canUseSlot(job, jobs, capacity, reservedGpu)) {
-      const reason: JobDecision['reason'] =
-        reservedGpu > 0 && slotFor(job.kind, job.params) === 'gpu' ? 'virtual_gui' : 'capacity'
-      blocked = blocked || waiting(reason, 'target slot is busy')
+    const stall = blockedReason(job, jobs, capacity, reservedGpu)
+    if (stall) {
+      blocked = blocked || waiting(stall.reason, stall.detail)
       continue
     }
     return {
@@ -247,11 +296,8 @@ export function explainWaiting(
   if (job.state !== 'queued') return job.decision || waiting('capacity', 'job is not queued')
   if (ownerUse(jobs, ownerKeyOf(job)) >= capacity.ownerQuota)
     return waiting('quota', 'owner quota is full')
-  if (!canUseSlot(job, jobs, capacity, reservedGpu))
-    return waiting(
-      reservedGpu > 0 && slotFor(job.kind, job.params) === 'gpu' ? 'virtual_gui' : 'capacity',
-      'target slot is busy',
-    )
+  const stall = blockedReason(job, jobs, capacity, reservedGpu)
+  if (stall) return waiting(stall.reason, stall.detail)
   const order = admissionOrder(jobs, now)
   const at = order.rows.findIndex((row) => row.job.id === job.id)
   const self = at < 0 ? null : order.rows[at]
@@ -273,10 +319,22 @@ export function explainWaiting(
  * 容量快照（#35 PR1）：车道排队计数 + virtual-gui 预留后的 GPU 可用槽 + headless 可用槽。
  * 只读派生值：不落盘、不改状态，perf 与测试共用同一份算术。
  */
+/** 一个池的占用读数：limit=0 ⇒ available=null（未设上限，不是"一个都进不去"）。 */
+function poolCounts(used: number, limit: number, source: string): PoolCounts {
+  const capped = Math.max(0, Math.floor(Number(limit) || 0))
+  return {
+    used: Math.max(0, Math.floor(used)),
+    limit: capped,
+    available: capped ? Math.max(0, capped - Math.max(0, Math.floor(used))) : null,
+    source: capped ? source : source || 'default',
+  }
+}
+
 export function queueSnapshot(
   jobs: JobRecord[],
   capacity: QueueCapacity,
   reservedGpu = 0,
+  poolLimits: SnapshotPoolLimits = DEFAULT_POOL_LIMITS,
 ): QueueSnapshot {
   const lanes: Record<JobLane, LaneCounts> = {
     interactive: { queued: 0, active: 0 },
@@ -300,6 +358,17 @@ export function queueSnapshot(
       cpu: { used: cpuUsed, total: capacity.cpu, available: cpuFree },
       // headless 默认吃 CPU 槽；params.gpu=true 时也能吃空闲 GPU 槽。
       headless: { available: cpuFree + gpuFree },
+    },
+    // #31 PR2：两种实例池的名额与占用。virtual-gui 的 used 与 gpu.reserved 同源
+    // （registry.virtualGuiCount），headless 的 used 是在跑的作业数 —— 与
+    // features.maxHeadlessWorkers 的判定口径逐字一致，不是第二套算术。
+    pools: {
+      virtualGui: poolCounts(reserved, poolLimits.virtualGui.limit, poolLimits.virtualGui.source),
+      headless: poolCounts(
+        runningJobs(jobs),
+        Number(capacity.headless ?? 0) || poolLimits.headless.limit,
+        poolLimits.headless.source,
+      ),
     },
   }
 }

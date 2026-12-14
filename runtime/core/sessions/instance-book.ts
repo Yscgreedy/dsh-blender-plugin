@@ -10,6 +10,8 @@
 // means the prune can be exercised without a registry.
 
 import { pruneSessions } from './lookup.js'
+import { poolQuota, readPoolQuotaLimits } from './pool-quota.js'
+import type { PoolQuotaView } from './pool-quota.js'
 import type { AttachLiveness } from './attach.js'
 import type { InstanceRef, SessionRecord } from './types.js'
 import type { VirtualGuiLimits } from '../../display/limits.js'
@@ -81,6 +83,18 @@ export class InstanceBook {
     const ready = this.instances.filter((x) => x.ready)
     const own = ready.some((x) => x.instanceId === session.instanceId)
     return { instanceReady: own, readyInstances: ready.length }
+  }
+
+  /**
+   * 实例池配额读数（#31 PR2）。
+   *
+   * used 就是本簿数出来的 virtual-gui 会话（starting + ready）。「分配/释放接上记账」
+   * 在这里不靠第二个计数器：会话进表 = 占一个名额，stop / release / instance_gone
+   * 把记录删掉的那一刻名额就还回去了，所以不存在「账和实况对不上」这条失败路径。
+   * headless 池不是本簿的：它在队列侧（QueueSnapshot.pools.headless）。
+   */
+  quota(limits = readPoolQuotaLimits()): PoolQuotaView {
+    return poolQuota('virtual-gui', this.count(), limits)
   }
 
   /** virtual-gui sessions that are starting or ready (the panel's resource count). */
