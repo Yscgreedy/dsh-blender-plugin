@@ -278,12 +278,14 @@ describe('virtual-gui instance pool over real processes', () => {
     // 现场形状：addon socket 掉了（instance_gone），会话随之回收、那个 Blender 也被收走。
     reg.handleInstanceGone(String(first.session.instanceId))
     expect(reg.virtualGuiCount()).toBe(0)
-    expect(pidState(pids[0])).toBe('gone')
+    // 回收是异步的：handleInstanceGone 只负责把会话摘掉，子进程由 OS 收尸。
+    // 直接断言 pidState 在 Linux 上会与回收线程竞态（CI 实测 'alive'），所以用有界等待断言"最终干净"。
+    expect((await awaitProcessGone(pids[0])).verdict).toBe('clean')
     expect((await startWithConsent(reg, OTHER)).ok).toBe(true)
     const all = (await reg.disposeAll()) as DisposeReceipt
     expect(all.clean).toBe(true)
     expect(all.orphans).toEqual([])
-    expect(pidState(pids[1])).toBe('gone')
+    expect((await awaitProcessGone(pids[1])).verdict).toBe('clean')
   })
 })
 
