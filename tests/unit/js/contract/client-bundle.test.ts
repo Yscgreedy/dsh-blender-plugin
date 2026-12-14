@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { afterAll, describe, expect, it } from 'vitest'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const source = fs.readFileSync(pkgPath('lib', 'client.js'), 'utf8')
 const EXTERNAL_ID = 'dsh-blender-plugin'
@@ -24,6 +24,10 @@ function loadBundle() {
   vm.runInNewContext(source, sandbox, { filename: 'lib/client.js' })
   return registration
 }
+
+afterAll(() => {
+  closeGateWorker()
+})
 
 describe('client bundle contract', () => {
   it('registers a factory under the package id', () => {
@@ -56,11 +60,8 @@ describe('client bundle contract', () => {
     )
   })
 
-  it('matches the modular sources under src/client/ via build-client --check', () => {
-    const res = spawnSync(process.execPath, [pkgPath('scripts', 'build-client.mjs'), '--check'], {
-      cwd: pkgPath(),
-      encoding: 'utf8',
-    })
+  it('matches the modular sources under src/client/ via build-client --check', async () => {
+    const res = await runGate(pkgPath('scripts', 'build-client.mjs'), ['--check'])
     expect(res.status, res.stderr).toBe(0)
   })
 })

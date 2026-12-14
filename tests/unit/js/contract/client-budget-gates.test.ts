@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const SCRIPT = pkgPath('scripts', 'check-client-budget.mjs')
 const CLIENT_DIR = pkgPath('src', 'client')
@@ -27,14 +27,12 @@ function clientStats() {
     }))
 }
 
-function run(env: Record<string, string> = {}) {
-  const merged: NodeJS.ProcessEnv = { ...process.env, ...env }
-  if (!('DSH_CLIENT_LINE_CEILING' in env)) delete merged.DSH_CLIENT_LINE_CEILING
-  const result = spawnSync(process.execPath, [SCRIPT], {
-    cwd: pkgPath(),
-    encoding: 'utf8',
-    env: merged,
-  })
+async function run(env: Record<string, string> = {}) {
+  // The gate reads the ceiling from the environment, so the default case has to run
+  // with the variable absent rather than inherited from the outer test process.
+  const overrides: Record<string, string | undefined> = { DSH_CLIENT_LINE_CEILING: undefined }
+  for (const [key, value] of Object.entries(env)) overrides[key] = value
+  const result = await runGate(SCRIPT, [], { env: overrides })
   return {
     status: result.status,
     stdout: String(result.stdout ?? ''),
@@ -42,29 +40,33 @@ function run(env: Record<string, string> = {}) {
   }
 }
 
+afterAll(() => {
+  closeGateWorker()
+})
+
 describe('check-client-budget gate', () => {
-  it('passes when every client module is within the 600-line per-file budget', () => {
+  it('passes when every client module is within the 600-line per-file budget', async () => {
     const stats = clientStats()
     expect(stats.length).toBeGreaterThanOrEqual(2)
     const max = stats.reduce((a, b) => (b.lines > a.lines ? b : a), stats[0])
     expect(max.lines).toBeLessThanOrEqual(BUDGET)
-    const { status, stdout } = run()
+    const { status, stdout } = await run()
     expect(status).toBe(0)
     expect(stdout).toContain('PASS')
     expect(stdout).toContain('src/client/ ' + stats.length + ' 文件')
     expect(stdout).toContain(max.rel + ' ' + max.lines + '/' + BUDGET + ' 行')
   })
 
-  it('fails when the ceiling is set below the modules', () => {
+  it('fails when the ceiling is set below the modules', async () => {
     const stats = clientStats()
-    const { status, stderr } = run({ DSH_CLIENT_LINE_CEILING: '10' })
+    const { status, stderr } = await run({ DSH_CLIENT_LINE_CEILING: '10' })
     expect(status).not.toBe(0)
     expect(stderr).toContain('FAIL')
     expect(stderr).toContain(stats[0].rel + ' ' + stats[0].lines + '/10')
   })
 
-  it('fails closed when the ceiling override is not a positive integer', () => {
-    const { status, stderr } = run({ DSH_CLIENT_LINE_CEILING: 'many' })
+  it('fails closed when the ceiling override is not a positive integer', async () => {
+    const { status, stderr } = await run({ DSH_CLIENT_LINE_CEILING: 'many' })
     expect(status).not.toBe(0)
     expect(stderr).toContain('必须是正整数')
   })

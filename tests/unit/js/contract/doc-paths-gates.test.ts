@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const SCRIPT = pkgPath('scripts', 'check-doc-paths.mjs')
 const tmpDirs: string[] = []
@@ -15,6 +15,7 @@ function tmpDir(): string {
 }
 
 afterAll(() => {
+  closeGateWorker()
   for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -47,14 +48,11 @@ function writePackageJson(root: string): void {
   write(root, 'package.json', JSON.stringify({ name: 'doc-paths-fixture', scripts: {} }, null, 2))
 }
 
-function run(
+async function run(
   root: string,
   extra: string[] = [],
-): { status: number | null; report: Report | null; stderr: string } {
-  const result = spawnSync(process.execPath, [SCRIPT, '--json', '--root', root, ...extra], {
-    cwd: pkgPath(),
-    encoding: 'utf8',
-  })
+): Promise<{ status: number | null; report: Report | null; stderr: string }> {
+  const result = await runGate(SCRIPT, ['--json', '--root', root, ...extra])
   const stdout = String(result.stdout || '').trim()
   return {
     status: result.status,
@@ -64,8 +62,8 @@ function run(
 }
 
 describe('check-doc-paths', () => {
-  it('reports the checked-in doc graph in warn mode', () => {
-    const { status, report } = run(pkgPath())
+  it('reports the checked-in doc graph in warn mode', async () => {
+    const { status, report } = await run(pkgPath())
     expect(status).toBe(0)
     expect(report).not.toBeNull()
     expect(report!.mode).toBe('warn')
@@ -92,56 +90,56 @@ describe('check-doc-paths', () => {
     ])
   })
 
-  it('keeps the legacy hard checks: missing link target fails', () => {
+  it('keeps the legacy hard checks: missing link target fails', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/guide.md', '[broken](missing.md)\n')
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.legacy.failures.join('\n')).toContain('missing link target: missing.md')
   })
 
-  it('keeps the legacy hard checks: unknown npm script fails', () => {
+  it('keeps the legacy hard checks: unknown npm script fails', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/guide.md', 'Run npm run does-not-exist to start.\n')
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.legacy.failures.join('\n')).toContain('unknown npm script: does-not-exist')
   })
 
-  it('detects orphan docs and ratchets against the baseline', () => {
+  it('detects orphan docs and ratchets against the baseline', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/a.md', '# A\n')
     write(root, 'docs/b.md', '[A](a.md)\n')
-    const first = run(root)
+    const first = await run(root)
     expect(first.status).toBe(0)
     expect(first.report!.findings.orphanDocs).toEqual(['docs/b.md'])
     expect(first.report!.baseline.present).toBe(false)
-    expect(run(root, ['--enforce']).status).toBe(1)
-    expect(run(root, ['--write-baseline']).status).toBe(0)
-    expect(run(root, ['--enforce']).status).toBe(0)
+    expect((await run(root, ['--enforce'])).status).toBe(1)
+    expect((await run(root, ['--write-baseline'])).status).toBe(0)
+    expect((await run(root, ['--enforce'])).status).toBe(0)
     write(root, 'docs/c.md', '# C\n')
-    const drifted = run(root, ['--enforce'])
+    const drifted = await run(root, ['--enforce'])
     expect(drifted.status).toBe(1)
     expect(drifted.report!.baseline.newOrphans).toEqual(['docs/c.md'])
-    expect(run(root).status).toBe(0)
+    expect((await run(root)).status).toBe(0)
   })
 
-  it('counts zh/en counterpart links as inbound links', () => {
+  it('counts zh/en counterpart links as inbound links', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'README.md', '[中文](docs/zh/README.md)\n')
     write(root, 'docs/zh/README.md', '[English](../../README.md)\n')
-    const { status, report } = run(root, ['--enforce'])
+    const { status, report } = await run(root, ['--enforce'])
     expect(status).toBe(0)
     expect(report!.findings.orphanDocs).toEqual([])
     expect(report!.findings.inbound['README.md']).toBe(1)
     expect(report!.findings.inbound['docs/zh/README.md']).toBe(1)
   })
 
-  it('finds nonexistent path refs, including inline code, while skipping globs', () => {
+  it('finds nonexistent path refs, including inline code, while skipping globs', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'runtime/existing.ts', 'export const x = 1\n')
@@ -156,7 +154,7 @@ describe('check-doc-paths', () => {
     )
     write(root, 'docs/archive/link.md', '[g](../guide.md) and runtime/ghost.ts\n')
     write(root, 'docs/guide.md', '# G\n[refs](refs.md)\n')
-    const { status, report } = run(root, ['--enforce'])
+    const { status, report } = await run(root, ['--enforce'])
     expect(status).toBe(1)
     expect(report!.findings.missingRefs).toEqual([
       { doc: 'docs/refs.md', line: 2, target: 'runtime/missing.ts' },
@@ -164,35 +162,35 @@ describe('check-doc-paths', () => {
     expect(report!.findings.orphanDocs).toEqual([])
   })
 
-  it('treats a line shift as baseline drift, not a new finding', () => {
+  it('treats a line shift as baseline drift, not a new finding', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/refs.md', '# refs\nSee `runtime/missing.ts`\n')
-    expect(run(root, ['--write-baseline']).status).toBe(0)
+    expect((await run(root, ['--write-baseline'])).status).toBe(0)
     const baselinePath = path.join(root, 'config', 'doc-links-baseline.json')
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as Record<string, unknown>
     baseline.review = { owner: 'docs-owner', reviewBy: '2099-01-01', reason: 'frozen legacy ref' }
     fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2) + '\n')
     write(root, 'docs/refs.md', '# refs\n\nSee `runtime/missing.ts`\n')
-    const shifted = run(root, ['--enforce'])
+    const shifted = await run(root, ['--enforce'])
     expect(shifted.status).toBe(0)
     expect(shifted.report!.baseline.matches).toBe(true)
   })
 
-  it('requires a live owner/reason/reviewBy when the baseline accepts missing refs', () => {
+  it('requires a live owner/reason/reviewBy when the baseline accepts missing refs', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/refs.md', '# refs\nSee `runtime/missing.ts`\n')
-    expect(run(root, ['--write-baseline']).status).toBe(0)
+    expect((await run(root, ['--write-baseline'])).status).toBe(0)
     const baselinePath = path.join(root, 'config', 'doc-links-baseline.json')
-    const missingReview = run(root, ['--enforce'])
+    const missingReview = await run(root, ['--enforce'])
     expect(missingReview.status).toBe(1)
     expect(missingReview.report!.legacy.failures.join('\n')).toContain('必须提供 review')
 
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as Record<string, unknown>
     baseline.review = { owner: '', reviewBy: '2000-01-01', reason: '   ' }
     fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2) + '\n')
-    const invalid = run(root, ['--enforce'])
+    const invalid = await run(root, ['--enforce'])
     expect(invalid.status).toBe(1)
     const invalidText = invalid.report!.legacy.failures.join('\n')
     expect(invalidText).toContain('review.owner 不能为空')
@@ -201,26 +199,26 @@ describe('check-doc-paths', () => {
 
     baseline.review = { owner: 'docs-owner', reviewBy: '2099-01-01', reason: 'frozen legacy ref' }
     fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2) + '\n')
-    expect(run(root, ['--enforce']).status).toBe(0)
+    expect((await run(root, ['--enforce'])).status).toBe(0)
   })
 
-  it('fails on a missing baseline review even without --enforce', () => {
+  it('fails on a missing baseline review even without --enforce', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'docs/refs.md', '# refs\nSee `runtime/missing.ts`\n')
-    expect(run(root, ['--write-baseline']).status).toBe(0)
-    const warn = run(root)
+    expect((await run(root, ['--write-baseline'])).status).toBe(0)
+    const warn = await run(root)
     expect(warn.status).toBe(1)
     expect(warn.report!.mode).toBe('warn')
     expect(warn.report!.legacy.failures.join('\n')).toContain('必须提供 review')
   })
 
-  it('fails closed on a malformed baseline', () => {
+  it('fails closed on a malformed baseline', async () => {
     const root = tmpDir()
     writePackageJson(root)
     write(root, 'README.md', '# R\n')
     write(root, 'config/doc-links-baseline.json', '{not-json')
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(1)
     expect(report!.legacy.failures.join('\n')).toContain('baseline 无法读取/解析')
   })

@@ -24,9 +24,9 @@ ALL_MODULES = [n for names in DOMAINS.values() for n in names]
 DOMAIN_NAMES = tuple(MANIFEST["domains"])
 
 
-def _parse(path):
-    with open(path, encoding="utf-8") as fh:
-        return ast.parse(fh.read())
+def _parse(source_tree, path):
+    """解析结果来自会话级缓存（与 test_api_names / test_kernel_boot 共用）。"""
+    return source_tree.tree(path)
 
 
 def _docstring_skipped(body):
@@ -55,10 +55,10 @@ def test_domain_packages_and_real_files():
     assert not os.path.exists(os.path.join(RT, "ext", "open3d_check.py"))
 
 
-def test_package_init_is_lazy():
+def test_package_init_is_lazy(source_tree):
     for dom, names in DOMAINS.items():
         p = os.path.join(PY, dom, "__init__.py")
-        tree = _parse(p)
+        tree = _parse(source_tree, p)
         body = _docstring_skipped(tree.body)
         for node in body:
             assert not isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)), (dom, type(node).__name__)
@@ -69,12 +69,12 @@ def test_package_init_is_lazy():
         assert any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__" for n in body), dom
 
 
-def test_no_top_level_scene_side_effects():
+def test_no_top_level_scene_side_effects(source_tree):
     # 顶层只允许 import/def/class/文档字符串/纯注册；bpy/bmesh/numpy 一律只在函数内出现。
     for dom, names in DOMAINS.items():
         for name in names:
             p = os.path.join(PY, dom, name + ".py")
-            tree = _parse(p)
+            tree = _parse(source_tree, p)
             for node in _docstring_skipped(tree.body):
                 if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef,
                                      ast.AsyncFunctionDef, ast.ClassDef)):
@@ -88,11 +88,11 @@ def test_no_top_level_scene_side_effects():
                             (dom, name, node.lineno)
 
 
-def test_open3d_import_has_main_guard():
+def test_open3d_import_has_main_guard(source_tree):
     p = os.path.join(PY, "export", "open3d_check.py")
-    src = open(p, encoding="utf-8").read()
+    src = source_tree.source(p)
     assert 'if __name__ == "__main__":' in src
-    tree = _parse(p)
+    tree = _parse(source_tree, p)
     top_calls = [n for n in tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
                  and isinstance(n.value.func, ast.Name) and n.value.func.id == "main"]
     assert not top_calls, "main() must not run at import time"
@@ -125,20 +125,17 @@ def _module_node(rel):
     return tuple(p[:-3] if p.endswith(".py") else p for p in parts)
 
 
-def test_python_import_graph_has_no_cycles_or_cross_domain_edges():
+def test_python_import_graph_has_no_cycles_or_cross_domain_edges(source_tree):
     """Guard: domain packages import within their own domain, without cycles."""
-    files = []
-    for dirpath, dirnames, filenames in os.walk(PY):
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-        for f in filenames:
-            if f.endswith(".py"):
-                files.append(tuple(os.path.relpath(os.path.join(dirpath, f), PY).split(os.sep)))
+    files = [
+        tuple(path.relative_to(PY).parts) for path in source_tree.files(PY)
+    ]
     nodes = {_module_node(rel) for rel in files}
     graph = {n: set() for n in nodes}
     for rel in files:
         node = _module_node(rel)
         base = list(node) if rel[-1] == "__init__.py" else list(node[:-1])
-        tree = _parse(os.path.join(PY, *rel))
+        tree = _parse(source_tree, os.path.join(PY, *rel))
         for n in ast.walk(tree):
             if not isinstance(n, ast.ImportFrom):
                 continue

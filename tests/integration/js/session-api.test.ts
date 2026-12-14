@@ -3,7 +3,7 @@
  * grants, pause/resume, and the write gate used by every mutation route.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBackend } from '../../helpers/backend'
+import { startBackend, startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 const closers: Array<() => Promise<void>> = []
@@ -35,12 +35,12 @@ function headers(
 
 type AddonBehavior = (type: string, params: Record<string, unknown>) => Record<string, unknown>
 
-async function setup(
-  instanceIds: string[] = ['inst-1'],
-  env?: Record<string, string>,
-  behavior?: AddonBehavior,
-) {
-  const backend = await startBackend({ env })
+/**
+ * Default harness: a fresh in-process Gateway app per case (own SessionRegistry,
+ * grants, locks, addon roster). Cases that override config env keep startBackend().
+ */
+async function setup(instanceIds: string[] = ['inst-1'], behavior?: AddonBehavior) {
+  const backend = await startInProcessBackend()
   closers.push(() => backend.stop())
   const addons: Array<{
     close: () => Promise<void> | void
@@ -58,6 +58,16 @@ async function setup(
     closers.push(() => addon.close())
   }
   return { backend, addons }
+}
+
+/** Only for cases that need a per-test env override: config is read once per worker. */
+async function setupProcess(env?: Record<string, string>) {
+  const backend = await startBackend({ env })
+  closers.push(() => backend.stop())
+  const addon = await startFakeWsAddon({ gatewayPort: backend.port, instanceId: 'inst-1' })
+  await addon.ready
+  closers.push(() => addon.close())
+  return { backend, addons: [addon] }
 }
 
 async function waitFor(predicate: () => Promise<boolean>, timeoutMs = 3000): Promise<void> {
@@ -308,7 +318,7 @@ describe('Gateway session API', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({
       gatewayPort: backend.port,
@@ -351,7 +361,7 @@ describe('Gateway session API', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({
       gatewayPort: backend.port,
@@ -427,7 +437,7 @@ describe('Gateway session API', () => {
   })
 
   it('5.15 keeps virtual-gui off when the feature gate is closed, without spawning anything', async () => {
-    const { backend } = await setup(undefined, { DSH_BLENDER_VIRTUAL_GUI: 'off' })
+    const { backend } = await setupProcess({ DSH_BLENDER_VIRTUAL_GUI: 'off' })
     const before = await backend.get('/status')
     const consent = await backend.post('/lease', { action: 'consent' }, main)
     expect(consent.status).toBe(200)
@@ -459,7 +469,7 @@ describe('Gateway session API', () => {
       datablock_changes: ['materials:M_A'],
       changed_object_types: {},
     })
-    const { backend } = await setup(['inst-1'], undefined, behavior)
+    const { backend } = await setup(['inst-1'], behavior)
     const attached = await backend.post('/lease', { action: 'attach' }, main)
     const sessionId = String(attached.json.session.id)
     const res = await backend.post(
@@ -483,7 +493,7 @@ describe('Gateway session API', () => {
       datablock_changes: ['lights:Key'],
       changed_object_types: {},
     })
-    const { backend } = await setup(['inst-1'], undefined, behavior)
+    const { backend } = await setup(['inst-1'], behavior)
     const attached = await backend.post('/lease', { action: 'attach' }, main)
     const sessionId = String(attached.json.session.id)
     const res = await backend.post(
