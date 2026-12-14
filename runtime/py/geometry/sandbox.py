@@ -376,6 +376,103 @@ def push_gui_undo(bpy_mod: Any, message: str = "DSH: sandbox commit") -> bool:
         return False
 
 
+def _describe_exc(exc: BaseException) -> str:
+    """回执里的异常摘要（RNA 报错文案可能很长，截断到可读长度）。"""
+    return f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+def _is_internal_id_key(key: Any) -> bool:
+    """mesh.keys() 里的内部键：_RNA_UI 这类以 "_" 开头的 RNA 元数据，不是用户数据，替换 data 时不该搬。"""
+    return str(key).startswith("_")
+
+
+def _preserve_mesh_state(old_mesh: Any, new_mesh: Any, warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """把 old_mesh 的材质槽与非内部自定义属性搬到 new_mesh；搬不动的进 warnings，绝不静默丢。"""
+    slots: list[Any] = []
+    try:
+        slots = list(getattr(old_mesh, "materials", None) or [])
+    except Exception as exc:
+        warnings.append({"code": "materials_unreadable", "error": _describe_exc(exc)})
+    copied_slots = 0
+    for slot, material in enumerate(slots):
+        try:
+            new_mesh.materials.append(material)
+            copied_slots += 1
+        except Exception as exc:
+            warnings.append(
+                {"code": "material_slot_copy_failed", "slot": slot, "error": _describe_exc(exc)}
+            )
+    keys: list[Any] = []
+    try:
+        keys = list(old_mesh.keys())
+    except Exception as exc:
+        warnings.append({"code": "custom_props_unreadable", "error": _describe_exc(exc)})
+    copied_keys: list[str] = []
+    skipped_keys: list[str] = []
+    for key in keys:
+        if _is_internal_id_key(key):
+            skipped_keys.append(str(key))
+            continue
+        try:
+            new_mesh[key] = old_mesh[key]
+            copied_keys.append(str(key))
+        except Exception as exc:
+            warnings.append({"code": "custom_prop_copy_failed", "key": str(key), "error": _describe_exc(exc)})
+    return {"material_slots": copied_slots, "custom_properties": copied_keys, "skipped_keys": skipped_keys}
+
+
+def _commit_guards(existing_obj: Any, old_mesh: Any, warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """这一刀会丢、又不该静默丢的插件状态：Shape Keys 与未应用的修改器。"""
+    shape_keys = getattr(old_mesh, "shape_keys", None) is not None
+    if shape_keys:
+        warnings.append({
+            "code": "shape_keys_not_carried",
+            "message": "old_mesh 带 Shape Keys：新的 bmesh 结果没有对应 key block，形态键不会跟着走",
+            "fix": "先把形态键 apply/bake 进基础网格再 commit；已覆盖的走 blender_tx 回滚",
+        })
+    modifiers: list[str] = []
+    try:
+        modifiers = [str(getattr(mod, "name", mod)) for mod in (getattr(existing_obj, "modifiers", None) or [])]
+    except Exception as exc:
+        warnings.append({"code": "modifiers_unreadable", "error": _describe_exc(exc)})
+    if modifiers:
+        warnings.append({
+            "code": "unapplied_modifiers",
+            "message": "existing_obj 上还有未应用的修改器：它们会作用在新网格上（这里不替你 apply，也不静默丢）",
+            "modifiers": modifiers,
+            "fix": "先 apply_mods(objects=[...]) 再 commit，或确认修改器栈本来就该留着",
+        })
+    return {"shape_keys": shape_keys, "unapplied_modifiers": modifiers}
+
+
+def _fill_receipt(
+    receipt: dict[str, Any] | None,
+    action: str,
+    obj: Any,
+    preserved: dict[str, Any],
+    guards: dict[str, Any],
+    warnings: list[dict[str, Any]],
+    reclaimed: list[str],
+) -> None:
+    """把这次提交的可读回执写进调用方给的 dict（不传就什么都不做）。"""
+    if receipt is None:
+        return
+    receipt.update({
+        "ok": True,
+        "verdict": "degraded" if warnings else "pass",
+        "degraded": bool(warnings),
+        "action": action,
+        "object": str(getattr(obj, "name", "")),
+        "mesh": str(getattr(getattr(obj, "data", None), "name", "")),
+        "preserved": preserved,
+        "guards": guards,
+        "warnings": warnings,
+        "reclaimed": reclaimed,
+        "rolled_back": False,
+        "note": "只回收被替换下来的 old_mesh（users==0 时）；严禁全局 orphans_purge（会误清别人的孤儿）",
+    })
+
+
 def commit_bmesh_in_place(
     bpy_mod: Any,
     bm: Any,
@@ -384,25 +481,50 @@ def commit_bmesh_in_place(
     existing_obj: Any | None = None,
     push_undo: bool = True,
     undo_message: str | None = None,
+    receipt: dict[str, Any] | None = None,
 ) -> Any:
-    """Commit a bmesh into Blender with zero .001/.002 leakage and orphan cleanup."""
+    """Commit a bmesh into Blender with zero .001/.002 leakage and orphan cleanup.
+
+    原地替换（给了 existing_obj）时先保住旧网格的插件状态再换 data：材质槽与 mesh 级自定义
+    属性（跳过 _RNA_UI 这类内部键）搬到新网格；Shape Keys 与未应用的修改器搬不过去，会在回执里
+    给结构化告警（verdict=degraded），不静默丢。receipt 传一个 dict 就能拿到这次提交的读数。
+    **不做全局 orphans_purge**：只回收自己刚替换下来的 old_mesh，且仅在没人再引用它时。
+    """
     new_mesh = bpy_mod.data.meshes.new(name + "_dsh_tmp")
     bm.to_mesh(new_mesh)
     new_mesh.update()
     if existing_obj is not None:
         old_mesh = existing_obj.data
+        warnings: list[dict[str, Any]] = []
+        preserved: dict[str, Any] = {"material_slots": 0, "custom_properties": [], "skipped_keys": []}
+        guards: dict[str, Any] = {"shape_keys": False, "unapplied_modifiers": []}
+        if old_mesh is not None and old_mesh is not new_mesh:
+            preserved = _preserve_mesh_state(old_mesh, new_mesh, warnings)
+            guards = _commit_guards(existing_obj, old_mesh, warnings)
         existing_obj.data = new_mesh
-        if old_mesh is not None and getattr(old_mesh, "users", 0) == 0:
-            bpy_mod.data.meshes.remove(old_mesh)
         new_mesh.name = existing_obj.name
+        reclaimed: list[str] = []
+        if old_mesh is not None and old_mesh is not new_mesh and getattr(old_mesh, "users", 0) == 0:
+            bpy_mod.data.meshes.remove(old_mesh)
+            reclaimed.append(str(existing_obj.name))
         if push_undo:
             push_gui_undo(bpy_mod, undo_message or f"DSH: {existing_obj.name}")
+        _fill_receipt(receipt, "replace_in_place", existing_obj, preserved, guards, warnings, reclaimed)
         return existing_obj
     obj = bpy_mod.data.objects.new(name, new_mesh)
     new_mesh.name = obj.name
     collection.objects.link(obj)
     if push_undo:
         push_gui_undo(bpy_mod, undo_message or f"DSH: {name}")
+    _fill_receipt(
+        receipt,
+        "create",
+        obj,
+        {"material_slots": 0, "custom_properties": [], "skipped_keys": []},
+        {"shape_keys": False, "unapplied_modifiers": []},
+        [],
+        [],
+    )
     return obj
 
 

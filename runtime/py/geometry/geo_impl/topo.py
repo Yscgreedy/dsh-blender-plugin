@@ -26,6 +26,7 @@ geo_impl/units.py 一致：geo.py 按 __file__ 定位本文件并 exec（不登�
 """
 import math
 import re
+import sys
 
 import bpy
 import bmesh
@@ -99,18 +100,37 @@ def _axis(value, name="axis"):
 
 
 def pick_spec(sel, kind):
-    """faces/edges 选择条件 → 归一化 dict（纯校验，不碰 bmesh）。"""
+    """faces/edges 选择条件 → 归一化（纯校验，不碰 bmesh）。
+
+    三种写法都收：索引列表 / 旧字典 {by: all|index|normal|area|axis|boundary|sharp|ring} /
+    语义选择器（字符串 "top_rim"、"sharp:45"，或组合器 {"and":[...]} {"or":[...]} {"not":...}）。
+    字符串原样交给 selectors.py 的判据；组合器的每个子项仍走本函数归一化，所以 {by:...} 的
+    默认值（normal 的 dot_min=0.9）不会因为套了一层 and/or 就丢掉。
+    """
     allowed = FACE_BY if kind == "faces" else EDGE_BY
     if sel is None:
         return {"by": "all"}
     if isinstance(sel, bool):
         raise ValueError("%s 只接受索引列表或 {by:...} 选择器（收到 %r）" % (kind, sel))
+    if isinstance(sel, str):
+        token = sel.strip()
+        if not token:
+            raise ValueError("%s 的选择器字符串不能为空（收到 %r）" % (kind, sel))
+        return token
     if isinstance(sel, int):
         sel = [sel]
     if isinstance(sel, (list, tuple)):
         return {"by": "index", "index": [_index(x, kind) for x in sel]}
     if not isinstance(sel, dict):
         raise ValueError("%s 只接受索引列表或 {by:...} 选择器（收到 %r）" % (kind, sel))
+    for combinator in ("and", "or"):
+        if combinator in sel:
+            items = sel[combinator]
+            if not isinstance(items, (list, tuple)) or not items:
+                raise ValueError("%s 的 %s 需要非空列表（收到 %r）" % (kind, combinator, items))
+            return {combinator: [pick_spec(item, kind) for item in items]}
+    if "not" in sel:
+        return {"not": pick_spec(sel["not"], kind)}
     by = str(sel.get("by", "index")).strip().lower()
     if by not in allowed:
         raise ValueError("%s 的 by 只认 %s（收到 %r）" % (kind, list(allowed), by))
@@ -296,65 +316,97 @@ def _empty(ob, reason):
 
 
 # ─────────────────────────── 选择条件 → bmesh 元素 ───────────────────────────
+_SELECTORS = None  # selectors.py 的单例：判据只有那一份实现，这里不再自己写一遍
+
+
+def _selectors_path():
+    """geometry/selectors.py 的路径（topo 被 exec 进独立命名空间，拿不到包上下文）。"""
+    import os
+    dirs = []
+    try:
+        dirs.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    except NameError:
+        pass
+    kb = getattr(globals().get("K"), "kernel_boot_path", None)
+    if kb:
+        dirs.append(os.path.abspath(os.path.join(os.path.dirname(str(kb)), "..", "geometry")))
+    find = getattr(globals().get("KIT"), "find_runtime_file", None)
+    if callable(find):
+        try:
+            hit = find("selectors.py")
+        except Exception:
+            hit = None
+        if hit:
+            dirs.append(os.path.dirname(os.path.abspath(str(hit))))
+    seen = set()
+    for directory in dirs:
+        if directory in seen:
+            continue
+        seen.add(directory)
+        candidate = os.path.join(directory, "selectors.py")
+        if os.path.isfile(candidate):
+            return candidate
+    raise RuntimeError("加载不到 geometry/selectors.py：__file__ 与 K.kernel_boot_path 都没定位到包内路径"
+                       "（headless 请 preload=\"geo\"；插件安装不完整时也会这样）")
+
+
+def _selectors():
+    """selectors.py 在本进程里的单例（一次加载，所有对象共用同一份判据）。
+
+    必须先在 sys.modules 登记再 exec：selectors.py 用了 from __future__ import annotations 的
+    字符串注解，dataclass 建类时要到 sys.modules[cls.__module__] 里解析注解。
+    """
+    global _SELECTORS
+    if _SELECTORS is None:
+        import importlib.util
+        key = "dsh_geometry_selectors"
+        module = sys.modules.get(key)
+        if module is None:
+            spec = importlib.util.spec_from_file_location(key, _selectors_path())
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[key] = module
+            try:
+                spec.loader.exec_module(module)
+            except BaseException:
+                sys.modules.pop(key, None)
+                raise
+        _SELECTORS = module
+    return _SELECTORS
+
+
 def _pick_faces(bm, spec, only_selected=False):
-    faces = list(bm.faces)
-    if only_selected:
-        faces = [f for f in faces if f.select]
-    by = spec.get("by")
-    if by == "all":
-        return faces
-    if by == "index":
-        out = []
-        ordered = list(bm.faces)
-        for index in spec.get("index") or []:
-            if index >= len(ordered):
-                raise ValueError("faces.index=%d 越界（该对象只有 %d 个面）" % (index, len(ordered)))
-            face = ordered[index]
-            if not only_selected or face.select:
-                out.append(face)
-        return out
-    if by == "normal":
-        axis = Vector(spec["axis"])
-        return [f for f in faces if f.normal.dot(axis) >= spec["dot_min"]]
-    if by == "area":
-        lo = spec.get("min_area") or 0.0
-        hi = spec.get("max_area")
-        return [f for f in faces if f.calc_area() >= lo and (hi is None or f.calc_area() <= hi)]
-    raise ValueError("faces 的 by 只认 %s（收到 %r）" % (list(FACE_BY), by))
+    """面选择 → bmesh 面列表；判据全在 selectors.py（含 {by:...} 旧字典与字符串/组合器）。"""
+    return _pick_elements(bm, spec, "faces", only_selected)
 
 
 def _pick_edges(bm, spec, only_selected=False):
-    edges = list(bm.edges)
-    if only_selected:
-        edges = [e for e in edges if e.select]
-    by = spec.get("by")
-    if by == "all":
-        return edges
-    if by == "index":
-        out = []
-        ordered = list(bm.edges)
-        for index in spec.get("index") or []:
-            if index >= len(ordered):
-                raise ValueError("edges.index=%d 越界（该对象只有 %d 条边）" % (index, len(ordered)))
-            edge = ordered[index]
-            if not only_selected or edge.select:
-                out.append(edge)
-        return out
-    if by == "boundary":
-        return [e for e in edges if len(e.link_faces) == 1]
-    if by == "sharp":
-        return [e for e in edges if getattr(e, "smooth", True) is False]
-    if by == "axis":
-        axis = Vector(spec["axis"])
-        out = []
-        for edge in edges:
-            d = edge.verts[1].co - edge.verts[0].co
-            if d.length <= 1e-12:
-                continue
-            if abs(d.normalized().dot(axis)) >= spec["dot_min"]:
-                out.append(edge)
-        return out
-    raise ValueError("edges 的 by 只认 %s（收到 %r）" % (list(EDGE_BY), by))
+    """边选择 → bmesh 边列表；sharp 仍是 smooth 标志位（见 selectors._eval_legacy_edge_dict）。"""
+    return _pick_elements(bm, spec, "edges", only_selected)
+
+
+def _pick_elements(bm, spec, kind, only_selected):
+    """委托 selectors.select_bmesh_faces/edges：越界与非法 by 保持既有措辞（文案别改，调用点靠它排障）。"""
+    allowed = FACE_BY if kind == "faces" else EDGE_BY
+    if isinstance(spec, dict):
+        by = spec.get("by")
+        if by is not None:
+            if by not in allowed:
+                raise ValueError("%s 的 by 只认 %s（收到 %r）" % (kind, list(allowed), by))
+            if by == "ring":
+                raise ValueError("edges 的 by=ring 由 loopcut 的 _ring_edges 处理：_pick_edges 不收环切种子")
+            if spec.get("index"):
+                ordered = list(bm.faces if kind == "faces" else bm.edges)
+                unit = "面" if kind == "faces" else "条边"
+                for index in spec["index"]:
+                    if index >= len(ordered):
+                        raise ValueError("%s.index=%d 越界（该对象只有 %d 个%s）"
+                                         % (kind, index, len(ordered), unit))
+    selectors = _selectors()
+    if kind == "faces":
+        picked, _res = selectors.select_bmesh_faces(bm, spec, only_selected=only_selected)
+    else:
+        picked, _res = selectors.select_bmesh_edges(bm, spec, only_selected=only_selected)
+    return picked
 
 
 def _opposite_edge(face, edge):
@@ -585,7 +637,7 @@ def loopcut(objects=None, scope="ACTIVE", edge=None, cuts=1, smooth=0.0, only_se
     if edge is None:
         raise ValueError("loopcut 需要 edge=<索引> 或 edge={by:\"ring\",from:<索引>}（环从这条边出发）")
     spec = pick_spec(edge, "edges")
-    if spec.get("by") not in ("index", "ring"):
+    if not isinstance(spec, dict) or spec.get("by") not in ("index", "ring"):
         raise ValueError("loopcut 的 edge 只认索引或 {by:\"ring\",from:索引}（收到 %r）" % (edge,))
     rows = []
     for ob in _objs(objects, scope):
@@ -680,7 +732,7 @@ def bridge_loops(objects=None, scope="ACTIVE", edges_a=None, edges_b=None, segme
     spec_a = pick_spec(edges_a, "edges")
     spec_b = pick_spec(edges_b, "edges")
     for spec, name in ((spec_a, "edges_a"), (spec_b, "edges_b")):
-        if spec.get("by") != "index":
+        if not isinstance(spec, dict) or spec.get("by") != "index":
             raise ValueError("%s 只认边索引列表（开口环要显式给出）" % name)
     rows = []
     for ob in _objs(objects, scope):
