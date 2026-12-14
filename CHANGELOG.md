@@ -18,6 +18,19 @@
 - **#35 PR1 队列双车道**：新增 `lane: interactive|heavy`、等待老化（aging）与同车道 Fair-Share，
   `decision.reason` 扩出 `lane` / `aging` / `fair_share`；`blender_job(action="perf")` 增 `lanes` 与
   `slots.headless.available`。`DEFAULT_CAPACITY` 数值未动。
+- **#61 PR1 翻译层底座收口**：`geo_impl/topo.py` 的面/边选择委托给 `geometry/selectors.py`（`dot_min` 不再被
+  静默丢弃；`{by:"sharp"}` **保留 `smooth` 标志位旧语义**，没有换成二面角）；`select_bmesh_*` 入口补
+  `ensure_lookup_table()` + `index_update()`；`sandbox.commit_bmesh_in_place` 换 `obj.data` 前保材质槽与
+  mesh 自定义属性，对 `shape_keys`/未应用修改器给 `degraded` 守卫告警，**无 `orphans_purge`**。
+- **#15 PR1 render passes 契约层**：新增词表 `runtime/py/render/passes_impl/passes.json`（`depth` / `normal` /
+  `object_index`）、`runtime/execution/render-passes.ts` 与八项 manifest 契约（JS/Python 两侧逐字对拍）。
+  **真机提交 `passes` 现在会 `degraded`**：PR1 只冻结「写/读/校验 manifest」，bpy 采集在 PR2 —— 这是三态语义，
+  绝不静默 `pass`。同时 `RENDER_KEYS`/`HEADLESS_KEYS` 放行 `lane` 与 `qc/preview/draft`。
+- **#31 PR2 实例池配额与回收**：新增配置文件键 `features.maxVirtualGuiInstances`（1–16，默认 4）与
+  `features.maxHeadlessWorkers`（0–32，0=不限流）；virtual-gui 超限**直接拒绝**（`evidence.reason=virtual_gui_quota`，
+  不 spawn），headless 超限**入队并显式给原因**（`decision.reason=headless_quota`）。`stop()` 回执与
+  `disposeAll()` 开始回报 `cleanup`/`orphans`（三态 `clean|orphaned|unknown`，没 pid 不冒充干净）；
+  helper ACL 失败与握手超时补 `acl_hint` / 预算读数。`perf()` 增 `pools` 两池读数。
 
 ### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
 
