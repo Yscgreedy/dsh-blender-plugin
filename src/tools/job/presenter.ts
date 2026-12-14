@@ -178,6 +178,15 @@ export function formatChannels(parsed: unknown): string[] {
       ? ''
       : ' · frame=' + text(evidence.frame))
   const lines = [head]
+  // 通道的 degraded 可能来自视图层隔离（#35）：不写出来，用户只看到 verdict=degraded 却查不到原因。
+  const iso = asRecord(evidence.isolation)
+  if (text(iso.verdict)) {
+    const bits = [text(iso.verdict)]
+    if (text(iso.reason)) bits.push(text(iso.reason))
+    if (text(iso.degraded_reason)) bits.push('degraded=' + text(iso.degraded_reason))
+    if (bits.length === 1) bits.push('(no reason reported)')
+    lines.push('isolation  ' + bits.join(' · '))
+  }
   for (const raw of Array.isArray(p.channels) ? p.channels : []) {
     const c = asRecord(raw)
     const m = asRecord(c.metrics)

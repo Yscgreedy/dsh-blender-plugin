@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { channelReceiptFrom } from '../../../runtime/execution/render-channels.js'
+import { formatChannels } from '../../../src/tools/job/presenter.js'
 
 const METRICS = { foreground_px: 120, coverage: 0.25, n_components: 2, bbox: [4, 5, 20, 24] }
 
@@ -173,5 +174,16 @@ describe('isolation_verdict → 通道三态', () => {
     expect(receipt?.evidence.channels_receipt).toBe('missing')
     expect(receipt?.evidence.isolation.reported).toBe(false)
     expect(String(receipt?.evidence.isolation.degraded_reason)).toContain('缺隔离事实')
+  })
+
+  it('formatChannels 把隔离事实写成一行（degraded 的原因不只藏在 JSON 里）', () => {
+    const receipt = channelReceiptFrom(
+      payload({ isolation_verdict: 'degraded', isolation_reason: 'main_layer_changed' }),
+      { file: 'D:/a.blend', frames: 1, channels: ['render', 'ink'] },
+    )
+    const out = formatChannels(receipt).join('\n')
+    expect(out).toContain('isolation  degraded')
+    expect(out).toContain('main_layer_changed')
+    expect(out).not.toContain('(no reason reported)')
   })
 })
