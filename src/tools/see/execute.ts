@@ -171,6 +171,8 @@ export function workerSeeRequest(rawArgs: Record<string, unknown>): WorkerSeeReq
       spec.ortho = false
       spec.lens = framed.lens
     }
+    if (framed.clipStart !== undefined && spec.clip_start === undefined)
+      spec.clip_start = framed.clipStart
   }
   // 归一值覆盖透传值：worker 只认小写 viewpoint 与大写 shading 枚举。
   spec.viewpoint = route.viewpoint

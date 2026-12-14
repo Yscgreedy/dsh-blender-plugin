@@ -44,6 +44,8 @@ export interface RoiFraming {
   ortho: boolean
   lens?: number
   orthoScale?: number
+  /** 近摄前角点小于默认 0.1 BU 时自动压低近裁剪面，避免 suggest.roi 裁成全白。 */
+  clipStart?: number
 }
 
 export interface RoiDims {
@@ -213,11 +215,40 @@ function basis(dir: Vector3): { forward: Vector3; right: Vector3; up: Vector3 } 
   return { forward, right, up }
 }
 
+function dot3(a: Vector3, b: Vector3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /** 轴对齐盒在某一基向量上的投影宽度（半长 × 该轴分量 的绝对值求和 × 2）。 */
 function projected(half: Vector3, axis: Vector3): number {
   return (
     2 * (Math.abs(half[0] * axis[0]) + Math.abs(half[1] * axis[1]) + Math.abs(half[2] * axis[2]))
   )
+}
+
+/**
+ * 透视下逐角点求最小相机距离：保证 8 个角点都在相机前方且真实透视投影落在
+ * [-1/FRAME_MARGIN, 1/FRAME_MARGIN] 内（避免忽略 depth/2 导致近端角点裁出画幅）。
+ */
+function perspectiveDistance(
+  half: Vector3,
+  b: { forward: Vector3; right: Vector3; up: Vector3 },
+  tanHalfX: number,
+  aspect: number,
+): number {
+  const tanHalfY = Math.max(1e-6, tanHalfX / aspect)
+  let minDist = MIN_SPAN
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const p: Vector3 = [half[0] * sx, half[1] * sy, half[2] * sz]
+        const cx = Math.abs(dot3(p, b.right))
+        const cy = Math.abs(dot3(p, b.up))
+        const cz = dot3(p, b.forward)
+        const need = Math.max((cx * FRAME_MARGIN) / tanHalfX, (cy * FRAME_MARGIN) / tanHalfY)
+        minDist = Math.max(minDist, need - cz, MIN_SPAN - cz)
+      }
+  return minDist
 }
 
 /**
@@ -243,8 +274,6 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
   const wBox = projected(roi.half, b.right)
   const hBox = projected(roi.half, b.up)
   const depth = projected(roi.half, b.forward)
-  // 需要的帧宽：横向放得下 wBox，纵向放得下 hBox（frame_h = frame_w * h/w）。
-  // 只按 max(wBox,hBox) 算的话，竖向比横向高的盒子会在上下被切掉。
   const aspect = width / height
   const needW = Math.max(wBox, hBox * aspect)
   let distance: number
@@ -255,15 +284,19 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
     orthoScale = Math.max(0.001, sx * FRAME_MARGIN)
     distance = Math.max(0.001, depth * 1.5 + Math.max(wBox, hBox) * 2)
   } else {
-    const fov = 2 * Math.atan((SENSOR_MM * 0.5) / lens)
-    distance = ((needW * 0.5) / Math.max(1e-6, Math.tan(fov * 0.5))) * FRAME_MARGIN
+    const tanHalfX = Math.max(1e-6, (SENSOR_MM * 0.5) / lens)
+    distance = perspectiveDistance(roi.half, b, tanHalfX, aspect)
   }
+  const minCornerZ = distance - depth * 0.5
+  const clipStart =
+    minCornerZ < 0.1 ? r6(Math.max(1e-4, Math.min(0.05, minCornerZ * 0.25))) : undefined
   const c = roi.center
   const from: Vector3 = [
     r6(c[0] + unitDir[0] * distance),
     r6(c[1] + unitDir[1] * distance),
     r6(c[2] + unitDir[2] * distance),
   ]
+  const extra = clipStart === undefined ? {} : { clipStart }
   if (orthoScale !== undefined)
     return {
       roi,
@@ -271,8 +304,9 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
       lookAt: [r6(c[0]), r6(c[1]), r6(c[2])],
       ortho: true,
       orthoScale: r6(orthoScale),
+      ...extra,
     }
-  return { roi, from, lookAt: [r6(c[0]), r6(c[1]), r6(c[2])], ortho: false, lens }
+  return { roi, from, lookAt: [r6(c[0]), r6(c[1]), r6(c[2])], ortho: false, lens, ...extra }
 }
 
 /**

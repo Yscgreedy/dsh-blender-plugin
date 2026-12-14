@@ -56,14 +56,10 @@ function ppmFor(f: RoiFraming, dims: { width: number; height: number }): number 
   return dims.width / (frameW * 1000)
 }
 
-/** 把 roi 的 8 个角点投影回画面：返回最大的 |ndc|（<=1 表示全在画幅内）。 */
+/** 把 roi 的 8 个角点按真实透视深度投影回画面：返回最大的 |ndc|（<=1 表示全在画幅内）。 */
 function maxNdc(box: RoiBox, f: RoiFraming, dims: { width: number; height: number }): number {
   const b = cameraBasis(f)
-  const focus = Math.hypot(...(sub(f.lookAt, f.from) as [number, number, number]))
-  const halfW = f.ortho
-    ? (f.orthoScale ?? 1) / 2
-    : focus * Math.tan(Math.atan(SENSOR_MM / 2 / (f.lens ?? 50)))
-  const halfH = (halfW * dims.height) / dims.width
+  const tanHalfX = SENSOR_MM / 2 / (f.lens ?? 50)
   let worst = 0
   for (const sx of [-1, 1])
     for (const sy of [-1, 1])
@@ -74,7 +70,10 @@ function maxNdc(box: RoiBox, f: RoiFraming, dims: { width: number; height: numbe
           box.center[2] + box.half[2] * sz,
         ]
         const v = sub(p, f.from)
-        expect(dot(v, b.forward), 'roi 的角点必须在相机前方').toBeGreaterThan(0)
+        const z = dot(v, b.forward)
+        expect(z, 'roi 的角点必须在相机前方').toBeGreaterThan(0)
+        const halfW = f.ortho ? (f.orthoScale ?? 1) / 2 : z * tanHalfX
+        const halfH = (halfW * dims.height) / dims.width
         worst = Math.max(worst, Math.abs(dot(v, b.right) / halfW), Math.abs(dot(v, b.up) / halfH))
       }
   return worst
@@ -260,6 +259,36 @@ describe('roi framing: 换算近景机位', () => {
     const ndc = maxNdc(b, f, dims)
     expect(ndc).toBeLessThanOrEqual(1)
     expect(ndc).toBeGreaterThan(0.5)
+  })
+
+  it('广角镜头（24mm/18mm）与纵深细长体在真实透视下角点全部落在画幅内', () => {
+    const cube = box({
+      bbox: [
+        [0, 0, 0],
+        [1, 1, 1],
+      ],
+    })
+    for (const lens of [50, 24, 18]) {
+      const f = roiFraming(cube, { ...DIMS, lens })
+      if ('text' in f) throw new Error('unwrap')
+      expect(maxNdc(cube, f, DIMS), 'lens=' + lens).toBeLessThanOrEqual(1)
+    }
+    const beam = box({
+      bbox: [
+        [-0.25, -2, -0.25],
+        [0.25, 2, 0.25],
+      ],
+    })
+    const fb = roiFraming(beam, { ...DIMS, lens: 50 })
+    if ('text' in fb) throw new Error('unwrap')
+    expect(maxNdc(beam, fb, DIMS)).toBeLessThanOrEqual(1)
+  })
+
+  it('3mm 极近特写自动压低 clipStart，避免被默认 0.1 BU 近裁剪面裁成全白', () => {
+    const f = framingOf({ center: [0.025, 0.0015, 0.01], radius: 0.0015 })
+    expect(f.clipStart).toBeDefined()
+    expect(f.clipStart).toBeLessThan(0.01)
+    expect(f.clipStart).toBeGreaterThan(0)
   })
 
   it('lens 非法 / 零向量方向 → 结构化失败', () => {

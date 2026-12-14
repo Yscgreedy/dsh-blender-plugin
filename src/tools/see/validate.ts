@@ -376,7 +376,7 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
         : Number(args.ortho_scale),
     fit: fit || undefined,
     roi: framed ? framed.roi : undefined,
-    clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
+    clipStart: args.clip_start === undefined ? framed?.clipStart : Number(args.clip_start),
     shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     diagnostics: args.diagnostics === undefined ? undefined : !!args.diagnostics,
