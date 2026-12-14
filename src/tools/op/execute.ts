@@ -16,6 +16,7 @@ import { toolError } from '../errors.js'
 import { resolveSession } from '../shared/session.js'
 import { mergeNestedArgs } from '../spec.js'
 import { tryLocalLane } from './local.js'
+import { withWorkerFallback } from '../shared/worker-fallback.js'
 import { executeLoop } from './loop.js'
 import { executeOpt } from './opt.js'
 import { executePlan } from './plan.js'
@@ -66,7 +67,20 @@ async function gate(
   return ref.ok ? null : ref.failure
 }
 
+/**
+ * blender_op 的唯一入口：跑完再把「GUI 不可达」的失败补上 worker 引导
+ * （Case 08：默认 target="gui" 拿不到时，回执要给出可复制的 target="worker:<name>"）。
+ */
 export async function executeOp(
+  ctx: HostContext,
+  port: number,
+  rawArgs: Record<string, unknown>,
+  exec?: unknown,
+): Promise<unknown> {
+  return await withWorkerFallback(port, await runOp(ctx, port, rawArgs, exec))
+}
+
+async function runOp(
   ctx: HostContext,
   port: number,
   rawArgs: Record<string, unknown>,
