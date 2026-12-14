@@ -290,10 +290,13 @@ describe('virtual-gui instance pool over real processes', () => {
 describe('environment gate (a skipped row is degraded, never a pass)', () => {
   // 这一条只是环境自证：没有 Blender 的机器上它被显式 skip（既有的 it.skipIf 机制），
   // 报告里的 skipped 就是 degraded —— 上面的池用例不依赖它，照跑。
-  it.skipIf(!CFG.blenderExe)('reports where the real Blender and hidden-desktop helper resolve', () => {
-    const helper = resolveHiddenDesktopHelper()
-    expect(Array.isArray(helper.checked)).toBe(true)
-    expect(helper.detail.length).toBeGreaterThan(0)
-    expect(fs.existsSync(String(CFG.blenderExe))).toBe(true)
-  })
+  it.skipIf(!CFG.blenderExe)(
+    'reports where the real Blender and hidden-desktop helper resolve',
+    () => {
+      const helper = resolveHiddenDesktopHelper()
+      expect(Array.isArray(helper.checked)).toBe(true)
+      expect(helper.detail.length).toBeGreaterThan(0)
+      expect(fs.existsSync(String(CFG.blenderExe))).toBe(true)
+    },
+  )
 })

@@ -177,7 +177,15 @@ export function poolQuota(
   const reason: PoolQuotaView['reason'] =
     pool === 'virtual-gui' ? 'virtual_gui_quota' : 'headless_quota'
   if (!limit)
-    return { pool, used: count, limit: 0, available: null, ok: true, reason: 'ok', source: chosen.source }
+    return {
+      pool,
+      used: count,
+      limit: 0,
+      available: null,
+      ok: true,
+      reason: 'ok',
+      source: chosen.source,
+    }
   const available = Math.max(0, limit - count)
   return {
     pool,
@@ -203,7 +211,8 @@ export function poolQuotaKey(pool: PoolName): string {
  * headless_quota（分配名额到顶）。三种都是 degraded 而不是 pass —— 没有多起一个进程。
  */
 export function poolQuotaFailure(view: PoolQuotaView): AvailabilityFailure {
-  const poolLabel = view.pool === 'virtual-gui' ? 'virtual-gui instance pool' : 'headless worker pool'
+  const poolLabel =
+    view.pool === 'virtual-gui' ? 'virtual-gui instance pool' : 'headless worker pool'
   return availabilityFailure({
     stage: 'session',
     code: 'capacity',

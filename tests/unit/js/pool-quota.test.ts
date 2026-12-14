@@ -14,7 +14,10 @@ import {
   readPoolQuotaLimits,
   resetPoolQuotaCache,
 } from '../../../runtime/core/sessions/pool-quota.js'
-import { VIRTUAL_GUI_DEFAULT_MAX, VIRTUAL_GUI_MAX_CEILING } from '../../../runtime/display/limits.js'
+import {
+  VIRTUAL_GUI_DEFAULT_MAX,
+  VIRTUAL_GUI_MAX_CEILING,
+} from '../../../runtime/display/limits.js'
 
 const dirs: string[] = []
 

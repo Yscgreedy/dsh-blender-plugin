@@ -111,6 +111,10 @@ export async function awaitProcessGone(
     waited_ms: Date.now() - startedAt,
     verdict: 'orphaned',
     detail:
-      'pid ' + String(target) + ' is still alive ' + String(timeoutMs) + 'ms after stop: the process is an orphan',
+      'pid ' +
+      String(target) +
+      ' is still alive ' +
+      String(timeoutMs) +
+      'ms after stop: the process is an orphan',
   }
 }

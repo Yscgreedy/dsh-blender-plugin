@@ -31,12 +31,7 @@ function cap(over: Partial<QueueCapacity> = {}): QueueCapacity {
   return { ...DEFAULT_CAPACITY, ...over }
 }
 
-function job(over: {
-  id: string
-  kind?: JobKind
-  state?: JobState
-  createdAt: number
-}): JobRecord {
+function job(over: { id: string; kind?: JobKind; state?: JobState; createdAt: number }): JobRecord {
   const kind = over.kind ?? 'headless'
   const state = over.state ?? 'queued'
   const active = state === 'assigned' || state === 'running'
@@ -90,7 +85,9 @@ function poolLimits(virtualGui: number, headless: number): SnapshotPoolLimits {
   }
 }
 
-function setup(over: { capacity?: Partial<QueueCapacity>; reserved?: number; pools?: SnapshotPoolLimits } = {}) {
+function setup(
+  over: { capacity?: Partial<QueueCapacity>; reserved?: number; pools?: SnapshotPoolLimits } = {},
+) {
   const executor = new FakeExecutor()
   let id = 0
   const queue = new JobQueue({

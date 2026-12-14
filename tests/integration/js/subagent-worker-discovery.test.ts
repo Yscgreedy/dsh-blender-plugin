@@ -181,7 +181,15 @@ describe('worker 会话投影（name/state/target）', () => {
   it('只列活着的 worker、同名保留 ready，状态与 target 都是可直接复制的', () => {
     const rows = activeWorkerSessions([
       { name: 'audit-w1', alive: true, ready: false, pid: 1, port: 9 },
-      { name: 'audit-w1', alive: true, ready: true, pid: 4321, port: 9879, file: 'D:/a.blend', objects: 12 },
+      {
+        name: 'audit-w1',
+        alive: true,
+        ready: true,
+        pid: 4321,
+        port: 9879,
+        file: 'D:/a.blend',
+        objects: 12,
+      },
       { name: 'dead', alive: false, ready: true, pid: null, port: 9880 },
       { name: 'booting', alive: true, ready: false, pid: 55, port: 9881 },
       { name: '', alive: true, ready: true },

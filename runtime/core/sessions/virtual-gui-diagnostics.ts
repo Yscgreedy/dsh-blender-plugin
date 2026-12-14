@@ -98,7 +98,10 @@ function helperDiagnostics(): Record<string, unknown> {
   }
 }
 
-export function providerFailure(error: unknown, capability: DisplayCapabilities): AvailabilityFailure {
+export function providerFailure(
+  error: unknown,
+  capability: DisplayCapabilities,
+): AvailabilityFailure {
   const errno = errnoOf(error)
   const diagnosis = {
     platform: capability.platform,
@@ -166,7 +169,6 @@ export function handshakeDiagnostics(
     },
   }
 }
-
 
 /**
  * 停完之后的进程清理回执（#31 PR2）。

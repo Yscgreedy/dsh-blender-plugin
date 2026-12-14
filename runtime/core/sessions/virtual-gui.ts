@@ -21,11 +21,7 @@ import { admitVirtualGui, VIRTUAL_GUI_JOB_MEMORY_ESTIMATE_BYTES } from '../../di
 import type { VirtualGuiAdmission, VirtualGuiLimits } from '../../display/limits.js'
 import type { DisplayCapabilities, DisplayInstance, DisplayProvider } from '../../display/types.js'
 import { awaitVirtualGuiHandshake } from './virtual-gui-handshake.js'
-import {
-  handshakeDiagnostics,
-  providerFailure,
-  verifyCleanup,
-} from './virtual-gui-diagnostics.js'
+import { handshakeDiagnostics, providerFailure, verifyCleanup } from './virtual-gui-diagnostics.js'
 import { poolQuota, poolQuotaFailure } from './pool-quota.js'
 import { CFG } from '../../config.js'
 

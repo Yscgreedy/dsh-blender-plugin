@@ -65,7 +65,12 @@ function fakeProvider(pid: number | null = 999_999): ProviderSpy {
     async start(): Promise<DisplayInstance> {
       spy.started += 1
       if (spy.hold) await spy.hold()
-      return { id: 'display_' + String(spy.started), display: 'dsh-vgui-quota', pid, provider: 'fake' }
+      return {
+        id: 'display_' + String(spy.started),
+        display: 'dsh-vgui-quota',
+        pid,
+        provider: 'fake',
+      }
     },
     async stop(): Promise<void> {
       spy.stopped += 1
@@ -230,7 +235,12 @@ describe('teardown process cleanup receipt (#31 PR2)', () => {
     expect(stopped.ok).toBe(true)
     if (!stopped.ok) return
     expect(stopped.cleanup).toBeDefined()
-    expect(stopped.cleanup).toMatchObject({ pid: null, verdict: 'unknown', alive: false, orphans: [] })
+    expect(stopped.cleanup).toMatchObject({
+      pid: null,
+      verdict: 'unknown',
+      alive: false,
+      orphans: [],
+    })
     expect(stopped.cleanup?.detail).toContain('no pid')
   })
 
