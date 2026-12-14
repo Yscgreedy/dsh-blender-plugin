@@ -65,7 +65,12 @@ function ppmFromBody(body: any): number {
 }
 
 /** 一张 3 mm 薄板的 bbox：正常出图时它不该告警，降级成广角帧时必须告警。 */
-const THIN_ROI = { bbox: [[0, 0, 0], [0.05, 0.003, 0.02]] }
+const THIN_ROI = {
+  bbox: [
+    [0, 0, 0],
+    [0.05, 0.003, 0.02],
+  ],
+}
 
 beforeAll(async () => {
   backend = await startFakeBackend()
@@ -96,10 +101,23 @@ afterAll(async () => {
 describe('blender_see roi contract', () => {
   it('converts a bbox roi into a /view from/look_at + lens (no wide fallback shot)', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_see', { roi: { bbox: [[0, 0, 0], [1, 1, 1]] } })
+    const out = await run('blender_see', {
+      roi: {
+        bbox: [
+          [0, 0, 0],
+          [1, 1, 1],
+        ],
+      },
+    })
     expect(out.image).toBeTruthy()
     const body = viewSince(mark)?.body
-    expect(body).toMatchObject({ mode: 'viewport', width: 1024, height: 576, lens: 50, ortho: false })
+    expect(body).toMatchObject({
+      mode: 'viewport',
+      width: 1024,
+      height: 576,
+      lens: 50,
+      ortho: false,
+    })
     expect(body.look_at).toEqual([0.5, 0.5, 0.5])
     expect(Array.isArray(body.from)).toBe(true)
     expect(body.from).toHaveLength(3)
@@ -126,7 +144,9 @@ describe('blender_see roi contract', () => {
   })
 
   it('honored framing: a close-up that really resolves the detail raises no warning', async () => {
-    backend.setHandler('POST /view', (body: any) => viewResponse(body, { px_per_mm: ppmFromBody(body) }))
+    backend.setHandler('POST /view', (body: any) =>
+      viewResponse(body, { px_per_mm: ppmFromBody(body) }),
+    )
     try {
       const out = await run('blender_see', { roi: THIN_ROI })
       expect(out.image).toBeTruthy()
@@ -163,14 +183,18 @@ describe('blender_see roi contract', () => {
       expect(validateJsonSchemaValue(schema, out, 'value')).toEqual([])
       // ……而且 schema 必须显式声明这两个键：additionalProperties=true 会让"漏声明"照样通过校验，
       // 所以这里直接读 schema 的 properties，防止字段被悄悄删掉。
-      const props = Object.keys((schema as { properties?: Record<string, unknown> }).properties ?? {})
+      const props = Object.keys(
+        (schema as { properties?: Record<string, unknown> }).properties ?? {},
+      )
       expect(props).toEqual(expect.arrayContaining(['budget', 'resolution_warning']))
     } finally {
       backend.setHandler('POST /view')
     }
 
     // 把建议原样喂回去：这一版真的够 8 px（标定按请求机位现算）
-    backend.setHandler('POST /view', (body: any) => viewResponse(body, { px_per_mm: ppmFromBody(body) }))
+    backend.setHandler('POST /view', (body: any) =>
+      viewResponse(body, { px_per_mm: ppmFromBody(body) }),
+    )
     try {
       const mark = backend.requests.length
       const again = await run('blender_see', { roi: warning.suggest.roi })
@@ -231,7 +255,11 @@ describe('blender_see roi contract', () => {
 
   it('rejects roi on the worker viewport channel too', async () => {
     const mark = backend.requests.length
-    const out = await run('blender_see', { target: 'worker:w2', viewpoint: 'viewport', roi: THIN_ROI })
+    const out = await run('blender_see', {
+      target: 'worker:w2',
+      viewpoint: 'viewport',
+      roi: THIN_ROI,
+    })
     expect(out.envelope?.error?.code).toBe('invalid_params')
     expect(requestsSince(mark).some((r: any) => r.path === '/worker')).toBe(false)
   })

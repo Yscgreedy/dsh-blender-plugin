@@ -99,11 +99,25 @@ function framingOf(raw: unknown, opts: Record<string, unknown> = {}): RoiFraming
 
 describe('roi parsing: bbox / center+radius 两种写法', () => {
   it('bbox 两个角点 → 中心 + 三轴半长（角点反序也归一）', () => {
-    expect(box({ bbox: [[0, 0, 0], [1, 2, 3]] })).toEqual({
+    expect(
+      box({
+        bbox: [
+          [0, 0, 0],
+          [1, 2, 3],
+        ],
+      }),
+    ).toEqual({
       center: [0.5, 1, 1.5],
       half: [0.5, 1, 1.5],
     })
-    expect(box({ bbox: [[1, 2, 3], [0, 0, 0]] })).toEqual({
+    expect(
+      box({
+        bbox: [
+          [1, 2, 3],
+          [0, 0, 0],
+        ],
+      }),
+    ).toEqual({
       center: [0.5, 1, 1.5],
       half: [0.5, 1, 1.5],
     })
@@ -142,12 +156,29 @@ describe('roi parsing: bbox / center+radius 两种写法', () => {
   it('结构错一律结构化 invalid_params，并回显收到的值', () => {
     const bad: unknown[] = [
       { bbox: [[0, 0, 0]] },
-      { bbox: [[0, 0, 0], [0, 0, 0]] },
-      { bbox: [[0, 0, 0], [1, 1, 'x']] },
+      {
+        bbox: [
+          [0, 0, 0],
+          [0, 0, 0],
+        ],
+      },
+      {
+        bbox: [
+          [0, 0, 0],
+          [1, 1, 'x'],
+        ],
+      },
       { center: [0, 0, 0] },
       { center: [0, 0, 0], radius: 0 },
       { center: [0, 0, 0], radius: -1 },
-      { center: [0, 0, 0], radius: 1, bbox: [[0, 0, 0], [1, 1, 1]] },
+      {
+        center: [0, 0, 0],
+        radius: 1,
+        bbox: [
+          [0, 0, 0],
+          [1, 1, 1],
+        ],
+      },
       { center: [0, 0], radius: 1 },
       { radius: 1 },
       'not-json',
@@ -165,7 +196,12 @@ describe('roi parsing: bbox / center+radius 两种写法', () => {
 
 describe('roi framing: 换算近景机位', () => {
   it('透视：角点全部落在画幅内，且是特写而不是广角', () => {
-    const f = framingOf({ bbox: [[0, 0, 0], [1, 1, 1]] })
+    const f = framingOf({
+      bbox: [
+        [0, 0, 0],
+        [1, 1, 1],
+      ],
+    })
     expect(f.lookAt).toEqual([0.5, 0.5, 0.5])
     expect(f.ortho).toBe(false)
     expect(f.lens).toBe(50)
@@ -176,7 +212,16 @@ describe('roi framing: 换算近景机位', () => {
     expect(d[0]).toBeCloseTo(expectDir![0], 5)
     expect(d[1]).toBeCloseTo(expectDir![1], 5)
     expect(d[2]).toBeCloseTo(expectDir![2], 5)
-    const ndc = maxNdc(box({ bbox: [[0, 0, 0], [1, 1, 1]] }), f, DIMS)
+    const ndc = maxNdc(
+      box({
+        bbox: [
+          [0, 0, 0],
+          [1, 1, 1],
+        ],
+      }),
+      f,
+      DIMS,
+    )
     expect(ndc).toBeLessThanOrEqual(1)
     expect(ndc).toBeGreaterThan(0.55)
   })
@@ -204,7 +249,12 @@ describe('roi framing: 换算近景机位', () => {
 
   it('1:1 画幅下同样框得住（比例参与换算）', () => {
     const dims = { width: 1024, height: 1024 }
-    const b = box({ bbox: [[-1, -0.2, -1], [1, 0.2, 1]] })
+    const b = box({
+      bbox: [
+        [-1, -0.2, -1],
+        [1, 0.2, 1],
+      ],
+    })
     const f = roiFraming(b, { ...dims, lens: 85 })
     if ('text' in f) throw new Error('unwrap')
     const ndc = maxNdc(b, f, dims)
@@ -227,7 +277,14 @@ describe('roi framing: 换算近景机位', () => {
 
 describe('validate: roi 进入 custom plan', () => {
   it('只给 roi 就推断 viewpoint=custom，并把机位写进 plan', () => {
-    const plan = validate({ roi: { bbox: [[0, 0, 0], [1, 1, 1]] } })
+    const plan = validate({
+      roi: {
+        bbox: [
+          [0, 0, 0],
+          [1, 1, 1],
+        ],
+      },
+    })
     expect('text' in plan).toBe(false)
     if ('text' in plan || plan.kind !== 'frame') throw new Error('unwrap')
     expect(plan.viewpoint).toBe('custom')
@@ -239,7 +296,11 @@ describe('validate: roi 进入 custom plan', () => {
   })
 
   it('roi + ortho=true 走正交档：plan 里是 orthoScale 而不是 lens', () => {
-    const plan = validate({ viewpoint: 'custom', roi: { center: [0, 0, 1], radius: 0.2 }, ortho: true })
+    const plan = validate({
+      viewpoint: 'custom',
+      roi: { center: [0, 0, 1], radius: 0.2 },
+      ortho: true,
+    })
     if ('text' in plan || plan.kind !== 'frame') throw new Error('unwrap')
     expect(plan.ortho).toBe(true)
     expect(typeof plan.orthoScale).toBe('number')
@@ -286,11 +347,25 @@ describe('validate: roi 进入 custom plan', () => {
 })
 
 describe('resolution warning: 细节像素不足', () => {
-  const thin = { bbox: [[0, 0, 0], [0.05, 0.003, 0.02]] } // 3 mm 的最窄档
+  const thin = {
+    bbox: [
+      [0, 0, 0],
+      [0.05, 0.003, 0.02],
+    ],
+  } // 3 mm 的最窄档
 
   it('detailSpan 取最窄一档；厚度为 0 的轴不参与（否则建议半径是 0）', () => {
     expect(detailSpan(box(thin))).toBeCloseTo(0.003, 12)
-    expect(detailSpan(box({ bbox: [[0, 0, 0], [0.01, 0.01, 0]] }))).toBeCloseTo(0.01, 12)
+    expect(
+      detailSpan(
+        box({
+          bbox: [
+            [0, 0, 0],
+            [0.01, 0.01, 0],
+          ],
+        }),
+      ),
+    ).toBeCloseTo(0.01, 12)
   })
 
   it('estimateDetailPx：BU → mm → px（1 BU = 1 m）', () => {

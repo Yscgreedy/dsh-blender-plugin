@@ -216,8 +216,7 @@ function basis(dir: Vector3): { forward: Vector3; right: Vector3; up: Vector3 } 
 /** 轴对齐盒在某一基向量上的投影宽度（半长 × 该轴分量 的绝对值求和 × 2）。 */
 function projected(half: Vector3, axis: Vector3): number {
   return (
-    2 *
-    (Math.abs(half[0] * axis[0]) + Math.abs(half[1] * axis[1]) + Math.abs(half[2] * axis[2]))
+    2 * (Math.abs(half[0] * axis[0]) + Math.abs(half[1] * axis[1]) + Math.abs(half[2] * axis[2]))
   )
 }
 
@@ -232,7 +231,10 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
   const height = Number(opts.height) > 0 ? Number(opts.height) : 576
   const lens = opts.lens === undefined ? DEFAULT_LENS : Number(opts.lens)
   if (!Number.isFinite(lens) || lens <= 0)
-    return fail('roi 与 lens 组合不合法：lens 需要正数，收到 ' + JSON.stringify(opts.lens ?? null), ROI_FIX)
+    return fail(
+      'roi 与 lens 组合不合法：lens 需要正数，收到 ' + JSON.stringify(opts.lens ?? null),
+      ROI_FIX,
+    )
   const dir = opts.direction === undefined ? DEFAULT_VIEW_DIR : opts.direction
   const unitDir = unit(dir)
   if (!unitDir) return fail('roi.direction 不能是零向量', ROI_FIX)
@@ -254,7 +256,7 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
     distance = Math.max(0.001, depth * 1.5 + Math.max(wBox, hBox) * 2)
   } else {
     const fov = 2 * Math.atan((SENSOR_MM * 0.5) / lens)
-    distance = (needW * 0.5) / Math.max(1e-6, Math.tan(fov * 0.5)) * FRAME_MARGIN
+    distance = ((needW * 0.5) / Math.max(1e-6, Math.tan(fov * 0.5))) * FRAME_MARGIN
   }
   const c = roi.center
   const from: Vector3 = [
@@ -263,7 +265,13 @@ export function roiFraming(roi: RoiBox, opts: RoiFrameOpts): RoiFraming | RoiFai
     r6(c[2] + unitDir[2] * distance),
   ]
   if (orthoScale !== undefined)
-    return { roi, from, lookAt: [r6(c[0]), r6(c[1]), r6(c[2])], ortho: true, orthoScale: r6(orthoScale) }
+    return {
+      roi,
+      from,
+      lookAt: [r6(c[0]), r6(c[1]), r6(c[2])],
+      ortho: true,
+      orthoScale: r6(orthoScale),
+    }
   return { roi, from, lookAt: [r6(c[0]), r6(c[1]), r6(c[2])], ortho: false, lens }
 }
 
@@ -310,9 +318,7 @@ export function roiPlan(
  * 喂不回去，等于没建议。
  */
 export function detailSpan(roi: RoiBox): number {
-  const spans = roi.half
-    .map((h) => 2 * Math.abs(h))
-    .filter((s) => s > MIN_SPAN)
+  const spans = roi.half.map((h) => 2 * Math.abs(h)).filter((s) => s > MIN_SPAN)
   return spans.length ? Math.min(...spans) : 0
 }
 
@@ -380,9 +386,6 @@ export function roiResolutionWarning(
       ' px（阈值 ' +
       MIN_DETAIL_PX +
       ' px）：这一帧读不出该细节',
-    hint:
-      '照 suggest.roi 再出一次：中心不变、半径收到细节尺寸，该细节约 ' +
-      suggestedPx +
-      ' px',
+    hint: '照 suggest.roi 再出一次：中心不变、半径收到细节尺寸，该细节约 ' + suggestedPx + ' px',
   }
 }
