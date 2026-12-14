@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "Function-level budget registry (two-level exception model): every 80-120 line function is registered with a real classification, reason, class owner and future reviewBy; unregistered, unclassified, expired and stale entries fail. Functions over 120 lines always fail. Path-level file-budget exceptions live in config/exceptions.json.",
-  "generatedAt": "2026-12-12T06:03:51.690Z",
+  "generatedAt": "2026-12-14T06:34:39.261Z",
   "functions": [
     {
       "file": "extension/dsh_blender_bridge/commands/core/describe.py",
@@ -114,7 +114,7 @@
     {
       "file": "runtime/core/queue/job-args.ts",
       "name": "buildJobArgs",
-      "lines": 117,
+      "lines": 120,
       "classification": "parsing",
       "reason": "Headless job prelude + argv assembly: POSIX-style args splitting, env merge, KERNEL_BOOTSTRAP inline and the -- separator; the length is the string surgery, not nested branching.",
       "owner": "host",
@@ -123,7 +123,7 @@
     {
       "file": "runtime/core/queue/spawn-executor.ts",
       "name": "start",
-      "lines": 106,
+      "lines": 112,
       "classification": "orchestration",
       "reason": "Job start orchestration: resolve exe (runtime re-probe), build prelude/script files, spawn the child, then record job state and provenance in one readable sequence.",
       "owner": "runtime",
@@ -690,7 +690,7 @@
     {
       "file": "runtime/py/geometry/blockout_impl/geometry.py",
       "name": "_render_views",
-      "lines": 111,
+      "lines": 108,
       "classification": "linear-pipeline",
       "reason": "Blockout multi-view rendering: ordered camera/render/restore stages.",
       "owner": "runtime",
@@ -717,7 +717,7 @@
     {
       "file": "runtime/py/geometry/shapesolve.py",
       "name": "shapesolve_selftest",
-      "lines": 93,
+      "lines": 96,
       "classification": "validation",
       "reason": "Shapesolve module self-test: synthetic reference inversion plus bad-parameter checks.",
       "owner": "qa",
@@ -843,7 +843,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_finish_out",
-      "lines": 94,
+      "lines": 97,
       "classification": "linear-pipeline",
       "reason": "QC view render output finalization: aliases, resolution and payload.",
       "owner": "runtime",
@@ -861,7 +861,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_restore",
-      "lines": 118,
+      "lines": 116,
       "classification": "linear-pipeline",
       "reason": "QC view render restore phase: hidden lights, lock and scene cleanup.",
       "owner": "runtime",
@@ -870,7 +870,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views_render.py",
       "name": "_qv_scene",
-      "lines": 102,
+      "lines": 98,
       "classification": "linear-pipeline",
       "reason": "QC view render phase: scene and light preparation.",
       "owner": "runtime",
@@ -879,7 +879,7 @@
     {
       "file": "runtime/py/render/qc_render_impl/views.py",
       "name": "_qv_setup",
-      "lines": 99,
+      "lines": 102,
       "classification": "linear-pipeline",
       "reason": "QC view setup phase: parts, engine and scene configuration (band edge at 120 lines).",
       "owner": "runtime",
