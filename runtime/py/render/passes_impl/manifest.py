@@ -323,6 +323,36 @@ def _frame_of(spec):
     return int(given)
 
 
+def _frames_of(spec):
+    """解析要计划/核验的帧序列：显式 frames=[start, end] 优先，避免前后尾段帧号错位。"""
+    raw = spec.get("frames")
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        start, end = int(raw[0]), int(raw[1])
+        return list(range(start, end + 1)) if end >= start else [start]
+    return [_frame_of(spec)]
+
+
+def _collect_frames(requested, directory, frames):
+    """单帧走原 collect；多帧逐帧校验，任一帧缺失或损坏即标 skipped/error。"""
+    if len(frames) == 1:
+        return collect(requested, directory, frames[0])
+    out = []
+    for raw in requested or []:
+        name = str(raw)
+        if name not in PASS_NAMES:
+            out.append(_entry(name, "error", reason="未知的 pass（允许：%s）" % ", ".join(PASS_NAMES)))
+            continue
+        last_manifest, failed = None, None
+        for f in frames:
+            item = collect([name], directory, f)[0]
+            if item["status"] != "ok":
+                failed = item
+                break
+            last_manifest = item["manifest"]
+        out.append(failed if failed is not None else _entry(name, "ok", manifest=last_manifest))
+    return out
+
+
 def prepare_passes(spec=None):
     """渲染前尾段：确认 pass 词表并写下本次计划（PR2 的采集侧照它写产物）。"""
     spec = spec or {}
@@ -330,16 +360,19 @@ def prepare_passes(spec=None):
         requested = [check_name(name) for name in (spec.get("passes") or [])]
         directory = pass_dir(spec.get("outdir"))
         os.makedirs(directory, exist_ok=True)
-        frame = _frame_of(spec)
+        frames = _frames_of(spec)
+        frame = frames[0]
         plan = {
             "passes": requested,
             "frame": frame,
+            "frames": [frames[0], frames[-1]],
             "outdir": directory,
             "manifest_fields": list(MANIFEST_FIELDS),
             "file": spec.get("file"),
         }
         path = _write_json(os.path.join(directory, PLAN_FILE), plan)
-        return {"ok": True, "passes": requested, "frame": frame, "plan": path}
+        return {"ok": True, "passes": requested, "frame": frame,
+                "frames": [frames[0], frames[-1]], "plan": path}
     except Exception as exc:  # noqa: BLE001 —— 尾段失败也要打印标记，不能让作业静默没有证据
         return {"ok": False, "passes": [], "error": "%s: %s" % (
             type(exc).__name__, str(exc)[:300])}
@@ -351,16 +384,19 @@ def run_passes(spec=None):
     requested = [str(name) for name in (spec.get("passes") or [])]
     try:
         directory = pass_dir(spec.get("outdir"))
-        frame = _frame_of(spec)
+        frames = _frames_of(spec)
         index_map = _read_index_map(directory)
-        entries = collect(requested, directory, frame)
-        return {
+        entries = _collect_frames(requested, directory, frames)
+        out = {
             "ok": True,
-            "frame": frame,
+            "frame": frames[-1],
             "passes": entries,
             "object_index_map": index_map,
             "outdir": directory,
         }
+        if len(frames) > 1:
+            out["frames"] = [frames[0], frames[-1]]
+        return out
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "frame": None, "passes": [], "object_index_map": None,
                 "error": "%s: %s" % (type(exc).__name__, str(exc)[:300])}

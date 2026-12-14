@@ -322,22 +322,46 @@ function manifestTail(entry: string, spec: Record<string, unknown>, tag: string)
   return ['--python-expr', script]
 }
 
+/** 从作业参数解析帧范围 [start, end]；未指定则返回 null（由 Python 侧读 sc.frame_current）。 */
+function passFramesOf(params: Record<string, unknown>): [number, number] | null {
+  const raw = params.frames
+  if (isArray(raw) && raw.length === 2) {
+    const a = finite(raw[0])
+    const b = finite(raw[1])
+    if (a !== null && b !== null) return [Math.trunc(a), Math.trunc(b)]
+  }
+  if (typeof raw === 'string' && raw.includes('-')) {
+    const [a, b] = raw.split('-')
+    const start = finite(a)
+    const end = finite(b)
+    if (start !== null && end !== null) return [Math.trunc(start), Math.trunc(end)]
+  }
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const single = finite(raw)
+    if (single !== null) return [Math.trunc(single), Math.trunc(single)]
+  }
+  return null
+}
+
+function passSpec(params: Record<string, unknown>, passes: string[], outdir: string | null) {
+  const frames = passFramesOf(params)
+  const spec: Record<string, unknown> = { passes, outdir, file: params.file ?? null }
+  if (frames) spec.frames = frames
+  return spec
+}
+
 /** 渲染前尾段：-a 之前追加，让渲染进程知道本次要哪几个 pass、产物落在哪。 */
 export function passesPreRender(params: Record<string, unknown>, outdir: string | null): string[] {
   const passes = requestedPasses(params)
   if (passes.length === 0) return []
-  return manifestTail(
-    'prepare_passes',
-    { passes, outdir, file: params.file ?? null },
-    'PASSES_PLAN',
-  )
+  return manifestTail('prepare_passes', passSpec(params, passes, outdir), 'PASSES_PLAN')
 }
 
 /** 渲染后尾段：-a 之后追加，把已落盘的 pass 产物折成 PASSES 回执（像素不进回执）。 */
 export function passesPostlude(params: Record<string, unknown>, outdir: string | null): string[] {
   const passes = requestedPasses(params)
   if (passes.length === 0) return []
-  return manifestTail('run_passes', { passes, outdir, file: params.file ?? null }, 'PASSES')
+  return manifestTail('run_passes', passSpec(params, passes, outdir), 'PASSES')
 }
 
 /** 从 stdout 里取最后一条 `TAG {json}` 标记（渲染进程的唯一结构化出口）。 */

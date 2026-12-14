@@ -158,11 +158,13 @@ describe('#15 PR2a job-args：passes 尾段', () => {
       passes: ['depth', 'object_index'],
       outdir,
       file,
+      frames: [1, 1],
     })
     expect(embeddedSpec(args[post.at + 1])).toEqual({
       passes: ['depth', 'object_index'],
       outdir,
       file,
+      frames: [1, 1],
     })
     // 后段是 render 分支的最后一对参数（渲染收尾之后没有别的 argv）。
     expect(post.at).toBe(args.length - 2)

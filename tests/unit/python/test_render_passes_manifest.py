@@ -229,3 +229,23 @@ def test_prepare_passes_writes_a_plan_and_rejects_unknown_names(tmp_path):
     bad = MANIFEST.prepare_passes({"passes": ["beauty"], "outdir": str(tmp_path), "frame": 5})
     assert bad["ok"] is False
     assert "beauty" in bad["error"]
+
+
+def test_multiframe_prepare_and_run_passes_checks_every_frame(tmp_path):
+    plan = MANIFEST.prepare_passes(
+        {"passes": ["depth"], "outdir": str(tmp_path), "frames": [1, 3]}
+    )
+    assert plan["ok"] is True
+    assert plan["frames"] == [1, 3]
+    # 只落盘第 3 帧、缺第 1/2 帧 → 不能判 ok
+    MANIFEST.save_pass("depth", _depth_array(), str(tmp_path), 3, value_range=[0.1, 12.5])
+    partial = MANIFEST.run_passes({"passes": ["depth"], "outdir": str(tmp_path), "frames": [1, 3]})
+    assert partial["frames"] == [1, 3]
+    assert partial["passes"][0]["status"] == "skipped"
+    assert "0001" in partial["passes"][0]["reason"]
+    # 补齐第 1/2 帧 → 整段 ok
+    MANIFEST.save_pass("depth", _depth_array(), str(tmp_path), 1, value_range=[0.1, 12.5])
+    MANIFEST.save_pass("depth", _depth_array(), str(tmp_path), 2, value_range=[0.1, 12.5])
+    full = MANIFEST.run_passes({"passes": ["depth"], "outdir": str(tmp_path), "frames": [1, 3]})
+    assert full["passes"][0]["status"] == "ok"
+    assert full["passes"][0]["manifest"]["frame"] == 3
