@@ -4,7 +4,7 @@
  * edge normalizes instead of letting a bare "failed" reach the model.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 
 const closers: Array<() => Promise<void>> = []
 
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe('availability envelope at the Gateway edge', () => {
   it('turns a 404 into a staged failure with a fix and a fallback', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const response = await backend.get('/definitely-not-a-route')
@@ -36,7 +36,7 @@ describe('availability envelope at the Gateway edge', () => {
   })
 
   it('adds the envelope to doctor when no addon is attached', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const doctor = await backend.get('/doctor')

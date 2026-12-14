@@ -1,13 +1,18 @@
 /**
  * 集成回归（验收）：addon 已连接 Gateway 但不回包（半开）时，
- * 真实 Gateway 的 /status 与 /doctor 必须在 10s 内返回结构化诊断，且指向 addon，
+ * 真实 Gateway 的 /status 必须在 10s 内返回结构化诊断，且指向 addon，
  * 而不是 host 先 20s abort / 统一报 backend_unreachable。
  *
  * 半开 addon 用 tests/helpers/fake-ws-addon.mjs 的 behavior 构造：握手后对任何请求都不回写。
- * 后端用 tests/helpers/backend.ts 的 startBackend() 起真实 lib/runtime/gateway.js。
+ * 后端用 tests/helpers/backend.ts 的 startInProcessBackend() 起真实 lib/runtime/gateway.js 的
+ * app（每个用例一套全新 Registry/engine，冷启动语义与起子进程一致）。
+ *
+ * /doctor 那一条半开用例独立成 doctor-bounded-doctor.test.ts：它同样要一套「首调即计时」的
+ * 冷 Gateway，与这里不能共用后端（共用会让 coldMs 失去证伪能力），而两份各自 2.5s×3 的探测
+ * 串在同一个文件里等于把可并行的独立场景排成队 —— 拆开后由 vitest 按文件并行。
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 // 3.1 预算：addon 单次 status 探测 ≤2500ms，端到端 /status 与 /doctor ≤3000ms
@@ -34,7 +39,7 @@ function halfOpenBehavior() {
 
 describe('half-open addon: bounded status/doctor with honest diagnosis', () => {
   it('answers /status in bounded time with a non-empty addonError', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({
       gatewayPort: backend.port,
@@ -80,60 +85,8 @@ describe('half-open addon: bounded status/doctor with honest diagnosis', () => {
     expect(probesAfter - probesBefore).toBe(1)
   }, 60_000)
 
-  it('answers /doctor in bounded time with a diagnosis that points at the addon, not a missing backend', async () => {
-    const backend = await startBackend()
-    closers.push(() => backend.stop())
-    const addon = await startFakeWsAddon({
-      gatewayPort: backend.port,
-      behavior: halfOpenBehavior,
-    })
-    closers.push(() => addon.close())
-    await addon.ready
-
-    // 冷启动首调：改造前启动探测让 doctor 首调多付 ~3s，这里记录冷热差防回归。
-    const tCold = Date.now()
-    const cold = await backend.get('/doctor')
-    const coldMs = Date.now() - tCold
-    console.log('[doctor-bounded] cold GET /doctor = ' + String(coldMs) + 'ms')
-    expect(cold.status).toBe(200)
-
-    // 预热：首调含启动队列/首次 diagnose，计时只量稳态。
-    await backend.get('/doctor')
-
-    const probesBefore = (addon.requests as Array<{ type: string }>).filter(
-      (r) => r.type === 'execute_code',
-    ).length
-    const t0 = Date.now()
-    const doctor = await backend.get('/doctor')
-    const doctorMs = Date.now() - t0
-    const probesAfter = (addon.requests as Array<{ type: string }>).filter(
-      (r) => r.type === 'execute_code',
-    ).length
-    console.log('[doctor-bounded] GET /doctor = ' + String(doctorMs) + 'ms')
-
-    expect(doctor.status).toBe(200)
-    expect(doctorMs).toBeLessThan(BUDGET_MS)
-    // 启动探测不再占串行队列头：改造前冷热差 ~3s，现在应接近 0。
-    expect(coldMs - doctorMs).toBeLessThan(2_000)
-    expect(doctor.json.ok).toBe(false)
-    const addonDiagnosis = doctor.json.addon as Record<string, unknown>
-    expect(addonDiagnosis.tcp).toBe(true)
-    expect(addonDiagnosis.connected).toBe(true)
-    expect(addonDiagnosis.stage).toBe('addon')
-    expect(addonDiagnosis.kind).not.toBe('blender-unreachable')
-    expect(addonDiagnosis.kind).toBe('addon-unresponsive')
-    expect(String(addonDiagnosis.error)).toContain('addon timeout')
-    expect(Number(addonDiagnosis.timeout_ms)).toBeGreaterThan(0)
-    expect(Number(addonDiagnosis.timeout_ms)).toBeLessThanOrEqual(5000)
-    expect(String(addonDiagnosis.fix)).toContain('Blender')
-    expect(String(addonDiagnosis.fix)).toContain('DSH Blender Bridge')
-    expect(String(doctor.json.error)).toContain('addon timeout')
-    // 3.7：/doctor 复用 /status 的同源 readiness，一次有界探测后直接给 addon 归因，不 ping 重试。
-    expect(probesAfter - probesBefore).toBe(1)
-  }, 60_000)
-
   it('reports no addon connected when only Gateway is running', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const t0 = Date.now()

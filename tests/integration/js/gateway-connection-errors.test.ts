@@ -4,7 +4,7 @@
  * protocol-11 addon is reported as stage=handshake, not "no addon connected".
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 const closers: Array<() => Promise<void>> = []
@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe('Gateway connection errors are distinguishable', () => {
   it('reports no addon connected when the Gateway is alive but nothing is attached', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const doctor = await backend.get('/doctor')
@@ -35,7 +35,7 @@ describe('Gateway connection errors are distinguishable', () => {
   })
 
   it('attributes a protocol-11 addon to the handshake stage, not to a missing addon', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({ gatewayPort: backend.port, protocol: 11 })
     closers.push(() => addon.close())

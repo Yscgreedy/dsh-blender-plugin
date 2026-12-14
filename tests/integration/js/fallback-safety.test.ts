@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
-import { startBackend } from '../../helpers/backend'
+import { startBackend, startInProcessBackend } from '../../helpers/backend'
 
 const closers: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -55,7 +55,7 @@ describe('safe fallback for unavailable capabilities', () => {
   })
 
   it('returns a bounded session decision when no GUI session is ready', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const t0 = Date.now()
@@ -69,7 +69,7 @@ describe('safe fallback for unavailable capabilities', () => {
   })
 
   it('reports the addon as unavailable when only the Gateway is running', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const response = await backend.get('/doctor')
@@ -80,7 +80,7 @@ describe('safe fallback for unavailable capabilities', () => {
   })
 
   it('reports commands disconnected as a bounded transport diagnosis, not a status loop', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const t0 = Date.now()

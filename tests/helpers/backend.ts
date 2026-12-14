@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { pkgPath } from './pkg'
 
 // Shared integration harness: a real lib/runtime/gateway.js on an ephemeral port with
@@ -146,4 +147,161 @@ export async function startBackend(
       }
     },
   }
+}
+
+/**
+ * In-process Gateway harness.
+ *
+ * `startInProcessBackend()` builds a *fresh* Gateway app through the same factory the
+ * real entry uses (lib/runtime/gateway/app.js -> createGatewayApp/startGateway) and
+ * listens on its own ephemeral loopback port. Each call gets its own SessionRegistry /
+ * JobQueue / AddonGateway / engine, so a test that needs an empty session table, a
+ * clean addon roster, or a first request on a cold app gets exactly that — the
+ * isolation a new child process gave us, without paying ~1 s of node startup per test.
+ *
+ * Scope of the isolation (checked against runtime/**): everything a session test
+ * touches (sessions, grants, locks, human edits, presence, addon instances, jobs,
+ * trace writers) lives on the app object created here. Two process-global pieces stay
+ * shared and must therefore not be asserted across tests in one worker:
+ *   - the single write lease in runtime/http/lease.js (holder-based /lease, /release),
+ *   - the diagnostic counters stats / reqCounts in runtime/http/config.js.
+ * Files that assert on those — or on a real process boundary (backend.child.pid,
+ * host-owned Gateway lifecycle, startup stdout, port-conflict exit code) — keep using
+ * startBackend().
+ *
+ * Config is read once per worker process, so per-test env overrides
+ * (DSH_BLENDER_VIRTUAL_GUI, DSH_BLENDER_EXE, ...) also still need startBackend().
+ */
+export type InProcessBackend = Omit<Backend, 'child'>
+
+interface GatewayModules {
+  createGatewayApp: (opts: { port: number; selfExit: boolean }) => {
+    close: () => void
+    server: { closeAllConnections?: () => void }
+  }
+  startGateway: (app: unknown) => Promise<{ ok?: boolean; error?: unknown }>
+  stopGateway: (app: unknown) => void
+}
+
+let inProcessGateway: Promise<GatewayModules> | null = null
+let inProcessWorkDir: string | null = null
+
+function prepareInProcessEnv(): void {
+  if (!inProcessWorkDir) {
+    inProcessWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-it-inproc-'))
+    process.once('exit', () => {
+      try {
+        if (inProcessWorkDir) fs.rmSync(inProcessWorkDir, { recursive: true, force: true })
+      } catch (e) {
+        /* ignore */
+      }
+    })
+  }
+  // The runtime resolves its workDir once at module load; point it at a throw-away
+  // directory before the first import so tests never write owner/trace/ledger files
+  // into the user's real runtime directory.
+  if (!process.env.DSH_BLENDER_WORKDIR) process.env.DSH_BLENDER_WORKDIR = inProcessWorkDir
+}
+
+async function loadGatewayModules(): Promise<GatewayModules> {
+  if (!inProcessGateway) {
+    prepareInProcessEnv()
+    inProcessGateway = (async () => {
+      const appMod = (await import(
+        /* @vite-ignore */ pathToFileURL(pkgPath('lib', 'runtime', 'gateway', 'app.js')).href
+      )) as Record<string, unknown>
+      const lifecycleMod = (await import(
+        /* @vite-ignore */ pathToFileURL(pkgPath('lib', 'runtime', 'gateway', 'lifecycle.js')).href
+      )) as Record<string, unknown>
+      return {
+        createGatewayApp: appMod.createGatewayApp as GatewayModules['createGatewayApp'],
+        startGateway: lifecycleMod.startGateway as GatewayModules['startGateway'],
+        stopGateway: lifecycleMod.stopGateway as GatewayModules['stopGateway'],
+      }
+    })()
+  }
+  return await inProcessGateway
+}
+
+export async function startInProcessBackend(): Promise<InProcessBackend> {
+  const mods = await loadGatewayModules()
+  const workDir = process.env.DSH_BLENDER_WORKDIR || ''
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const port = await freePort()
+    const app = mods.createGatewayApp({ port, selfExit: false })
+    const started = await mods.startGateway(app)
+    if (!started || started.ok !== true) {
+      lastError = started && started.error
+      try {
+        mods.stopGateway(app)
+      } catch (e) {
+        /* ignore */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      continue
+    }
+    const base = 'http://127.0.0.1:' + String(port)
+    const deadline = Date.now() + 5000
+    let up = false
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(base + '/health')
+        if (response.ok) {
+          const body = (await response.json().catch(() => null)) as Record<string, unknown> | null
+          if (body && body.ok === true) {
+            up = true
+            break
+          }
+        }
+      } catch (e) {
+        /* not listening yet */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    if (!up) {
+      lastError = 'health did not answer'
+      try {
+        mods.stopGateway(app)
+      } catch (e) {
+        /* ignore */
+      }
+      continue
+    }
+    const post = async (route: string, body?: unknown, headers?: Record<string, string>) => {
+      const response = await fetch(base + route, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(headers || {}) },
+        body: JSON.stringify(body || {}),
+      })
+      return { status: response.status, json: await response.json() }
+    }
+    const get = async (route: string, headers?: Record<string, string>) => {
+      const response = await fetch(base + route, { headers: headers || {} })
+      return { status: response.status, json: await response.json() }
+    }
+    let stopped = false
+    return {
+      base,
+      port,
+      workDir,
+      log: () => '',
+      post,
+      get,
+      async stop() {
+        if (stopped) return
+        stopped = true
+        try {
+          mods.stopGateway(app)
+        } finally {
+          try {
+            app.server.closeAllConnections?.()
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      },
+    }
+  }
+  throw new Error('in-process backend did not start: ' + JSON.stringify(lastError))
 }

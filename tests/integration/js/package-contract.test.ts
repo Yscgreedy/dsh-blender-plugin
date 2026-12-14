@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -59,12 +59,26 @@ afterAll(() => {
   } catch (e) {}
 })
 
+/**
+ * One npm-pack for the whole file. Packing collects ~1200 entries and gzips them
+ * (~5 s), and both contract cases inspect the very same tarball: the file-list case
+ * reads its metadata, the install case feeds the .tgz to npm install --offline.
+ * Packing twice made the second case pay the pack again for an identical artifact.
+ */
+let packedMeta: any
+let packedTgz: string
+
+beforeAll(() => {
+  const outDir = path.join(tmpRoot, 'pack')
+  fs.mkdirSync(outDir, { recursive: true })
+  const raw = npm(['pack', '--json', '--pack-destination', outDir])
+  packedMeta = packMeta(raw)
+  packedTgz = path.join(outDir, packedMeta.filename)
+}, 120000)
+
 describe('npm package install contract', () => {
   it('packs the runtime, addon, docs, skills, and tests without bundled environments', () => {
-    const outDir = path.join(tmpRoot, 'pack')
-    fs.mkdirSync(outDir, { recursive: true })
-    const raw = npm(['pack', '--json', '--pack-destination', outDir])
-    const meta = packMeta(raw)
+    const meta = packedMeta
     expect(meta.name).toBe('dsh-blender-plugin')
     expect(meta.version).toBe(JSON.parse(fs.readFileSync(pkgPath('package.json'), 'utf8')).version)
     const files = meta.files.map((f: any) => f.path)
@@ -95,15 +109,14 @@ describe('npm package install contract', () => {
   }, 60000)
 
   it('installs the tarball offline and exposes a syntax-valid entry point', () => {
-    const outDir = path.join(tmpRoot, 'install-pack')
-    fs.mkdirSync(outDir, { recursive: true })
-    const raw = npm(['pack', '--json', '--pack-destination', outDir])
-    const meta = packMeta(raw)
-    const tgz = path.join(outDir, meta.filename)
+    const tgz = packedTgz
     expect(fs.existsSync(tgz)).toBe(true)
 
     const app = path.join(tmpRoot, 'app')
     fs.mkdirSync(app, { recursive: true })
+    // --no-package-lock / --no-save keep npm from writing app/package.json and a lock
+    // file for a throw-away prefix; --omit=dev states explicitly that a dependency's
+    // devDependencies are never installed. Same install, ~3-7 s less npm reify work.
     const installOut = npm([
       'install',
       '--prefix',
@@ -113,6 +126,9 @@ describe('npm package install contract', () => {
       '--ignore-scripts',
       '--legacy-peer-deps',
       '--offline',
+      '--no-package-lock',
+      '--no-save',
+      '--omit=dev',
       tgz,
     ])
     expect(installOut).toContain('added 1 package')
