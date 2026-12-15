@@ -5,9 +5,9 @@
  * toolError envelope（{ text, envelope }），execute 层原样返回给模型。
  */
 import { text } from '../../contracts/dynamic.js'
-import { numTriple } from '../../host/http.js'
 import { toolError } from '../errors.js'
 import { mergeNestedArgs } from '../spec.js'
+import { parseVec3, roiOutsideCustom, roiPlan, type RoiBox } from './roi.js'
 
 const ASPECT_SIZES: Record<string, [number, number]> = {
   '1:1': [1, 1],
@@ -23,6 +23,20 @@ const CAMERA_MAX_SIZES = [544, 768, 1024, 1280]
 const DEFAULT_ASPECT = '16:9'
 
 const CUSTOM_ONLY = ['lens', 'ortho', 'ortho_scale', 'fit', 'fit_object'] as const
+
+/**
+ * 文档口径的 shading 枚举（docs/操作教程.md）。
+ *
+ * 现场 bug（Case 05）：这里原来把 shading 原样透传，worker 侧判
+ * `spec.get("shading") == "MATERIAL"`，于是 shading="material" 悄悄退化成
+ * Workbench SINGLE 灰模 —— 参数收下了、效果没生效、回执也不说。现在入参按枚举
+ * 归一（大小写不敏感），非法值直接 invalid_params，不静默、不猜近义词。
+ */
+const SHADING_VALUES = ['WIREFRAME', 'SOLID', 'MATERIAL', 'RENDERED'] as const
+export type Shading = (typeof SHADING_VALUES)[number]
+const SHADING_FIX =
+  'shading 只接受 WIREFRAME | SOLID | MATERIAL | RENDERED（大小写不敏感，会归一为大写）；' +
+  '要材质颜色给 MATERIAL，不给就按 Workbench 单色出图'
 const ASPECT_FIX =
   'aspect=1:1|4:3|16:9；max_size 必须是对应比例的固定档位（1:1: 544/768/1024/1280；4:3: 640/960/1280；16:9: 1024/1152/1280）'
 const VEC_FIX = '写法 from="7,-7,5" / "7, -7, 5" / [7,-7,5]（世界坐标 x,y,z，三个数字）'
@@ -47,6 +61,8 @@ export interface FramePlan {
   ortho?: boolean
   orthoScale?: number
   fit?: string
+  /** 局部特写 roi（viewpoint=custom 才有）；capture 用它做分辨率不足告警。 */
+  roi?: RoiBox
   clipStart?: number
   shading?: string
   overlays?: boolean
@@ -89,12 +105,26 @@ export function dimsFor(aspect: string, maxSize?: unknown): Dims | null {
   return { aspect, maxSize: size, width: size, height: Math.round((size * ah) / aw) }
 }
 
-function invalidParams(message: string, fix: string): Failure {
+export function invalidParams(message: string, fix: string): Failure {
   return toolError('invalid_params', message, fix) as unknown as Failure
 }
 
 function has(v: unknown): boolean {
   return v !== undefined && v !== null && String(v).trim() !== ''
+}
+
+/**
+ * shading 归一：缺省 → undefined（不发明默认值）；大小写不敏感；
+ * 非法值 → 结构化 invalid_params（回显收到的值，不猜近义词）。
+ */
+export function normalizeShading(value: unknown): Shading | Failure | undefined {
+  if (!has(value)) return undefined
+  const upper = text(value).trim().toUpperCase()
+  for (const allowed of SHADING_VALUES) if (allowed === upper) return allowed
+  return invalidParams(
+    'shading 不合法：收到 ' + JSON.stringify(value) + '，只接受 ' + SHADING_VALUES.join(' | '),
+    SHADING_FIX,
+  )
 }
 
 /**
@@ -107,16 +137,9 @@ function has(v: unknown): boolean {
  * invalid_params 并带上**原串**，好值发数组（presence 也要求数组才画视锥）。
  */
 function vec3(value: unknown, field: string): number[] | Failure {
-  // 与 addon 的 _vec3 同口径：先去掉 "[...]" / "(...)" 外壳，再按逗号/空白切
-  let subject: unknown = typeof value === 'string' ? value.trim() : value
-  if (typeof subject === 'string' && /^[[(].*[\])]$/.test(subject)) subject = subject.slice(1, -1)
-  const nums = numTriple(subject)
-  if (!nums || nums.length !== 3 || !nums.every((n) => Number.isFinite(n)))
-    return invalidParams(
-      field + ' 需要 3 个数字，收到 ' + JSON.stringify(value === undefined ? null : value),
-      VEC_FIX,
-    )
-  return nums
+  // 与 addon 的 _vec3 同口径（已抽到 roi.parseVec3，roi.direction 走同一份）：先去掉
+  // "[...]" / "(...)" 外壳，再按逗号/空白切三个数字。
+  return parseVec3(value, field, VEC_FIX)
 }
 
 /** 固定档位解析；失败时给出统一 fix。 */
@@ -158,6 +181,11 @@ function sequenceRejections(args: Record<string, unknown>): Failure | null {
     return invalidParams(
       'sequence 不支持 full/area',
       '整窗口截图只在 mode=frame + viewpoint=viewport 可用',
+    )
+  if (has(args.roi))
+    return invalidParams(
+      'sequence 不支持 roi',
+      'roi 是单帧特写取景；要逐帧看细节请把 seconds/fps 降下来分次 mode=frame + roi',
     )
   if (args.diagnostics === true)
     return invalidParams('sequence 不支持 diagnostics', '要逐帧诊断请拆成多次 mode=frame')
@@ -209,6 +237,8 @@ function buildSequence(
   if ('text' in dims) return dims
   const viewRejected = sequenceView(args, viewpoint)
   if (viewRejected) return viewRejected
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
   const vectors = viewpoint === 'custom' ? customVectors(args) : null
   if (vectors && 'text' in vectors) return vectors
   return {
@@ -220,7 +250,7 @@ function buildSequence(
     lens: args.lens === undefined ? undefined : Number(args.lens),
     ortho: args.ortho === undefined ? undefined : !!args.ortho,
     orthoScale: args.ortho_scale === undefined ? undefined : Number(args.ortho_scale),
-    shading: text(args.shading) || undefined,
+    shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     seconds: window.seconds,
     fps: window.fps,
@@ -236,6 +266,9 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
     )
   const rejected = rejectCustomOnly('camera', args)
   if (rejected) return rejected
+  // shading 也适用于相机视角（worker 侧相机出图走同一套 Workbench 参数）。
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
   // 反馈 6: camera used to reject aspect and always inherited the sensor ratio.
   // With aspect it renders at that ratio (Blender sensor fit, no distortion).
   if (has(args.aspect)) {
@@ -248,6 +281,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
       camera: cameraArg || undefined,
       dims,
       clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
+      shading,
       force: !!args.force,
     }
   }
@@ -263,6 +297,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
     viewpoint: 'camera',
     camera: cameraArg || undefined,
     clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
+    shading,
     force: !!args.force,
   }
 }
@@ -306,14 +341,25 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
     : has(args.fit_object)
       ? text(args.fit_object).trim()
       : ''
-  if (!fit && (!has(args.from) || !has(args.look_at)))
+  // #17 PR2：roi 是第三种取景口径 —— 给一块区域，这里换算近景 from/look_at(/lens|ortho_scale)。
+  // 它与显式 from/look_at、fit 互斥（roiPlan 给结构化 invalid_params，不静默覆盖）。
+  const hasRoi = has(args.roi)
+  if (!fit && !hasRoi && (!has(args.from) || !has(args.look_at)))
     return invalidParams(
-      'custom 视角必须同时给 from 与 look_at（或用 fit=object|scene|<对象名> 自动取景）',
-      '例如 from="4,-4,3" look_at="0,0,1"，或 fit=object',
+      'custom 视角必须同时给 from 与 look_at（或用 fit=object|scene|<对象名> 自动取景，或用 roi 局部特写）',
+      '例如 from="4,-4,3" look_at="0,0,1"，或 fit=object，或 roi={center:[0,0,1], radius:0.2}',
     )
   const dims = dimsOrFailure(text(args.aspect).trim() || DEFAULT_ASPECT, args.max_size)
   if ('text' in dims) return dims
-  const vectors = fit ? { from: [], lookAt: [] } : customVectors(args)
+  const shading = normalizeShading(args.shading)
+  if (shading !== undefined && typeof shading !== 'string') return shading
+  const framed = roiPlan(args, dims)
+  if (framed && 'text' in framed) return framed
+  const vectors = fit
+    ? { from: [], lookAt: [] }
+    : framed
+      ? { from: framed.from, lookAt: framed.lookAt }
+      : customVectors(args)
   if ('text' in vectors) return vectors
   return {
     kind: 'frame',
@@ -321,12 +367,17 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
     dims,
     from: vectors.from,
     lookAt: vectors.lookAt,
-    lens: args.lens === undefined ? undefined : Number(args.lens),
-    ortho: args.ortho === undefined ? undefined : !!args.ortho,
-    orthoScale: args.ortho_scale === undefined ? undefined : Number(args.ortho_scale),
+    lens: framed ? framed.lens : args.lens === undefined ? undefined : Number(args.lens),
+    ortho: framed ? framed.ortho : args.ortho === undefined ? undefined : !!args.ortho,
+    orthoScale: framed
+      ? framed.orthoScale
+      : args.ortho_scale === undefined
+        ? undefined
+        : Number(args.ortho_scale),
     fit: fit || undefined,
-    clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
-    shading: text(args.shading) || undefined,
+    roi: framed ? framed.roi : undefined,
+    clipStart: args.clip_start === undefined ? framed?.clipStart : Number(args.clip_start),
+    shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     diagnostics: args.diagnostics === undefined ? undefined : !!args.diagnostics,
     force: !!args.force,
@@ -355,7 +406,8 @@ export function validate(rawArgs: Record<string, unknown>): Plan | Failure {
     )
   const rawView = text(args.viewpoint).trim()
   const mode = text(args.mode).trim() || 'frame'
-  const hasAngles = has(args.from) || has(args.look_at)
+  // roi 与 from/look_at 一样是"自定义机位"的信号：只给 roi 时不该落到 viewport 再被拒。
+  const hasAngles = has(args.from) || has(args.look_at) || has(args.roi)
   if (mode !== 'frame' && mode !== 'sequence')
     return invalidParams(
       'mode 只能是 frame 或 sequence',
@@ -375,5 +427,8 @@ export function validate(rawArgs: Record<string, unknown>): Plan | Failure {
       )
     return buildSequence(args, viewpoint as 'viewport' | 'custom')
   }
+  // roi 只属于 custom：viewport/camera 收到它就结构化拒绝，而不是静默丢掉（也不会改变这两个视角的语义）。
+  const roiRejected = roiOutsideCustom(viewpoint, args.roi)
+  if (roiRejected) return roiRejected as unknown as Failure
   return framePlan(args, viewpoint)
 }

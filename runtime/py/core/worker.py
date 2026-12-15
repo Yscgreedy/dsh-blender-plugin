@@ -362,12 +362,53 @@ def _see_fit(spec, width, height):
                 "error": "%s: %s" % (type(e).__name__, e)}, note
 
 
+def _shading_color_type(spec):
+    """shading 枚举的第二道防线：大小写不敏感，小写 material 不能退化成 SINGLE 灰模。
+    第一道防线在 src/tools/see/validate.ts；这里兜住直接调 /worker 的调用方。
+    Workbench 的 color_type 只区分材质色与单色，其余文档枚举按单色出图。
+    """
+    return "MATERIAL" if str(spec.get("shading")).strip().upper() == "MATERIAL" else "SINGLE"
+
+
+def _see_scene_camera(bpy, sc, spec):
+    """camera 视角要用的相机对象；缺相机/名字错/不是相机都抛 LookupError。"""
+    name = str(spec.get("camera") or "").strip()
+    cam = bpy.data.objects.get(name) if name else getattr(sc, "camera", None)
+    if cam is None:
+        raise LookupError("没有可用相机（viewpoint=camera 需要 %s）" % (name or "sc.camera"))
+    if name and str(getattr(cam, "type", "") or "") != "CAMERA":
+        raise LookupError("%r 不是相机（viewpoint=camera 只接受相机对象）" % name)
+    return cam
+
+
+def _see_restore_display(sc, saved):
+    """display.shading / render_aa 也是渲染设置：不还原会让下一次 see 继承上一次的着色。"""
+    keep = (saved or {}).get("display") or {}
+    disp = getattr(sc, "display", None)
+    sh = getattr(disp, "shading", None)
+    for attr in ("light", "color_type", "single_color", "show_cavity", "show_shadows", "render_aa"):
+        value, target = keep.get(attr), disp if attr == "render_aa" else sh
+        if value is None or target is None:
+            continue
+        try:
+            setattr(target, attr, tuple(value) if attr == "single_color" else value)
+        except (AttributeError, TypeError, ValueError) as e:
+            _warn("see.restore." + attr, e)
+
+
 def _see_saved(sc):
     """渲染前快照：成功和失败都要还原（worker 是常驻进程，场景状态不能漏）。"""
+    disp = getattr(sc, "display", None)
+    sh = getattr(disp, "shading", None)
+    display = {k: getattr(sh, k, None) for k in
+               ("light", "color_type", "show_cavity", "show_shadows")}
+    display["single_color"] = tuple(getattr(sh, "single_color", ()) or ()) or None
+    display["render_aa"] = getattr(disp, "render_aa", None)
     return {"engine": sc.render.engine, "rx": sc.render.resolution_x, "ry": sc.render.resolution_y,
             "pct": sc.render.resolution_percentage, "fp": sc.render.filepath, "camera": sc.camera,
             "fmt": sc.render.image_settings.file_format, "cm": sc.render.image_settings.color_mode,
-            "transparent": bool(getattr(sc.render, "film_transparent", False))}
+            "transparent": bool(getattr(sc.render, "film_transparent", False)),
+            "display": display}
 
 
 def _parse_vec3(val, field="vec3"):
@@ -417,7 +458,7 @@ def _see_render_setup(sc, spec, width, height, path):
     try:
         sh = sc.display.shading
         sh.light = "STUDIO"
-        sh.color_type = "MATERIAL" if spec.get("shading") == "MATERIAL" else "SINGLE"
+        sh.color_type = _shading_color_type(spec)
         if sh.color_type == "SINGLE":
             sh.single_color = (0.78, 0.78, 0.78)
         sh.show_cavity = bool(spec.get("cavity", True))
@@ -466,13 +507,17 @@ def _see_restore(bpy, sc, saved, cam):
         bpy.context.view_layer.update()
     except Exception as e:
         _warn("see.restore_render_state", e)
+    _see_restore_display(sc, saved)  # 自己兜底：还原失败不能盖掉渲染回执
 
 
 def _see(spec=None):
-    """无头离屏 see：临时相机 + bpy.ops.render.render + Workbench（与 geo.quick_views 同源）。
+    """无头离屏 see：临时机位或场景相机 + bpy.ops.render.render + Workbench。
 
-    fit=object|scene|<对象名>：按对象世界 bbox 自动取景（数学在 framing.py）；显式
-    from/look_at 优先，fit 只补缺失项；fit 失败不抛，退回默认机位并在回执里留 note/error。
+    viewpoint=camera：用场景相机（sc.camera 或 camera=<相机名>）出图；没有相机直接回
+    code=see_camera_missing —— 禁止静默退回广角（那会让"相机视角"得到另一张图）。
+    其余视角是临时相机 + from/look_at。fit=object|scene|<对象名>：按对象世界 bbox 自动
+    取景（数学在 framing.py）；显式 from/look_at 优先，fit 只补缺失项；fit 失败不抛，
+    退回默认机位并在回执里留 note/error。
     """
     global _seq
     import bpy
@@ -481,20 +526,34 @@ def _see(spec=None):
     except (ImportError, AttributeError):
         Vector = None
     spec = dict(spec or {})
-    width = int(spec.get("width") or spec.get("max_size") or 560)
-    height = int(spec.get("height") or max(120, round(width * 9.0 / 16.0)))
-    width = max(64, min(1600, width)); height = max(64, min(1600, height))
-    fit_info, note = _see_fit(spec, width, height)
-    if not spec.get("from"):
-        spec["from"] = [7, -7, 5]
-    if not spec.get("look_at"):
-        spec["look_at"] = [0, 0, 1]
+    width = max(64, min(1600, int(spec.get("width") or spec.get("max_size") or 560)))
+    height = max(64, min(1600, int(spec.get("height") or max(120, round(width * 9.0 / 16.0)))))
+    viewpoint = str(spec.get("viewpoint") or "").strip().lower() or "viewport"
+    camera_view = viewpoint == "camera"
+    fit_info, note = (None, None)
+    if not camera_view:
+        fit_info, note = _see_fit(spec, width, height)
+        if not spec.get("from"):
+            spec["from"] = [7, -7, 5]
+        if not spec.get("look_at"):
+            spec["look_at"] = [0, 0, 1]
     sc = bpy.context.scene
     saved = _see_saved(sc)
     cam = None
     t0 = time.time()
     try:
-        cam = _see_camera(bpy, sc, spec, Vector)
+        if camera_view:
+            try:
+                cam = _see_scene_camera(bpy, sc, spec)
+            except LookupError as e:  # 禁止静默退回广角：结构化错误让调用方能分支
+                return {"ok": False, "mode": "workbench-offscreen", "viewpoint": "camera",
+                        "code": "see_camera_missing", "error": "see_camera_missing: %s" % e,
+                        "fix": "建一台相机，或改用 viewpoint=viewport / viewpoint=custom；"
+                               "worker 不会静默退回广角机位，也不会自动建相机",
+                        "ms": int((time.time() - t0) * 1000)}
+            sc.camera = cam  # saved["camera"] 存了原值，finally 还原
+        else:
+            cam = _see_camera(bpy, sc, spec, Vector)
         _seq += 1
         path = os.path.join(_frame_dir(), "dsh_see_%d_%d.png" % (os.getpid(), _seq))
         _see_render_setup(sc, spec, width, height, path)
@@ -503,7 +562,7 @@ def _see(spec=None):
         _t_render_ms = int((time.time() - _t_render) * 1000)
         _t_read = time.time()
         data = open(path, "rb").read()
-        out = {"ok": True, "mode": "workbench-offscreen", "path": path,
+        out = {"ok": True, "mode": "workbench-offscreen", "viewpoint": viewpoint, "path": path,
                "png_b64": base64.b64encode(data).decode("ascii"),
                "width": width, "height": height, "bytes": len(data),
                "coverage_estimate": _see_coverage(bpy, path),
@@ -511,13 +570,16 @@ def _see(spec=None):
                "t": {"render_ms": _t_render_ms, "read_ms": int((time.time() - _t_read) * 1000),
                      "total_ms": int((time.time() - t0) * 1000)},
                "engine": "BLENDER_WORKBENCH"}
+        if camera_view:
+            out["camera"] = str(getattr(cam, "name", ""))
         return _with_fit(out, fit_info, note)
     except Exception as e:
         out = {"ok": False, "mode": "workbench-offscreen", "error": "%s: %s" % (type(e).__name__, e),
                "traceback": traceback.format_exc()[-2000:], "ms": int((time.time() - t0) * 1000)}
         return _with_fit(out, fit_info, note)
     finally:
-        _see_restore(bpy, sc, saved, cam)
+        # camera 视角借用的是场景相机（不是临时相机）：删了会毁场景
+        _see_restore(bpy, sc, saved, None if camera_view else cam)
 
 
 def _watch(spec=None):
@@ -528,7 +590,7 @@ def _watch(spec=None):
     t0 = time.time()
     sh = {"width": 420, "height": 236}
     for k in ("width", "height", "from", "look_at", "ortho", "ortho_scale", "lens", "shading",
-              "fit", "fit_margin"):
+              "fit", "fit_margin", "viewpoint", "camera"):
         if spec.get(k) is not None:
             sh[k] = spec.get(k)
     out = {"ok": True, "mode": "workbench-offscreen-watch", "code": None,
@@ -581,7 +643,7 @@ def _watch(spec=None):
                 _warn("watch.frame_set", e)
             r = _see(sh)
             if not r.get("ok"):
-                out["frames"].append({"i": i, "frame": f, "ok": False, "error": r.get("error"), "ms": r.get("ms")})
+                out["frames"].append({"i": i, "frame": f, "ok": False, "error": r.get("error"), "code": r.get("code"), "ms": r.get("ms")})
                 continue
             if r.get("note") and not out.get("note"):
                 out["note"] = r["note"]  # fit 没生效：逐帧照出，但整段回执只报一次原因
