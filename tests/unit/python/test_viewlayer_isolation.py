@@ -175,6 +175,115 @@ class FakeScene:
         self.view_layers = FakeViewLayers(self)
 
 
+class _RNAState:
+    def __init__(self, name, scene):
+        self.name = name
+        self.use = True
+        self.layer_collection = FakeLayerCollection(scene.collection)
+        self.objects = scene.objects
+        self.update_calls = 0
+        self.force_use_false = False
+
+
+class _RNAViewLayer:
+    """Blender 5.3 RNA wrapper 替身：每次取值都是新 Python 对象，属性回写同一底层状态。"""
+
+    def __init__(self, state):
+        self._state = state
+
+    @property
+    def name(self):
+        return self._state.name
+
+    @property
+    def use(self):
+        return self._state.use
+
+    @use.setter
+    def use(self, value):
+        if self._state.force_use_false and bool(value):
+            self._state.use = False
+            return
+        self._state.use = bool(value)
+
+    @property
+    def layer_collection(self):
+        return self._state.layer_collection
+
+    @property
+    def objects(self):
+        return self._state.objects
+
+    def update(self):
+        self._state.update_calls += 1
+
+
+class _RNAViewLayers:
+    """没有 active 属性（Blender 5.3 scene.view_layers），每次迭代/索引返回新的 wrapper。"""
+
+    def __init__(self, scene):
+        self._scene = scene
+        self._layers = []
+        self.force_new_use_false = False
+
+    def __iter__(self):
+        return iter([_RNAViewLayer(state) for state in self._layers])
+
+    def __len__(self):
+        return len(self._layers)
+
+    def __getitem__(self, index):
+        return _RNAViewLayer(self._layers[index])
+
+    @property
+    def names(self):
+        return [state.name for state in self._layers]
+
+    def new(self, name):
+        if name in self.names:
+            raise ValueError("view layer %r already exists" % name)
+        state = _RNAState(name, self._scene)
+        state.force_use_false = bool(self.force_new_use_false)
+        state.use = not state.force_use_false
+        self._layers.append(state)
+        return _RNAViewLayer(state)
+
+    def remove(self, layer):
+        name = str(getattr(layer, "name", ""))
+        for index, state in enumerate(self._layers):
+            if state.name == name:
+                self._layers.pop(index)
+                return
+        raise ValueError("layer not in scene")
+
+
+class _RNAWindow:
+    def __init__(self, scene):
+        self._scene = scene
+        self._layer_name = None
+
+    @property
+    def view_layer(self):
+        for layer in self._scene.view_layers:
+            if layer.name == self._layer_name:
+                return layer
+        return None
+
+    @view_layer.setter
+    def view_layer(self, layer):
+        self._layer_name = str(getattr(layer, "name", ""))
+
+
+def make_rna_scene():
+    scene, _window = make_scene()
+    scene.view_layers = _RNAViewLayers(scene)
+    scene.view_layers.new("ViewLayer")
+    scene.view_layers.new("AltLayer")
+    window = _RNAWindow(scene)
+    window.view_layer = list(scene.view_layers)[0]
+    return scene, window
+
+
 def make_scene():
     """场景骨架：
 
@@ -303,6 +412,67 @@ def test_main_view_layer_is_untouched_while_isolating(iso):
     assert receipt["main_view_layer_untouched"] is True
     assert receipt["restore"]["main_diff"] == []
     assert _snap(iso, scene, window, main) == before, "退出后主层与调用前逐项相等"
+
+
+def test_rna_wrapper_identity_differs_and_temp_layer_stays_enabled(iso):
+    """Blender 5.3：view_layers 每次取值是新 RNA wrapper —— 必须按 name 比较，临时层不能自挂起。"""
+    scene, window = make_rna_scene()
+    first = list(scene.view_layers)[0]
+    assert first is not list(scene.view_layers)[0], "fake 必须复现每次取值都是新 wrapper"
+    state = iso.iso_begin(keep=["Box"], tag="rna", scene=scene, window=window)
+    assert state["ok"] is True, state["errors"]
+    uses = dict((layer.name, layer.use) for layer in scene.view_layers)
+    assert uses == {"ViewLayer": False, "AltLayer": False, state["layer_name"]: True}
+    assert state["suspended"] == ["ViewLayer", "AltLayer"], "回执不许把临时层列为 suspended"
+    assert state["layer_name"] not in state["suspended"]
+    receipt = iso.iso_end(state)
+    assert receipt["verdict"] == "pass", receipt
+    assert [item["name"] for item in receipt["restore"]["suspended"]] == ["ViewLayer", "AltLayer"]
+    assert sorted(layer.name for layer in scene.view_layers) == ["AltLayer", "ViewLayer"]
+    assert all(layer.use for layer in scene.view_layers)
+
+
+def test_temp_layer_that_cannot_stay_enabled_is_fail_not_pass(iso):
+    """临时层 use 保不住 = 渲染必为空图：装置必须 fail（不许静默 pass），且退出仍清理。"""
+    scene, window = make_rna_scene()
+    scene.view_layers.force_new_use_false = True
+    state = iso.iso_begin(keep=["Box"], tag="rna-broken", scene=scene, window=window)
+    assert state["ok"] is False
+    assert any("use" in str(err) for err in state["errors"]), state["errors"]
+    receipt = iso.iso_end(state)
+    assert receipt["verdict"] == "fail", receipt
+    assert sorted(layer.name for layer in scene.view_layers) == ["AltLayer", "ViewLayer"]
+    assert all(layer.use for layer in scene.view_layers)
+
+
+def test_background_without_scene_view_layers_active_uses_no_window(iso):
+    """Blender 5.3 scene.view_layers 没有 active：无窗口分支走 no_window，不阻塞且如实记录。"""
+    scene, _window = make_rna_scene()
+    state = iso.iso_begin(keep=["Box"], tag="bg53", scene=scene, window=None)
+    assert state["ok"] is True, state["errors"]
+    assert state["active"]["method"] == "no_window" and state["active"]["ok"] is True
+    uses = dict((layer.name, layer.use) for layer in scene.view_layers)
+    assert uses == {"ViewLayer": False, "AltLayer": False, state["layer_name"]: True}
+    receipt = iso.iso_end(state)
+    assert receipt["verdict"] == "pass", receipt
+    assert receipt["active_layer"]["method"] == "no_window"
+    assert sorted(layer.name for layer in scene.view_layers) == ["AltLayer", "ViewLayer"]
+    assert all(layer.use for layer in scene.view_layers)
+
+
+def test_receipt_explicitly_lists_global_hide_render_changes(iso):
+    """对象级兜底改的是全局 hide_render：回执必须逐项列出（名字/原值/期间值/还原值）。"""
+    scene, window = make_scene()
+    state = iso.iso_begin(keep=["Box"], tag="global", scene=scene, window=window)
+    begin = iso.iso_receipt(state)
+    changes = begin["global_hide_render"]
+    assert sorted(item["name"] for item in changes) == ["Lid", "Root"]
+    assert all(item["before"] is False and item["during"] is True for item in changes)
+    assert sorted(begin["object_hidden"]) == ["Lid", "Root"]
+    end = iso.iso_end(state)
+    assert end["verdict"] == "pass", end
+    assert sorted(item["name"] for item in end["global_hide_render"]) == ["Lid", "Root"]
+    assert all(item["after"] is False for item in end["global_hide_render"])
 
 
 def test_object_level_fallback_restores_original_values(iso):

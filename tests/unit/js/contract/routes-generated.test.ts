@@ -68,6 +68,17 @@ describe('generated route tables', () => {
     }
   })
 
+  it('preloads view for the public blockout route so view_isolation is registered', () => {
+    const routing = JSON.parse(fs.readFileSync(path.join(PACKAGE, ROUTING), 'utf8')) as {
+      routes: Array<{ id: string; preload?: string }>
+    }
+    const blockout = routing.routes.find((row) => row.id === 'ext-blockout')
+    expect(blockout?.preload?.split(',')).toContain('view')
+    const generated = fs.readFileSync(path.join(PACKAGE, GENERATED[0]), 'utf8')
+    const row = generated.slice(generated.indexOf("id: 'ext-blockout'"))
+    expect(row).toContain("preload: 'blockout,qc,qc_render,montage,view'")
+  })
+
   it('fails when a routing row is removed without regenerating', async () => {
     const root = fixture()
     const routing = readRouting(root)

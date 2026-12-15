@@ -403,7 +403,7 @@
       "api": "dsh_blockout_api",
       "ensure": "ensureBlockout",
       "timeoutMs": 900000,
-      "preload": "blockout,qc,qc_render,montage"
+      "preload": "blockout,qc,qc_render,montage,view"
     },
     {
       "id": "ext-visualreport",
