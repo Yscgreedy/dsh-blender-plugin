@@ -72,6 +72,9 @@ class EdgeRecord:
     dihedral_deg: float | None = None
     is_boundary: bool = False
     selected: bool = False
+    #: Blender 的「标记锐边」标志位（edge.smooth is False）。**不等于**二面角判据：
+    #: poke 出来的端面辐条 dihedral==0 但 smooth 仍为 True，旧 {by:"sharp"} 只认这个位。
+    smooth: bool = True
 
     @property
     def midpoint(self) -> Vec3:
@@ -238,7 +241,16 @@ def _eval_legacy_face_dict(
     faces: Sequence[FaceRecord],
     cos_tol: float,
 ) -> set[int]:
-    """Bridge geo_impl/topo.py {by: all|index|normal|area} specs onto selectors.py."""
+    """Bridge geo_impl/topo.py {by: all|index|normal|area} specs onto selectors.py.
+
+    normal 分支的阈值优先级（自上而下，命中即止）:
+
+      1. dot_min —— geo_impl/topo.py 的 pick_spec 始终注入（默认 0.9），这是现行口径；
+      2. angle_deg —— 旧字段，只为已有调用点保留：cos(radians(angle_deg))；
+      3. cos_tol —— 调用方兜底的抽象阈值（不是角度）。
+
+    两个字段都给时 dot_min 说了算（angle_deg 被忽略，不叠加、也不取更严格的那个）。
+    """
     by = str(spec.get("by", "all")).strip().lower()
     if by == "all":
         return {f.index for f in faces}
@@ -248,7 +260,12 @@ def _eval_legacy_face_dict(
     if by == "normal":
         raw_axis = spec.get("axis", (0.0, 0.0, 1.0))
         axis = _normalize((float(raw_axis[0]), float(raw_axis[1]), float(raw_axis[2])))
-        thr = math.cos(math.radians(float(spec.get("angle_deg", 25.0)))) if "angle_deg" in spec else cos_tol
+        if spec.get("dot_min") is not None:
+            thr = float(spec["dot_min"])
+        elif spec.get("angle_deg") is not None:
+            thr = math.cos(math.radians(float(spec["angle_deg"])))
+        else:
+            thr = cos_tol
         return {f.index for f in faces if _dot(_normalize(f.normal), axis) >= thr}
     if by == "area":
         lo = spec.get("min_area")
@@ -290,6 +307,36 @@ def _edge_is_sharp(edge: EdgeRecord, min_deg: float) -> bool:
     if edge.dihedral_deg is None:
         return edge.is_boundary
     return edge.dihedral_deg >= min_deg
+
+
+def _eval_legacy_edge_dict(spec: dict[str, Any], edges: Sequence[EdgeRecord]) -> set[int]:
+    """Bridge geo_impl/topo.py {by: all|index|boundary|sharp|axis} edge specs onto selectors.py.
+
+    sharp 必须保留 topo.py 的旧语义: 判的是 Blender 的「标记锐边」标志位
+    (edge.smooth is False)，**不是** _edge_is_sharp 的二面角 >= 阈值。两者在 poke 出来的
+    端面辐条上结论相反: 辐条 dihedral==0（同面）但 smooth 仍为 True —— 用二面角判据会把
+    它们当锐边吞掉，现有调用点的结果就悄悄变了。
+
+    ring 不在这里: 边环要从种子边沿四边形走（topo.py:_ring_edges），不是一条谓词。
+    """
+    by = str(spec.get("by", "all")).strip().lower()
+    if by == "all":
+        return {e.index for e in edges}
+    if by == "index":
+        wanted = {int(i) for i in (spec.get("index") or [])}
+        return {e.index for e in edges if e.index in wanted}
+    if by == "boundary":
+        return {e.index for e in edges if e.is_boundary}
+    if by == "sharp":
+        return {e.index for e in edges if not e.smooth}
+    if by == "axis":
+        raw_axis = spec.get("axis", (0.0, 0.0, 1.0))
+        axis = _normalize((float(raw_axis[0]), float(raw_axis[1]), float(raw_axis[2])))
+        dot_min = float(spec.get("dot_min", 0.9))
+        return {e.index for e in edges if abs(_dot(e.direction, axis)) >= dot_min}
+    if by == "ring":
+        raise ValueError("ring_edge_dict_selector: {by:'ring'} 由 geo_impl/topo.py:_ring_edges 处理")
+    raise ValueError(f"unknown_edge_dict_selector: {by!r}")
 
 
 def _eval_rim_edges(
@@ -426,6 +473,8 @@ def _eval_edge_expr(
                 vertical_min_dihedral_deg,
                 eps,
             )
+        if "by" in selector:
+            return _eval_legacy_edge_dict(selector, edges)
         if "between" in selector and isinstance(selector["between"], (list, tuple)) and len(selector["between"]) == 2:
             return _eval_edge_expr(
                 Between(selector["between"][0], selector["between"][1]),
@@ -540,9 +589,26 @@ def snapshot_bmesh(bm: Any) -> tuple[list[FaceRecord], list[EdgeRecord]]:
                 dihedral_deg=dihedral,
                 is_boundary=bool(getattr(e, "is_boundary", len(linked) <= 1)),
                 selected=bool(getattr(e, "select", False)),
+                smooth=bool(getattr(e, "smooth", True)),
             )
         )
     return face_records, edge_records
+
+
+def _refresh_lookup(bm: Any) -> None:
+    """Make bm.faces[i] / bm.edges[i] legal after topology edits.
+
+    索引是缓存: 增删元素后旧索引指向别的元素（stale index 会选错面/边）。ensure_lookup_table
+    重建查找表，index_update 把 element.index 重新对齐到序列位置 —— 快照的 idx 与
+    bm.faces[i] 才是同一个东西。duck-typed 替身没有这两个方法时跳过（列表本身按位取）。
+    """
+    for seq in (bm.faces, bm.edges):
+        ensure = getattr(seq, "ensure_lookup_table", None)
+        if callable(ensure):
+            ensure()
+        refresh = getattr(seq, "index_update", None)
+        if callable(refresh):
+            refresh()
 
 
 def select_bmesh_faces(
@@ -553,6 +619,7 @@ def select_bmesh_faces(
     strict_nonempty: bool = False,
 ) -> tuple[list[Any], SelectionResult]:
     """Select live bmesh faces using semantic selectors."""
+    _refresh_lookup(bm)
     face_records, _ = snapshot_bmesh(bm)
     res = select_faces(
         face_records,
@@ -571,6 +638,7 @@ def select_bmesh_edges(
     strict_nonempty: bool = False,
 ) -> tuple[list[Any], SelectionResult]:
     """Select live bmesh edges using semantic selectors."""
+    _refresh_lookup(bm)
     face_records, edge_records = snapshot_bmesh(bm)
     res = select_edges(
         edge_records,
