@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import * as plugin from '../../../src/index'
 import { createFakeContext } from '../../helpers/fake-context'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 const EXEC = { agent: { id: 'main', session: { id: 'it-session' } } }
@@ -39,7 +39,7 @@ afterEach(async () => {
 
 describe('status/doctor readiness agreement', () => {
   it('reports not ready on both surfaces when no addon is attached', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
 
     const health = await backend.get('/health')
@@ -64,7 +64,7 @@ describe('status/doctor readiness agreement', () => {
   })
 
   it('turns an attached addon into the same ready doctor verdict', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({ gatewayPort: backend.port })
     closers.push(() => addon.close())
@@ -85,7 +85,7 @@ describe('status/doctor readiness agreement', () => {
   }, 60000)
 
   it('reports the same instance and ready state once the addon is attached', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({ gatewayPort: backend.port })
     closers.push(() => addon.close())

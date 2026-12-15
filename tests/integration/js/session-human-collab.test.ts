@@ -5,7 +5,7 @@
  * human_edit 事件按对象身份落账，写门只在写目标与脏集合真的相交时拦，锁则直接拒。
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 const closers: Array<() => Promise<void>> = []
@@ -28,7 +28,7 @@ const main = {
 }
 
 async function setup() {
-  const backend = await startBackend({})
+  const backend = await startInProcessBackend()
   closers.push(() => backend.stop())
   const addon = await startFakeWsAddon({ gatewayPort: backend.port, instanceId: 'inst-1' })
   await addon.ready

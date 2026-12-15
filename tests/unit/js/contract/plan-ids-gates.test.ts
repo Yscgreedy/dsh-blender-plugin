@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pkgPath } from '../../../helpers/pkg'
+import { closeGateWorker, runGate } from '../../../helpers/run-gate'
 
 const SCRIPT = pkgPath('scripts', 'check-plan-ids.mjs')
 const tmpDirs: string[] = []
@@ -15,6 +15,7 @@ function tmpDir(): string {
 }
 
 afterAll(() => {
+  closeGateWorker()
   for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -89,14 +90,11 @@ function fixture(files: Record<string, string>, config: Config = baseConfig()): 
   return root
 }
 
-function run(
+async function run(
   root: string,
   extra: string[] = [],
-): { status: number | null; report: Report | null; stderr: string } {
-  const result = spawnSync(process.execPath, [SCRIPT, '--json', '--root', root, ...extra], {
-    cwd: pkgPath(),
-    encoding: 'utf8',
-  })
+): Promise<{ status: number | null; report: Report | null; stderr: string }> {
+  const result = await runGate(SCRIPT, ['--json', '--root', root, ...extra])
   const stdout = String(result.stdout || '').trim()
   return {
     status: result.status,
@@ -106,7 +104,7 @@ function run(
 }
 
 describe('check-plan-ids', () => {
-  it('inventories ID-shaped tokens in warn mode and exits 0', () => {
+  it('inventories ID-shaped tokens in warn mode and exits 0', async () => {
     const root = fixture({
       'src/a.ts': [
         '// D3 legacy flag',
@@ -116,7 +114,7 @@ describe('check-plan-ids', () => {
         '// P01 and MP4 are not plan ids',
       ].join('\n'),
     })
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(0)
     expect(report).not.toBeNull()
     expect(report!.mode).toBe('warn')
@@ -128,32 +126,32 @@ describe('check-plan-ids', () => {
     expect(report!.baseline.present).toBe(false)
   })
 
-  it('enforce fails on residual when the baseline is missing', () => {
+  it('enforce fails on residual when the baseline is missing', async () => {
     const root = fixture({ 'src/a.ts': '// T14\n' })
-    const { status, report } = run(root, ['--enforce'])
+    const { status, report } = await run(root, ['--enforce'])
     expect(status).toBe(1)
     expect(report!.ok).toBe(false)
     expect(report!.baseline.newResidual).toBe(1)
     expect(report!.baseline.regressions[0].file).toBe('src/a.ts')
   })
 
-  it('write-baseline then enforce stays green until a new token appears', () => {
+  it('write-baseline then enforce stays green until a new token appears', async () => {
     const root = fixture({ 'src/a.ts': '// T14\n' })
-    const written = run(root, ['--write-baseline'])
+    const written = await run(root, ['--write-baseline'])
     expect(written.status).toBe(0)
     expect(written.report!.baseline.present).toBe(true)
-    expect(run(root, ['--enforce']).status).toBe(0)
-    const warned = run(root)
+    expect((await run(root, ['--enforce'])).status).toBe(0)
+    const warned = await run(root)
     expect(warned.status).toBe(0)
     expect(warned.report!.baseline.matches).toBe(true)
     write(root, 'src/b.ts', '// D7\n')
-    const enforced = run(root, ['--enforce'])
+    const enforced = await run(root, ['--enforce'])
     expect(enforced.status).toBe(1)
     expect(enforced.report!.baseline.regressions.map((item) => item.file)).toEqual(['src/b.ts'])
-    expect(run(root).status).toBe(0)
+    expect((await run(root)).status).toBe(0)
   })
 
-  it('exemptions remove declared domain tokens from the residual', () => {
+  it('exemptions remove declared domain tokens from the residual', async () => {
     const root = fixture(
       { 'CHANGELOG.md': 'T1 historical entry\n', 'skills/x.md': 'S0 stage and S8 stage\n' },
       baseConfig({
@@ -163,13 +161,13 @@ describe('check-plan-ids', () => {
         ],
       }),
     )
-    const { status, report } = run(root, ['--enforce'])
+    const { status, report } = await run(root, ['--enforce'])
     expect(status).toBe(0)
     expect(report!.totals).toEqual({ all: 3, exempt: 3, residual: 0 })
     expect(report!.byPrefix).toEqual({})
   })
 
-  it('exemption prefixes narrow what is exempt', () => {
+  it('exemption prefixes narrow what is exempt', async () => {
     const root = fixture(
       { 'docs/guide.md': 'D3 decision and P2 priority\n' },
       baseConfig({
@@ -182,12 +180,12 @@ describe('check-plan-ids', () => {
         ],
       }),
     )
-    const { status, report } = run(root, ['--enforce'])
+    const { status, report } = await run(root, ['--enforce'])
     expect(status).toBe(1)
     expect(report!.residualHits.map((hit) => hit.token)).toEqual(['P2'])
   })
 
-  it('rejects invalid config entries', () => {
+  it('rejects invalid config entries', async () => {
     const cases: { config: Config; message: string }[] = [
       {
         config: baseConfig({ prefixes: [{ prefix: '9', kind: 'bad' }] }),
@@ -207,14 +205,14 @@ describe('check-plan-ids', () => {
     for (const item of cases) {
       const root = tmpDir()
       writeConfig(root, item.config)
-      const { status, report } = run(root)
+      const { status, report } = await run(root)
       expect(status).toBe(1)
       expect(report!.failures.join('\n')).toContain(item.message)
     }
   })
 
-  it('checks the checked-in config and baseline', () => {
-    const { status, report } = run(pkgPath())
+  it('checks the checked-in config and baseline', async () => {
+    const { status, report } = await run(pkgPath())
     expect(status).toBe(0)
     expect(report).not.toBeNull()
     expect(report!.ok).toBe(true)
@@ -225,11 +223,11 @@ describe('check-plan-ids', () => {
     expect(report!.baseline.recordedResidual).toBe(0)
   })
 
-  it('matches the recorded baseline regardless of JSON file key order', () => {
+  it('matches the recorded baseline regardless of JSON file key order', async () => {
     // 复现 Linux CI 的失败：同一份扫描结果，仅因为 JSON 里 files 键的顺序不同
     // （localeCompare 受平台 locale 影响）就不应判定为基线漂移。
     const root = fixture({ 'src/a.ts': '// T14\n', 'src/b.ts': '// D7\n' })
-    const written = run(root, ['--write-baseline'])
+    const written = await run(root, ['--write-baseline'])
     expect(written.status).toBe(0)
     const baselineFile = path.join(root, 'config/plan-id-baseline.json')
     const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8')) as {
@@ -237,7 +235,7 @@ describe('check-plan-ids', () => {
     }
     baseline.files = Object.fromEntries(Object.entries(baseline.files).reverse())
     fs.writeFileSync(baselineFile, JSON.stringify(baseline, null, 2) + '\n')
-    const { status, report } = run(root)
+    const { status, report } = await run(root)
     expect(status).toBe(0)
     expect(report!.baseline.matches).toBe(true)
     expect(report!.baseline.recordedResidual).toBe(2)

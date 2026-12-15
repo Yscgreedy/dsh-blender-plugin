@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import sys
 from pathlib import Path
 
@@ -46,11 +47,13 @@ API_NAMES, API_NAME = _kit_namespace()
 NAMES = ("api_name", "_api_name")
 
 
-def _scan_name_calls() -> list[tuple[str, int, str]]:
+@functools.lru_cache(maxsize=None)
+def _scan_name_calls(source_tree) -> tuple[tuple[str, int, str], ...]:
+    """扫全 runtime/py（结果按会话缓存：两条用例扫的是同一份源码）。"""
     hits: list[tuple[str, int, str]] = []
-    for path in sorted(PY_ROOT.rglob("*.py")):
+    for path in source_tree.files(PY_ROOT):
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = source_tree.tree(path)
         except SyntaxError:  # pragma: no cover - import smoke test covers this
             continue
         for node in ast.walk(tree):
@@ -63,7 +66,7 @@ def _scan_name_calls() -> list[tuple[str, int, str]]:
             first = node.args[0]
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 hits.append((str(path.relative_to(ROOT)), node.lineno, first.value))
-    return hits
+    return tuple(hits)
 
 
 def test_api_names_exist_and_are_identity_mappings() -> None:
@@ -78,15 +81,15 @@ def test_unknown_name_fails_closed() -> None:
         API_NAME("definitely_not_a_module")
 
 
-def test_every_api_name_call_uses_a_declared_key() -> None:
+def test_every_api_name_call_uses_a_declared_key(source_tree) -> None:
     bad = [
         f"{path}:{line} api_name({value!r})"
-        for path, line, value in _scan_name_calls()
+        for path, line, value in _scan_name_calls(source_tree)
         if value not in API_NAMES
     ]
     assert not bad, "未登记的 api_name() 实参：\n" + "\n".join(bad)
 
 
-def test_scan_actually_sees_calls() -> None:
+def test_scan_actually_sees_calls(source_tree) -> None:
     # 防"扫描器失效却静默通过"：改动后的调用点必须能被扫到。
-    assert _scan_name_calls(), "扫描器没有发现任何 api_name(...) 调用，说明规则已失效"
+    assert _scan_name_calls(source_tree), "扫描器没有发现任何 api_name(...) 调用，说明规则已失效"

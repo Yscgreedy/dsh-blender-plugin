@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import * as plugin from '../../../src/index'
 import { createFakeContext } from '../../helpers/fake-context'
-import { startBackend } from '../../helpers/backend'
+import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
 
 const closers: Array<() => Promise<void>> = []
@@ -30,7 +30,7 @@ function halfOpenBehavior() {
 
 describe('blender_session status: host budget must outlive the backend addon budget', () => {
   it('returns the addonError diagnosis instead of a host-side abort', async () => {
-    const backend = await startBackend()
+    const backend = await startInProcessBackend()
     closers.push(() => backend.stop())
     const addon = await startFakeWsAddon({
       gatewayPort: backend.port,

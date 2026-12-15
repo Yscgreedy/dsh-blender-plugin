@@ -202,15 +202,47 @@ def world():
         sys.modules["dsh_kernel_boot"] = kernel_boot
         kernel = types.ModuleType("dsh_rt_kernel")
         sys.modules["dsh_rt_kernel"] = kernel
+        iso = _load_isolation()
+        ports = {}
+
+        def register_port(name, fn, version=1):
+            ports[str(name)] = {"fn": fn, "version": int(version)}
+            return fn
+
+        def port_available(name):
+            entry = ports.get(str(name))
+            return bool(isinstance(entry, dict) and callable(entry.get("fn")))
+
+        def call_port(name, payload=None, default=None):
+            entry = ports.get(str(name))
+            if not isinstance(entry, dict) or not callable(entry.get("fn")):
+                if default is not None:
+                    return default
+                raise LookupError("端口未注册: %s" % name)
+            return entry["fn"](payload)
+
+        def view_isolation_port(payload):
+            op = payload.get("op")
+            if op == "open":
+                return iso.iso_open(keep=payload.get("keep"), tag=payload.get("tag", ""),
+                                    key=payload.get("key"), scene=payload.get("scene"))
+            if op == "close":
+                return iso.iso_close(payload.get("key"))
+            if op == "status":
+                return iso.iso_status()
+            return {"ok": False, "verdict": "fail", "error": "unknown op"}
+
         kit = types.SimpleNamespace(
             j=lambda o: json.dumps(o, ensure_ascii=False),
             register=lambda *args, **kwargs: None,
+            register_port=register_port,
+            port_available=port_available,
+            call_port=call_port,
             api_name=lambda key: "dsh_%s_api" % key,
             api=lambda name: getattr(kernel, str(name), None),
         )
         kernel.dsh_kit = kit
-        iso = _load_isolation()
-        kernel.dsh_view_api = {"isolation": {"begin": iso.iso_begin, "end": iso.iso_end}}
+        register_port("view_isolation", view_isolation_port, 1)
         from runtime.py.geometry.blockout_impl import common, geometry, present, api
 
         scene, objs = make_scene()
@@ -282,7 +314,7 @@ def test_two_captures_leave_no_capture_layer(world):
 
 def test_fallback_when_the_view_api_is_missing(world):
     iso, kernel, scene, objs = world.iso, world.kernel, world.scene, world.objs
-    del kernel.dsh_view_api
+    world.kit.port_available = lambda name: False
     before = _main_sig(iso, scene)
     handle = world.common._CaptureIsolation(scene, [objs["box"]], tag="blockout")
     try:
@@ -309,7 +341,17 @@ def test_fallback_when_iso_begin_raises(world):
     def boom(*args, **kwargs):
         raise RuntimeError("iso_begin 炸了")
 
-    kernel.dsh_view_api = {"isolation": {"begin": boom, "end": iso.iso_end}}
+    def broken_port(payload):
+        if payload.get("op") == "open":
+            boom()
+        if payload.get("op") == "close":
+            return iso.iso_close(payload.get("key"))
+        return {"ok": False, "verdict": "fail", "error": "unknown op"}
+
+    world.kit.port_available = lambda name: True
+    world.kit.call_port = lambda name, payload=None, default=None: (
+        broken_port(payload) if name == "view_isolation" else default
+    )
     handle = world.common._CaptureIsolation(scene, [objs["box"]], tag="blockout")
     record = handle.release()
     assert record["used"] is False
@@ -381,7 +423,7 @@ def test_render_views_isolates_on_the_temp_layer(world, tmp_path, monkeypatch):
 def test_render_views_falls_back_and_says_so(world, tmp_path, monkeypatch):
     """装置不在：行为与接线前一致（对象级隐藏），并在 warnings 里说清退了哪条路。"""
     iso, kernel, scene, objs, geometry = world.iso, world.kernel, world.scene, world.objs, world.geometry
-    del kernel.dsh_view_api
+    world.kit.port_available = lambda name: False
     scene.render = _render_settings()
     scene.display = types.SimpleNamespace(render_aa="8", shading=types.SimpleNamespace())
     scene.camera = None
