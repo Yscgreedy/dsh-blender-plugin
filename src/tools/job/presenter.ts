@@ -63,8 +63,7 @@ export function formatJob(job: Record<string, unknown>): string[] {
           ? ' · parsed=' + clip(JSON.stringify(result.parsed), 1200)
           : ''),
     )
-  const channelLines = formatChannels(result.parsed)
-  if (channelLines.length) lines.push(...channelLines)
+  lines.push(...formatChannels(result.parsed), ...formatPasses(result.parsed), ...formatLane(job))
   const appliedLines = formatApplied(result.parsed)
   if (appliedLines.length) lines.push(...appliedLines)
   const provenance = asRecord(result.provenance)
@@ -209,6 +208,67 @@ export function formatChannels(parsed: unknown): string[] {
   return lines
 }
 
+/**
+ * 车道那一行（#35）：qc/preview/draft 或显式 lane=interactive 的作业走快车道；
+ * 抽成函数是为了 formatJob 保持在函数行预算内（它只负责拼，不再长个子）。
+ */
+export function formatLane(job: Record<string, unknown>): string[] {
+  const lane = text(job.lane)
+  if (!lane) return []
+  return [
+    'lane    ' +
+      lane +
+      (lane === 'interactive'
+        ? '（质检/预览快车道：先于重活取槽）'
+        : '（重活车道：等久了会老化抬回来）'),
+  ]
+}
+
+/**
+ * render passes 回执：verdict + 每个 pass 的 manifest 摘要（路径/尺寸/取值域/映射条数）+ repro。
+ * 数据来自 result.parsed.passes（队列执行器把 PASSES 标记折成这个形状）；没请求 pass 时不出行。
+ * 原始像素数组不在回执里 —— 这里只打印 manifest，别把数组拖回上下文。
+ */
+export function formatPasses(parsed: unknown): string[] {
+  const receipt = asRecord(asRecord(parsed).passes)
+  const verdict = text(receipt.verdict)
+  if (!verdict) return []
+  const evidence = asRecord(receipt.evidence)
+  const requested = Array.isArray(evidence.requested) ? evidence.requested : []
+  const missing = Array.isArray(evidence.missing) ? evidence.missing : []
+  const lines = [
+    'passes   verdict=' +
+      verdict +
+      (requested.length ? ' · requested=' + requested.map((n) => text(n)).join(',') : '') +
+      (missing.length ? ' · missing=' + missing.map((n) => text(n)).join(',') : '') +
+      (evidence.frame === undefined || evidence.frame === null
+        ? ''
+        : ' · frame=' + text(evidence.frame)),
+  ]
+  for (const raw of Array.isArray(receipt.passes) ? receipt.passes : []) {
+    const entry = asRecord(raw)
+    const manifest = asRecord(entry.manifest)
+    let line = '  ' + text(entry.name) + ' · ' + text(entry.status)
+    if (text(manifest.path)) line += ' · ' + text(manifest.path)
+    if (Array.isArray(manifest.resolution))
+      line += ' · ' + manifest.resolution.map((n) => text(n)).join('x')
+    if (text(manifest.dtype)) line += ' · ' + text(manifest.dtype)
+    if (Array.isArray(manifest.value_range))
+      line += ' · range=' + manifest.value_range.map((n) => text(n)).join('..')
+    if (text(manifest.coord_space) || text(manifest.unit))
+      line += ' · ' + (text(manifest.coord_space) || '-') + '/' + (text(manifest.unit) || '-')
+    const mapSize = Object.keys(asRecord(manifest.object_index_map)).length
+    if (mapSize) line += ' · objects=' + String(mapSize)
+    if (Array.isArray(entry.missing_fields) && entry.missing_fields.length)
+      line += ' · 缺字段=' + entry.missing_fields.map((n) => text(n)).join(',')
+    if (text(entry.reason)) line += ' · ' + text(entry.reason)
+    lines.push(line)
+  }
+  if (text(evidence.reason)) lines.push('reason   ' + text(evidence.reason))
+  if (text(receipt.repro)) lines.push('repro    ' + text(receipt.repro))
+  return lines
+}
+
 export function formatSubmit(job: Record<string, unknown>): string {
   const lines = formatJob(job)
   lines.push(
@@ -232,6 +292,8 @@ export function jobFields(job: Record<string, unknown>): Record<string, unknown>
     slot: text(job.slot) || null,
     priority: typeof job.priority === 'number' ? job.priority : null,
     kind: text(job.kind) || null,
+    // #35：车道是可选字段（老记录没有），有就透出 —— 快车道是否生效要能在回执里看到。
+    lane: text(job.lane) || null,
   }
 }
 
@@ -417,6 +479,13 @@ export function formatList(
   return lines.join(LF)
 }
 
+/** 一个实例池的读数：limit=0 是"未设上限"，此时 available 写 unlimited（不是 0）。 */
+function poolText(pool: Record<string, unknown>): string {
+  const available =
+    pool.available === null || pool.available === undefined ? 'unlimited' : text(pool.available)
+  return 'used=' + text(pool.used ?? 0) + '/' + text(pool.limit ?? 0) + ' available=' + available
+}
+
 export function formatPerf(perf: Record<string, unknown>): string {
   const byState = asRecord(perf.byState)
   const slots = asRecord(perf.slots)
@@ -426,6 +495,7 @@ export function formatPerf(perf: Record<string, unknown>): string {
   const interactive = asRecord(lanes.interactive)
   const heavy = asRecord(lanes.heavy)
   const headless = asRecord(slots.headless)
+  const pools = asRecord(perf.pools)
   const lines = [
     'RUN perf · pending=' + text(perf.pending),
     'byState  ' +
@@ -458,6 +528,15 @@ export function formatPerf(perf: Record<string, unknown>): string {
       text(headless.available ?? 0),
     'oldestQueuedAt ' + iso(perf.oldestQueuedAt),
   ]
+  // #31 PR2 增量：两种实例池各自的名额（GUI 池 / 无头 worker 池），与上面的 slots 不是同一维度。
+  // 池读数缺失的老载荷不出这一行 —— 增量不改旧文本。
+  if (Object.keys(pools).length)
+    lines.push(
+      'pools    virtual-gui ' +
+        poolText(asRecord(pools.virtualGui)) +
+        ' · headless ' +
+        poolText(asRecord(pools.headless)),
+    )
   return lines.join(LF)
 }
 
@@ -465,13 +544,16 @@ export function runHelp(): string {
   return [
     'blender_job 动作（唯一异步作业入口：submit → jobId → status/wait/collect/cancel；无同步模式）：',
     '  action=submit kind=render|headless + 参数',
-    '    render（声明式，不接受 script）：file/output/outdir/frames/resolution/samples/engine/format/camera/device/compute_device_type/channels/priority/pre_script',
+    '    render（声明式，不接受 script）：file/output/outdir/frames/resolution/samples/engine/format/camera/device/compute_device_type/channels/passes/lane/qc/preview/draft/priority/pre_script',
     '      · pre_script=Python 源码：渲染前跑一次，只做场景准备（隐藏对象/切可见性/材质）；' +
       'engine/resolution/samples/format/output/camera 由 render prelude 在它之后设置，脚本改不动这些输出参数',
     '      · channels=["render","alpha","mask","ink"]（默认 ["render"]）：每通道给路径 + foreground_px/coverage/n_components/bbox；' +
       '缺 ink 对象时该通道 skipped、整体 verdict=degraded（degraded ≠ 通过，但不是失败）',
     '      · device=auto（默认，能绑 GPU 就绑）/gpu/cpu + compute_device_type=OPTIX|CUDA|HIP|ONEAPI|METAL|NONE；' +
       '回执 result.parsed.applied 带实际 compute_device_type / devices_used / samples，绑不上 GPU 有 warning（不静默跑 CPU）',
+    '      · passes=["depth","normal","object_index"]（默认不采）：每个 pass 只回 manifest（path/frame/resolution/dtype/value_range/coord_space/unit/object_index_map）；' +
+      '原始像素只落盘不进回执；缺 pass / manifest 缺字段 / object_index_map 为空 → verdict=degraded（degraded ≠ 通过）',
+    '      · lane=interactive|heavy（默认按 kind 推断）+ qc/preview/draft 标记：带标记的 render 走交互快车道（action=perf 看两条车道）',
     '    headless（跑脚本）：script/script_file/file/outdir/timeout_ms/engine/preload/factory_startup/bootstrap/workdir/include_noise/out_json/args/env/priority',
     '      · 默认注入内核 K（bootstrap=false 才关）+ preload 模块；preload 名不存在 → job_prepare_failed',
     '      · args=string（引号分词）| string[]；env={KEY:VALUE}；两者都写进 result.provenance 供对账',
