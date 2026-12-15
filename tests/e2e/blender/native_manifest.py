@@ -171,6 +171,12 @@ HEADLESS_MODULES = (
         "timeout": 600,
     },
     {
+        "id": "render_passes",
+        "path": "tests/e2e/blender/native/render_passes.py",
+        "preloads": (),
+        "timeout": 300,
+    },
+    {
         "id": "qc_render_api",
         "path": "tests/e2e/blender/native/qc_render_api.py",
         "preloads": ("qc", "qc_render"),

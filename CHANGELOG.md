@@ -37,6 +37,11 @@
   `iso_open/close` 句柄），主视图层集合签名零污染；`isolation_verdict != pass` 会把通道判为 `degraded`。
 - **#15 PR2a render passes 命令行接线**：`passes` 尾段接入渲染命令行，回执嵌在 `result.parsed.passes`；
   真机采集仍待 PR 2b，缺 pass 时保持 `degraded`。
+- **#15 PR2b render passes 真机采集**：新增 `runtime/py/render/passes_impl/capture.py`（渲染前启用
+  `use_pass_z/use_pass_normal/use_pass_object_index`、按对象名排序分配确定性 `pass_index`、
+  4.x/5.x 两套 Compositor File Output 接线；渲染后读回原始 EXR 落 `.npy` + manifest sidecar 与
+  `passes-manifest.json`，原始像素不进回执）。缺 pass 产物/对象映射仍如实 `degraded`；新增 fake-bpy
+  单测、native E2E 登记（`render_passes`）与文档口径更新。
 
 ### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
 
