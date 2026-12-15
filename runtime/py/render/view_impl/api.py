@@ -71,14 +71,15 @@ def selftest():
 def help():
     return _j({
         "version": VIEW_VERSION,
-        "capture": "capture({from, look_at, lens, ortho, ortho_scale, width, height, shading, overlays, mode, path})",
+        "capture": "capture({from, look_at, lens, ortho, ortho_scale, width, height, shading, overlays, preset, mode, path})",
         "fields": {
             "from / look_at": "世界坐标 [x,y,z]（必给）",
             "lens / sensor_width": "焦距 mm / 传感器宽 mm（默认 50 / 36，AUTO 贴长边）",
             "ortho / ortho_scale": "正交开关与尺度（贴长边）",
             "width / height": "出图分辨率（16..4096）",
-            "shading": "WIREFRAME/SOLID/MATERIAL/RENDERED —— 临时切换视口着色，出图后还原",
+            "shading": "WIREFRAME/SOLID/MATERIAL/RENDERED —— 临时切换视口着色，出图后还原（MATERIAL = type SOLID + color_type MATERIAL，Blender 5.3 的 shading.type 无 MATERIAL）",
             "overlays": "true/false 临时开关覆盖物（网格/坐标轴/gizmo），出图后还原",
+            "preset": "inspection —— 只读高对比检视（Cavity+轮廓线+灰模+线框）；出图后逐项还原并回读校验，失败 verdict=degraded + warning；不与 shading/overlays 同给",
             "mode": "viewport（默认，指定机位零场景改动）/ current（用户视口朝向，按目标宽高重算投影）"
                     " / camera（当前帧 evaluated 相机；不改 scene.camera/帧/选择；输出渲染比例）/ render（临时相机 + render.opengl）",
             "camera": "mode=camera 时的相机：true=scene.camera，或对象名（data 必须是 CAMERA）",
@@ -89,7 +90,7 @@ def help():
         },
         "others": {"matrices": "只算矩阵不出图", "targets": "列出可用的 3D 视口", "selftest": "无 GUI 自检",
                    "gui_frame": "GUI 原语：框选对象/全场景（blender_py 里 screen 为 None 做不到）",
-                   "gui_shading": "GUI 原语：切视口着色 WIREFRAME/SOLID/MATERIAL/RENDERED",
+                   "gui_shading": "GUI 原语：切视口着色 WIREFRAME/SOLID/MATERIAL/RENDERED（MATERIAL 映射为 SOLID + color_type MATERIAL）",
                    "gui_open": "GUI 原语：打开 .blend（⚠ 替换当前文件）", "gui_help": "GUI 原语速查",
                    "host_capture": "宿主面板：抓当前 GUI 视口帧（region_3d 矩阵 + PNG；零视口改动）",
                    "host_pick": "宿主面板：归一化点击 → ray_cast 命中对象（先校验 file/scene 错配）",

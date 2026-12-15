@@ -141,6 +141,7 @@ DEPS = {
     "raycast_batch":     (),
     "runner":            ("kit", "kernel",),
     "worker":            ("kit", "kernel",),
+    "worker_see":        (),
     "planner":           ("kit", "kernel",),
     "presets":           ("kit", "kernel",),
     "pipeline":          ("kit", "kernel",),

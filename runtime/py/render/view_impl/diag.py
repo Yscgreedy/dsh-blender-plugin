@@ -231,10 +231,18 @@ def _frame_metrics(s, bbox=None):
                 frame_w_mm = x_extent * 1000.0
                 ppm = w / frame_w_mm
         else:
-            if bbox:
-                focus = ((float(s["from"][0]) - float(bbox["center"][0])) ** 2 +
-                         (float(s["from"][1]) - float(bbox["center"][1])) ** 2 +
-                         (float(s["from"][2]) - float(bbox["center"][2])) ** 2) ** 0.5
+            # 透视标定按**目标中心**量 focus：custom / ROI 的 look_at 就是 ROI/目标中心，
+            # 近摄时若拿场景 bbox 中心（可能是整机中心）会严重低估 px_per_mm。
+            # current / camera 没有显式目标中心（camera 的 look_at 是单位前向点），退回场景 bbox 中心。
+            mode = str(s.get("mode") or "").strip().lower()
+            if mode in ("current", "camera"):
+                center = bbox["center"] if bbox else None
+            else:
+                center = s.get("look_at") or (bbox["center"] if bbox else None)
+            if center is not None:
+                focus = ((float(s["from"][0]) - float(center[0])) ** 2 +
+                         (float(s["from"][1]) - float(center[1])) ** 2 +
+                         (float(s["from"][2]) - float(center[2])) ** 2) ** 0.5
             if focus and focus > 0 and float(s.get("lens") or 0) > 0:
                 frame_w_m = 2.0 * focus * (float(s["sensor"]) * 0.5 / float(s["lens"]))
                 frame_w_mm = frame_w_m * 1000.0

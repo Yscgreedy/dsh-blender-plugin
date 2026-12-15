@@ -264,6 +264,7 @@ async function withImage(
     'worker-see-' + String(Date.now()) + '.png',
   )
   if (att.ref) body.image = att.ref
+  const ppm = r.px_per_mm === undefined || r.px_per_mm === null ? Number.NaN : Number(r.px_per_mm)
   body.text =
     text(body.text) +
     LF +
@@ -276,8 +277,24 @@ async function withImage(
     String(r.ms ?? '?') +
     'ms · coverage=' +
     String(r.coverage_estimate ?? '?') +
+    (Number.isFinite(ppm) && ppm > 0 ? ' · ' + ppm.toFixed(3) + ' px/mm' : '') +
     (att.ref ? '' : ' · 图片未回传：' + text(att.why || '')) +
     tail
+  // #17 PR3：worker see 的标定/取景/预设还原报告原样带回顶层；见 executeWorkerSee
+  // 负责算 resolution_warning 并把内部字段收干净。
+  for (const key of [
+    'px_per_mm',
+    'visible_threshold_mm',
+    'scene_bbox',
+    'fit',
+    'preset',
+    'verdict',
+    'warning',
+  ]) {
+    if (r[key] !== undefined && r[key] !== null) body[key] = r[key]
+  }
+  if (typeof r.width === 'number') body.width = r.width
+  if (typeof r.height === 'number') body.height = r.height
   return body
 }
 
@@ -353,10 +370,11 @@ function workerHelp(): string {
     '  · revert 是整份 .blend 回滚，会丢掉快照之后的改动；checkpoints 列出栈（含文件丢失标记）。',
     '',
     'see / watch 的 spec 字段：',
-    '  {width,height,from:[x,y,z],look_at:[x,y,z],lens,ortho,ortho_scale,fit,fit_margin,shading,seconds,fps,frames,code}',
+    '  {width,height,from:[x,y,z],look_at:[x,y,z],lens,ortho,ortho_scale,fit,fit_margin,shading,preset,seconds,fps,frames,code}',
     '  · fit：object | scene | <对象名>（按对象世界 bbox 自动取景；ortho 时连 ortho_scale 一起补）；',
     '  · 显式 from/look_at 优先，fit 只补缺失项；fit 失败不中断出图：回执带 note + fit.error；',
     '  · shading：WIREFRAME | SOLID | MATERIAL | RENDERED；',
+    '  · preset：仅 inspection（只读高对比检视；出图后还原并回读校验，失败 verdict=degraded + warning）；',
     '  · watch 可先跑 spec.code，再按 frames/fps 出帧序列；',
     '  · see 回 png_b64 + width/height/ms/coverage_estimate。',
     '',

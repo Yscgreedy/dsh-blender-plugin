@@ -40,6 +40,12 @@ export function formatViewText(
     if (mt.motion_blur_ignored) extras.push('motion_blur_ignored')
   }
   if (mt.fallback_from) extras.push('fallback=' + text(mt.fallback_from))
+  const preset = asRecord(mt.preset)
+  if (Object.keys(preset).length) {
+    const restored = asRecord(preset.restored)
+    const ok = preset.ok === true || restored.ok === true
+    extras.push('preset=' + (text(preset.name) || '?') + ' · restore=' + (ok ? 'ok' : 'FAILED'))
+  }
   // #14：降级帧不是 fail，但也不是 pass —— 让模型一眼看出这一帧不是原路径出的。
   if (mt.verdict === 'degraded') extras.push('degraded')
   // 机位反解没成（current/camera 兜底）时必须可见：那意味着机位可能不是用户以为的那个。
@@ -148,7 +154,8 @@ export function appendEmptyFrameWarning(t: string, raw: unknown): string {
  */
 export function appendResolutionWarning(t: string, raw: unknown): string {
   const warning = asRecord(raw)
-  if (warning.code !== 'roi_below_resolution') return t
+  const code = text(warning.code)
+  if (code !== 'roi_below_resolution' && code !== 'scene_below_resolution') return t
   const suggest = asRecord(warning.suggest)
   const roi = asRecord(suggest.roi)
   return (
@@ -172,6 +179,22 @@ export function appendResolutionWarning(t: string, raw: unknown): string {
     '（该细节约 ' +
     text(suggest.estimated_px) +
     ' px）'
+  )
+}
+
+/** #17 PR3：检视预设应用/还原失败的告警行（失败必须可见，不静默）。 */
+export function appendPresetWarning(t: string, raw: unknown): string {
+  const warning = asRecord(raw)
+  const code = text(warning.code)
+  if (!code.startsWith('preset_')) return t
+  return (
+    t +
+    LF +
+    '⚠ ' +
+    code +
+    '：' +
+    text(warning.why) +
+    (text(warning.hint) ? LF + '  ' + text(warning.hint) : '')
   )
 }
 

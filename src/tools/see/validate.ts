@@ -37,6 +37,10 @@ export type Shading = (typeof SHADING_VALUES)[number]
 const SHADING_FIX =
   'shading 只接受 WIREFRAME | SOLID | MATERIAL | RENDERED（大小写不敏感，会归一为大写）；' +
   '要材质颜色给 MATERIAL，不给就按 Workbench 单色出图'
+const PRESET_VALUES = ['inspection'] as const
+export type Preset = (typeof PRESET_VALUES)[number]
+const PRESET_FIX =
+  'preset 只接受 inspection（临时高对比检视：Cavity + 轮廓线 + 灰模；出图后逐项还原并回读校验）；不要与 shading/overlays 同时给'
 const ASPECT_FIX =
   'aspect=1:1|4:3|16:9；max_size 必须是对应比例的固定档位（1:1: 544/768/1024/1280；4:3: 640/960/1280；16:9: 1024/1152/1280）'
 const VEC_FIX = '写法 from="7,-7,5" / "7, -7, 5" / [7,-7,5]（世界坐标 x,y,z，三个数字）'
@@ -67,6 +71,8 @@ export interface FramePlan {
   shading?: string
   overlays?: boolean
   diagnostics?: boolean
+  /** #17 PR3：只读高对比检视预设（出图后无痕还原并回读校验）。 */
+  preset?: string
   force: boolean
 }
 
@@ -127,6 +133,29 @@ export function normalizeShading(value: unknown): Shading | Failure | undefined 
   )
 }
 
+/** preset 归一：缺省 undefined；大小写不敏感；非法值结构化 invalid_params（回显原值）。 */
+export function normalizePreset(value: unknown): Preset | Failure | undefined {
+  if (!has(value)) return undefined
+  const lower = text(value).trim().toLowerCase()
+  for (const allowed of PRESET_VALUES) if (allowed === lower) return allowed
+  return invalidParams(
+    'preset 不合法：收到 ' + JSON.stringify(value) + '，只接受 ' + PRESET_VALUES.join(' | '),
+    PRESET_FIX,
+  )
+}
+
+/** preset 自带高对比着色/叠加：与 shading/overlays 同时给会静默覆盖，因此结构化拒绝。 */
+function framePreset(args: Record<string, unknown>): Preset | Failure | undefined {
+  const preset = normalizePreset(args.preset)
+  if (preset === undefined || typeof preset !== 'string') return preset
+  if (has(args.shading) || has(args.overlays))
+    return invalidParams(
+      'preset 不能与 shading/overlays 同时给（preset 自带高对比着色与叠加）',
+      '去掉 shading/overlays，或改用 shading 自行配置',
+    )
+  return preset
+}
+
 /**
  * from / look_at 归一化：字符串 "7,-7,5"（含空格、分号、[] () 包裹）与数组都收，
  * 统一转成 [x,y,z] 再发给 /view。
@@ -181,6 +210,11 @@ function sequenceRejections(args: Record<string, unknown>): Failure | null {
     return invalidParams(
       'sequence 不支持 full/area',
       '整窗口截图只在 mode=frame + viewpoint=viewport 可用',
+    )
+  if (has(args.preset))
+    return invalidParams(
+      'sequence 不支持 preset',
+      'preset 是单帧无痕检视：请用 mode=frame 分次出图',
     )
   if (has(args.roi))
     return invalidParams(
@@ -269,6 +303,8 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
   // shading 也适用于相机视角（worker 侧相机出图走同一套 Workbench 参数）。
   const shading = normalizeShading(args.shading)
   if (shading !== undefined && typeof shading !== 'string') return shading
+  const preset = framePreset(args)
+  if (preset !== undefined && typeof preset !== 'string') return preset
   // 反馈 6: camera used to reject aspect and always inherited the sensor ratio.
   // With aspect it renders at that ratio (Blender sensor fit, no distortion).
   if (has(args.aspect)) {
@@ -282,6 +318,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
       dims,
       clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
       shading,
+      preset,
       force: !!args.force,
     }
   }
@@ -298,6 +335,7 @@ function cameraFrame(args: Record<string, unknown>): FramePlan | Failure {
     camera: cameraArg || undefined,
     clipStart: args.clip_start === undefined ? undefined : Number(args.clip_start),
     shading,
+    preset,
     force: !!args.force,
   }
 }
@@ -309,6 +347,13 @@ function viewportFrame(args: Record<string, unknown>): FramePlan | Failure {
   if (rejected) return rejected
   if (has(args.aspect) && args.full === true)
     return invalidParams('full=true 不与 aspect 组合', 'full=true 固定 1024 长边的整窗口截图')
+  const preset = framePreset(args)
+  if (preset !== undefined && typeof preset !== 'string') return preset
+  if (args.full === true && preset)
+    return invalidParams(
+      'full=true 不支持 preset',
+      'preset 需要离屏视口通道；请用非 full 的 frame 出图',
+    )
   if (args.full === true)
     return {
       kind: 'frame',
@@ -322,11 +367,11 @@ function viewportFrame(args: Record<string, unknown>): FramePlan | Failure {
   if (has(args.aspect)) {
     const dims = dimsOrFailure(text(args.aspect).trim(), args.max_size)
     if ('text' in dims) return dims
-    return { kind: 'frame', viewpoint: 'viewport', dims, force: !!args.force }
+    return { kind: 'frame', viewpoint: 'viewport', dims, preset, force: !!args.force }
   }
   const dims = dimsOrFailure(DEFAULT_ASPECT, args.max_size)
   if ('text' in dims) return dims
-  return { kind: 'frame', viewpoint: 'viewport', dims, force: !!args.force }
+  return { kind: 'frame', viewpoint: 'viewport', dims, preset, force: !!args.force }
 }
 
 function customFrame(args: Record<string, unknown>): FramePlan | Failure {
@@ -353,6 +398,8 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
   if ('text' in dims) return dims
   const shading = normalizeShading(args.shading)
   if (shading !== undefined && typeof shading !== 'string') return shading
+  const preset = framePreset(args)
+  if (preset !== undefined && typeof preset !== 'string') return preset
   const framed = roiPlan(args, dims)
   if (framed && 'text' in framed) return framed
   const vectors = fit
@@ -380,6 +427,7 @@ function customFrame(args: Record<string, unknown>): FramePlan | Failure {
     shading,
     overlays: args.overlays === undefined ? undefined : !!args.overlays,
     diagnostics: args.diagnostics === undefined ? undefined : !!args.diagnostics,
+    preset,
     force: !!args.force,
   }
 }

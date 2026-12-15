@@ -2,7 +2,7 @@
 """GUI primitives running inside a real VIEW_3D context (gui_frame / gui_shading / gui_open / gui_help)."""
 import bpy
 
-from .common import VIEW_VERSION, _find_view3d, _hook, _j, _win_path
+from .common import VIEW_VERSION, _apply_view_shading, _find_view3d, _hook, _j, _win_path
 
 
 def gui_frame(object=None, area=None, all=False):
@@ -42,13 +42,19 @@ def gui_shading(mode="SOLID", color_type=None, area=None):
     if m not in modes:
         return _j({"ok": False, "error": "未知 shading：%s" % mode, "allowed": list(modes)})
     try:
-        space.shading.type = m
+        _apply_view_shading(space.shading, m)
         if color_type:
             space.shading.color_type = str(color_type).upper()
     except Exception as e:
+        try:
+            space.shading.type = before["shading"]
+            if before.get("color_type") is not None:
+                space.shading.color_type = before["color_type"]
+        except Exception:
+            pass
         return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])})
     return _j({"ok": True, "shading": space.shading.type, "color_type": getattr(space.shading, "color_type", None),
-               "before": before, "note": "只改视口显示；渲染设置未动"})
+               "requested": m, "before": before, "note": "只改视口显示；渲染设置未动"})
 
 
 def gui_open(path):

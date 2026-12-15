@@ -29,6 +29,13 @@ if "dsh_kernel_boot" not in sys.modules:
     import kernel_boot as _kernel_boot
     sys.modules["dsh_kernel_boot"] = _kernel_boot
 from dsh_kernel_boot import ensure_kernel, kernel_or_none
+from worker_see import (  # noqa: F401  (re-export：既有单测/调用方从 worker 模块取这些名字)
+    _attach_preset_result, _parse_vec3, _see_camera, _see_frame_metrics,
+    _see_camera_metric_info, _see_camera_missing, _see_coverage, _see_preset_apply,
+    _see_preset_begin, _see_preset_finish, _see_render_setup, _see_restore, _see_restore_display,
+    _see_saved, _see_scene_bbox, _see_scene_camera, _see_success_out, _shading_color_type,
+)
+
 
 WORKER_VERSION = 2
 _started = time.time()
@@ -362,154 +369,6 @@ def _see_fit(spec, width, height):
                 "error": "%s: %s" % (type(e).__name__, e)}, note
 
 
-def _shading_color_type(spec):
-    """shading 枚举的第二道防线：大小写不敏感，小写 material 不能退化成 SINGLE 灰模。
-    第一道防线在 src/tools/see/validate.ts；这里兜住直接调 /worker 的调用方。
-    Workbench 的 color_type 只区分材质色与单色，其余文档枚举按单色出图。
-    """
-    return "MATERIAL" if str(spec.get("shading")).strip().upper() == "MATERIAL" else "SINGLE"
-
-
-def _see_scene_camera(bpy, sc, spec):
-    """camera 视角要用的相机对象；缺相机/名字错/不是相机都抛 LookupError。"""
-    name = str(spec.get("camera") or "").strip()
-    cam = bpy.data.objects.get(name) if name else getattr(sc, "camera", None)
-    if cam is None:
-        raise LookupError("没有可用相机（viewpoint=camera 需要 %s）" % (name or "sc.camera"))
-    if name and str(getattr(cam, "type", "") or "") != "CAMERA":
-        raise LookupError("%r 不是相机（viewpoint=camera 只接受相机对象）" % name)
-    return cam
-
-
-def _see_restore_display(sc, saved):
-    """display.shading / render_aa 也是渲染设置：不还原会让下一次 see 继承上一次的着色。"""
-    keep = (saved or {}).get("display") or {}
-    disp = getattr(sc, "display", None)
-    sh = getattr(disp, "shading", None)
-    for attr in ("light", "color_type", "single_color", "show_cavity", "show_shadows", "render_aa"):
-        value, target = keep.get(attr), disp if attr == "render_aa" else sh
-        if value is None or target is None:
-            continue
-        try:
-            setattr(target, attr, tuple(value) if attr == "single_color" else value)
-        except (AttributeError, TypeError, ValueError) as e:
-            _warn("see.restore." + attr, e)
-
-
-def _see_saved(sc):
-    """渲染前快照：成功和失败都要还原（worker 是常驻进程，场景状态不能漏）。"""
-    disp = getattr(sc, "display", None)
-    sh = getattr(disp, "shading", None)
-    display = {k: getattr(sh, k, None) for k in
-               ("light", "color_type", "show_cavity", "show_shadows")}
-    display["single_color"] = tuple(getattr(sh, "single_color", ()) or ()) or None
-    display["render_aa"] = getattr(disp, "render_aa", None)
-    return {"engine": sc.render.engine, "rx": sc.render.resolution_x, "ry": sc.render.resolution_y,
-            "pct": sc.render.resolution_percentage, "fp": sc.render.filepath, "camera": sc.camera,
-            "fmt": sc.render.image_settings.file_format, "cm": sc.render.image_settings.color_mode,
-            "transparent": bool(getattr(sc.render, "film_transparent", False)),
-            "display": display}
-
-
-def _parse_vec3(val, field="vec3"):
-    """Parse [x, y, z] or 'x,y,z' / 'x y z' into a 3-float tuple."""
-    if isinstance(val, str):
-        parts = [p for p in re.split(r"[\s,]+", val.strip()) if p]
-    elif isinstance(val, (list, tuple)):
-        parts = list(val)
-    else:
-        raise ValueError("%s 必须是 3 元数组或坐标字符串" % field)
-    if len(parts) < 3:
-        raise ValueError("%s 需要至少 3 个数值" % field)
-    return (float(parts[0]), float(parts[1]), float(parts[2]))
-
-
-def _see_camera(bpy, sc, spec, Vector):
-    """建临时相机并设机位/镜头/正交；删除由调用方的 finally 负责。"""
-    loc = _parse_vec3(spec["from"], "from")
-    look = _parse_vec3(spec["look_at"], "look_at")
-    cd = bpy.data.cameras.new("__dsh_see_cam")
-    cam = bpy.data.objects.new("__dsh_see_cam", cd)
-    sc.collection.objects.link(cam)
-    cam.location = loc
-    if Vector is not None:
-        cam.rotation_euler = (Vector(look) - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
-    cam.data.lens = float(spec.get("lens") or 50.0)
-    if bool(spec.get("ortho")):
-        cam.data.type = "ORTHO"
-        cam.data.ortho_scale = float(spec.get("ortho_scale") or 10.0)
-    sc.camera = cam
-    return cam
-
-
-def _see_render_setup(sc, spec, width, height, path):
-    """Workbench 离屏渲染参数（分辨率/格式/着色），与 geo.quick_views 同源。"""
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.render.resolution_x = width
-    sc.render.resolution_y = height
-    sc.render.resolution_percentage = 100
-    sc.render.image_settings.file_format = "PNG"
-    sc.render.image_settings.color_mode = "RGBA"
-    sc.render.filepath = path
-    try:
-        sc.render.film_transparent = True
-    except (AttributeError, TypeError, ValueError) as e:
-        _warn("see.film_transparent", e)
-    try:
-        sh = sc.display.shading
-        sh.light = "STUDIO"
-        sh.color_type = _shading_color_type(spec)
-        if sh.color_type == "SINGLE":
-            sh.single_color = (0.78, 0.78, 0.78)
-        sh.show_cavity = bool(spec.get("cavity", True))
-        sh.show_shadows = bool(spec.get("shadows", False))
-        sc.display.render_aa = str(spec.get("aa") or "8")
-    except (AttributeError, TypeError, ValueError) as e:
-        _warn("see.shading", e)
-
-
-def _see_coverage(bpy, path):
-    """alpha>0.5 的像素占比（判空图用）；numpy/图像读取失败给 None，不影响出图。"""
-    try:
-        import numpy as np
-        img = bpy.data.images.load(path, check_existing=False)
-        n = int(img.size[0]) * int(img.size[1])
-        buf = np.empty(n * 4, dtype=np.float32)
-        img.pixels.foreach_get(buf)
-        value = round(float((buf[3::4] > 0.5).mean()), 4)
-        bpy.data.images.remove(img)
-        return value
-    except Exception as e:
-        _warn("see.coverage", e)  # 覆盖率算不出来不中断出图，但回执里不能当"没算过"
-        return None
-
-
-def _see_restore(bpy, sc, saved, cam):
-    """删临时相机并还原渲染设置；两步各自兜底，还原失败不能盖掉渲染回执。"""
-    try:
-        if cam is not None:
-            cd = getattr(cam, "data", None)
-            bpy.data.objects.remove(cam, do_unlink=True)
-            if cd is not None and cd.users == 0:
-                bpy.data.cameras.remove(cd)
-    except Exception as e:
-        _warn("see.restore_camera", e)
-    try:
-        sc.render.engine = saved["engine"]
-        sc.render.resolution_x = saved["rx"]
-        sc.render.resolution_y = saved["ry"]
-        sc.render.resolution_percentage = saved["pct"]
-        sc.render.filepath = saved["fp"]
-        sc.render.image_settings.file_format = saved["fmt"]
-        sc.render.image_settings.color_mode = saved["cm"]
-        sc.render.film_transparent = saved["transparent"]
-        sc.camera = saved["camera"]
-        bpy.context.view_layer.update()
-    except Exception as e:
-        _warn("see.restore_render_state", e)
-    _see_restore_display(sc, saved)  # 自己兜底：还原失败不能盖掉渲染回执
-
-
 def _see(spec=None):
     """无头离屏 see：临时机位或场景相机 + bpy.ops.render.render + Workbench。
 
@@ -518,6 +377,7 @@ def _see(spec=None):
     其余视角是临时相机 + from/look_at。fit=object|scene|<对象名>：按对象世界 bbox 自动
     取景（数学在 framing.py）；显式 from/look_at 优先，fit 只补缺失项；fit 失败不抛，
     退回默认机位并在回执里留 note/error。
+    preset=inspection：只读高对比预设，出图后逐项还原并回读校验；失败进 degraded/warning。
     """
     global _seq
     import bpy
@@ -540,46 +400,56 @@ def _see(spec=None):
     sc = bpy.context.scene
     saved = _see_saved(sc)
     cam = None
+    preset = None
+    out = None
     t0 = time.time()
     try:
         if camera_view:
             try:
                 cam = _see_scene_camera(bpy, sc, spec)
             except LookupError as e:  # 禁止静默退回广角：结构化错误让调用方能分支
-                return {"ok": False, "mode": "workbench-offscreen", "viewpoint": "camera",
-                        "code": "see_camera_missing", "error": "see_camera_missing: %s" % e,
-                        "fix": "建一台相机，或改用 viewpoint=viewport / viewpoint=custom；"
-                               "worker 不会静默退回广角机位，也不会自动建相机",
-                        "ms": int((time.time() - t0) * 1000)}
+                return _see_camera_missing(e, t0)
             sc.camera = cam  # saved["camera"] 存了原值，finally 还原
         else:
             cam = _see_camera(bpy, sc, spec, Vector)
         _seq += 1
         path = os.path.join(_frame_dir(), "dsh_see_%d_%d.png" % (os.getpid(), _seq))
+        preset = _see_preset_begin(spec, sc)  # 必须在 render_setup 改 shading 之前快照
         _see_render_setup(sc, spec, width, height, path)
+        if preset is not None:
+            _see_preset_apply(preset)
         _t_render = time.time()
         bpy.ops.render.render(write_still=True)
         _t_render_ms = int((time.time() - _t_render) * 1000)
         _t_read = time.time()
         data = open(path, "rb").read()
-        out = {"ok": True, "mode": "workbench-offscreen", "viewpoint": viewpoint, "path": path,
-               "png_b64": base64.b64encode(data).decode("ascii"),
-               "width": width, "height": height, "bytes": len(data),
-               "coverage_estimate": _see_coverage(bpy, path),
-               "ms": int((time.time() - t0) * 1000),
-               "t": {"render_ms": _t_render_ms, "read_ms": int((time.time() - _t_read) * 1000),
-                     "total_ms": int((time.time() - t0) * 1000)},
-               "engine": "BLENDER_WORKBENCH"}
-        if camera_view:
-            out["camera"] = str(getattr(cam, "name", ""))
-        return _with_fit(out, fit_info, note)
+        bbox = _see_scene_bbox(bpy)
+        camera_info = _see_camera_metric_info(cam) if camera_view else None
+        metrics = _see_frame_metrics(spec, width, height, bbox, camera_info)
+        out = _see_success_out(bpy, viewpoint, width, height, path, data, metrics, bbox,
+                               _t_render_ms, _t_read, t0, camera_view, cam)
+        out = _with_fit(out, fit_info, note)
+        return out
     except Exception as e:
         out = {"ok": False, "mode": "workbench-offscreen", "error": "%s: %s" % (type(e).__name__, e),
                "traceback": traceback.format_exc()[-2000:], "ms": int((time.time() - t0) * 1000)}
-        return _with_fit(out, fit_info, note)
+        out = _with_fit(out, fit_info, note)
+        return out
     finally:
         # camera 视角借用的是场景相机（不是临时相机）：删了会毁场景
-        _see_restore(bpy, sc, saved, None if camera_view else cam)
+        try:
+            _see_restore(bpy, sc, saved, None if camera_view else cam, restore_display=preset is None)
+            if preset is not None:
+                report = _see_preset_finish(preset, sc, saved)
+                if out is not None:
+                    _attach_preset_result(out, report)
+        except Exception as e:
+            _warn("see.restore_preset_finally", e)
+            if out is not None:
+                out["verdict"] = "degraded"
+                out["warning"] = {"code": "preset_restore_failed", "why": "%s: %s" % (type(e).__name__, e),
+                                  "hint": "检查 worker 场景状态后重新出图"}
+
 
 
 def _watch(spec=None):

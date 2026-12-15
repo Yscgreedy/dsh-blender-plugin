@@ -80,6 +80,24 @@ def _vec3(value, default, field="vector"):
         raise ValueError("%s 解析失败：%r —— 要 3 个数字，形如 '7,-7,5' 或 [7,-7,5]" % (field, raw))
 
 
+def _apply_view_shading(shading, mode):
+    """文档 shading 枚举 → Blender View3DShading 实际属性。
+
+    现场（Blender 5.3 GUI）：`space.shading.type` 的枚举只有 WIREFRAME/SOLID/RENDERED，
+    没有 MATERIAL —— 设 type="MATERIAL" 会抛 TypeError 并让整帧降级。MATERIAL 语义是
+    「实体模式 + 材质色」，所以映射到 type=SOLID + color_type=MATERIAL；其余枚举直设。
+    """
+    m = str(mode or "").strip().upper()
+    if m == "MATERIAL":
+        shading.type = "SOLID"
+        shading.color_type = "MATERIAL"
+        return
+    if m in ("WIREFRAME", "SOLID", "RENDERED"):
+        shading.type = m
+        return
+    raise ValueError("shading 只接受 WIREFRAME | SOLID | MATERIAL | RENDERED，收到 %r" % (mode,))
+
+
 # ---------------------------------------------------------------- PNG 直写
 
 def write_png(path, w, h, rgba, flip=True):
@@ -156,6 +174,8 @@ def _spec(spec):
         "engine": str(s.get("engine", "BLENDER_WORKBENCH")),
         "shading": s.get("shading"),
         "overlays": s.get("overlays"),
+        # #17 PR3：只读高对比检视预设（出图后逐项还原并回读校验）
+        "preset": None if s.get("preset") is None else str(s.get("preset")).strip().lower(),
         "color_management": bool(s.get("color_management", True)),
         "background": bool(s.get("background", True)),
         "path": str(s.get("path") or _hook("WIN_DEFAULT", WIN_DEFAULT)),

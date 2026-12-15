@@ -6,10 +6,11 @@ import time
 
 import bpy
 
-from .common import EMPTY_PNG_BYTES, _find_view3d, _hook, _j, _spec, write_png
+from .common import EMPTY_PNG_BYTES, _apply_view_shading, _find_view3d, _hook, _j, _spec, write_png
 from .diag import _coverage, _empty_frame_note, _fit_camera, _frame_metrics, _near_clip_note, _objects_in_frame, _scene_bbox
 from .matrices import _camera_matrices, _current_matrices, _frame_from_matrices, make_proj_matrix, make_view_matrix
 from .readback import _offscreen_read, fallback_for, readback_probe
+from .preset import failure_report, finish_preset, start_preset
 
 
 class _HardCaptureError(RuntimeError):
@@ -32,11 +33,11 @@ def _resolve_camera(s):
     if wanted and wanted.lower() != "true":
         cam = bpy.data.objects.get(wanted)
         if cam is None or getattr(cam, "type", "") != "CAMERA":
-            raise _HardCaptureError("unsupported: 没有名为 %s 的相机对象" % wanted)
+            raise _HardCaptureError("see_camera_missing: 没有名为 %s 的相机对象" % wanted)
         return cam
     cam = bpy.context.scene.camera
     if cam is None:
-        raise _HardCaptureError("unsupported: 场景没有活动相机（scene.camera 为空）")
+        raise _HardCaptureError("see_camera_missing: 场景没有活动相机（scene.camera 为空）")
     return cam
 
 
@@ -55,15 +56,22 @@ def _capture_viewport(s, vm=None, pm=None, width=None, height=None):
         pm = _hook("make_proj_matrix", make_proj_matrix)(
             s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
             s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])
+    preset = None
     old_shading = None
     old_overlays = None
     try:
-        if s["shading"]:
-            old_shading = space.shading.type
-            space.shading.type = str(s["shading"]).upper()
-        if s["overlays"] is not None:
-            old_overlays = space.overlay.show_overlays
-            space.overlay.show_overlays = bool(s["overlays"])
+        if s.get("preset"):
+            # 只读检视预设：先快照用户视口 shading/overlay，再临时切换高对比显示。
+            preset = start_preset(s["preset"], "viewport",
+                                  {"shading": space.shading, "overlay": space.overlay})
+        else:
+            if s["shading"]:
+                old_shading = {"type": space.shading.type,
+                               "color_type": getattr(space.shading, "color_type", None)}
+                _apply_view_shading(space.shading, s["shading"])
+            if s["overlays"] is not None:
+                old_overlays = space.overlay.show_overlays
+                space.overlay.show_overlays = bool(s["overlays"])
         c = s["clear"]
         clear = (float(c[0]), float(c[1]), float(c[2]), float(c[3]) if len(c) > 3 else 1.0)
         scene = getattr(win, "scene", None) or bpy.context.scene
@@ -76,18 +84,32 @@ def _capture_viewport(s, vm=None, pm=None, width=None, height=None):
 
         rgba = _hook("_offscreen_read", _offscreen_read)(w, h, clear, _draw)
     finally:
-        if old_shading is not None:
+        if preset is not None:
+            # 出图后逐项还原并回读校验；失败写回 s，由 capture 决策/回执显式降级。
             try:
-                space.shading.type = old_shading
-            except Exception:
-                pass
-        if old_overlays is not None:
-            try:
-                space.overlay.show_overlays = old_overlays
-            except Exception:
-                pass
-    return rgba, {"region": [reg.x, reg.y, reg.width, reg.height], "area": [area.x, area.y, area.width, area.height],
-                  "shading_used": space.shading.type}
+                report = finish_preset(preset)
+            except Exception as e:
+                report = failure_report(s.get("preset"), "viewport", e)
+            s["_preset_report"] = report
+        else:
+            if old_shading is not None:
+                try:
+                    space.shading.type = old_shading["type"]
+                    if old_shading.get("color_type") is not None:
+                        space.shading.color_type = old_shading["color_type"]
+                except Exception:
+                    pass
+            if old_overlays is not None:
+                try:
+                    space.overlay.show_overlays = old_overlays
+                except Exception:
+                    pass
+    meta = {"region": [reg.x, reg.y, reg.width, reg.height],
+            "area": [area.x, area.y, area.width, area.height],
+            "shading_used": getattr(space.shading, "type", None)}
+    if preset is not None:
+        meta["preset"] = s.pop("_preset_report", None)
+    return rgba, meta
 
 
 def _empty_framing():
@@ -166,6 +188,9 @@ def _offscreen_frame(s, mode, probe):
     try:
         rgba, cap_meta = cap_vp(s, framing["vm"], framing["pm"], framing["w"], framing["h"])
     except Exception as e:
+        preset_report = s.pop("_preset_report", None)
+        if preset_report is not None:
+            meta["preset"] = preset_report
         msg = "%s: %s" % (type(e).__name__, e)
         if "unsupported:" in msg:
             return _result(hard=msg, framing=framing)
@@ -182,6 +207,9 @@ def _capture_render(s):
     cam_data = bpy.data.cameras.new("dsh_view_tmp_cam")
     cam = bpy.data.objects.new("dsh_view_tmp_cam", cam_data)
     saved = {}
+    preset = None
+    old_shading = None
+    report = None
     try:
         cam_data.lens = s["lens"]
         cam_data.sensor_width = s["sensor"]
@@ -205,11 +233,15 @@ def _capture_render(s):
         r.engine = s["engine"]
         r.resolution_x = s["width"]; r.resolution_y = s["height"]; r.resolution_percentage = 100
         r.filepath = s["path"]; r.image_settings.file_format = "PNG"; r.image_settings.color_mode = "RGBA"
-        if s["shading"]:
+        if s.get("preset"):
+            preset = start_preset(s["preset"], "scene", {"shading": scene.display.shading})
+        elif s["shading"]:
             try:
-                scene.display.shading.type = str(s["shading"]).upper()
+                old_shading = {"type": scene.display.shading.type,
+                               "color_type": getattr(scene.display.shading, "color_type", None)}
+                _apply_view_shading(scene.display.shading, s["shading"])
             except Exception:
-                pass
+                old_shading = None
         bpy.ops.render.opengl(write_still=True, view_context=False)
     finally:
         try:
@@ -226,12 +258,27 @@ def _capture_render(s):
                 scene.render.image_settings.color_mode = saved["color_mode"]
         except Exception:
             pass
+        if preset is not None:
+            try:
+                report = finish_preset(preset)
+            except Exception as e:
+                report = failure_report(s.get("preset"), "scene", e)
+        elif old_shading is not None:
+            try:
+                scene.display.shading.type = old_shading["type"]
+                if old_shading.get("color_type") is not None:
+                    scene.display.shading.color_type = old_shading["color_type"]
+            except Exception:
+                pass
         try:
             bpy.data.objects.remove(cam, do_unlink=True)
             bpy.data.cameras.remove(cam_data)
         except Exception:
             pass
-    return None, {"method": "render.opengl", "engine": s["engine"], "output": s["path"]}
+    meta = {"method": "render.opengl", "engine": s["engine"], "output": s["path"]}
+    if report is not None:
+        meta["preset"] = report
+    return None, meta
 
 
 def _matrix_pair(s, vm=None, pm=None):
@@ -246,6 +293,22 @@ def _matrix_pair(s, vm=None, pm=None):
         "proj": [[round(v, 6) for v in r] for r in resolved_pm],
     }
 
+
+def _preset_warning(meta):
+    """preset 报告失败 → 结构 warning（apply/restore 分别给 code；成功/未请求 → None）。"""
+    report = (meta or {}).get("preset")
+    if not isinstance(report, dict) or report.get("ok") is True:
+        return None
+    apply_errors = report.get("apply_errors") or []
+    mismatches = ((report.get("restored") or {}).get("mismatches")) or report.get("mismatches") or []
+    first = apply_errors[0] if apply_errors else (mismatches[0] if mismatches else {})
+    attr = first.get("attr") if isinstance(first, dict) else None
+    code = "preset_apply_failed" if apply_errors else "preset_restore_failed"
+    why = ("检视预设未能完全应用：" if apply_errors else "视口/场景状态还原回读不一致：") + str(attr or "state")
+    return {"code": code, "preset": report.get("name"), "why": why,
+            "hint": "检查 shading/overlay/display.shading 状态后重试；不要沿用这次的状态",
+            "mismatches": mismatches, "apply_errors": apply_errors,
+            "restore_errors": report.get("restore_errors") or []}
 
 def _render_receipt(s, mode, meta, err, extra, t0):
     path = s["path"]
@@ -262,16 +325,22 @@ def _render_receipt(s, mode, meta, err, extra, t0):
     warn = _near_clip_note(s, bbox, 0.0) if need_diag else None
     if warn is None and not bbox and need_diag:
         warn = _empty_frame_note(0.0, None, s)
-    out = {"ok": True, "verdict": "degraded" if err else "pass", "verdict_reason": err,
+    preset_warn = _preset_warning(meta)
+    out = {"ok": True, "verdict": "degraded" if (err or preset_warn) else "pass", "verdict_reason": err,
            "mode": mode, "path": path, "bytes": size,
            "width": s["width"], "height": s["height"],
            "diagnostics": need_diag,
-           "coverage_estimate": None, "scene_bbox": bbox, "warning": warn,
+           "coverage_estimate": None, "scene_bbox": bbox, "warning": warn or preset_warn,
            "px_per_mm": metrics["px_per_mm"],
            "visible_threshold_mm": metrics["visible_threshold_mm"],
+           "focus_distance": metrics["focus_distance"],
            "clip_start": s["clip_start"], "frame_metrics": metrics,
            "matrix": _matrix_pair(s),
            "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
+    if meta.get("preset") is not None:
+        out["preset"] = meta.get("preset")
+    if preset_warn:
+        out["preset_warning"] = preset_warn
     out.update(extra)
     return _j(out)
 
@@ -292,17 +361,23 @@ def _offscreen_receipt(s, mode, rgba, vm, pm, meta, extra, t0):
     warn = _near_clip_note(s, bbox, cov) if need_diag else None
     if warn is None and need_diag:
         warn = _empty_frame_note(cov, bbox, s, in_frame)
-    out = {"ok": True, "verdict": "pass", "verdict_reason": None,
+    preset_warn = _preset_warning(meta)
+    out = {"ok": True, "verdict": "degraded" if preset_warn else "pass", "verdict_reason": None,
            "mode": mode, "path": path, "bytes": n,
            "diagnostics": need_diag,
            "width": s["width"], "height": s["height"],
            "coverage_estimate": round(float(cov), 6), "scene_bbox": bbox,
-           "objects_in_frame": in_frame, "min_margin_px": margin_px, "warning": warn,
+           "objects_in_frame": in_frame, "min_margin_px": margin_px, "warning": warn or preset_warn,
            "px_per_mm": metrics["px_per_mm"],
            "visible_threshold_mm": metrics["visible_threshold_mm"],
+           "focus_distance": metrics["focus_distance"],
            "frame_metrics": metrics, "clip_start": s["clip_start"],
            "matrix": _matrix_pair(s, vm, pm),
            "meta": meta, "ms": int((time.perf_counter() - t0) * 1000), "spec": s}
+    if meta.get("preset") is not None:
+        out["preset"] = meta.get("preset")
+    if preset_warn:
+        out["preset_warning"] = preset_warn
     out.update(extra)
     return _j(out)
 

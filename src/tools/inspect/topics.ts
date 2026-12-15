@@ -67,8 +67,10 @@ const TOPIC_DOCS: Record<InspectTopic, string> = {
     '  - 1:1 : 544 / 768 / 1024 / 1280',
     '  - 4:3 : 640 / 960 / 1280',
     '  - 16:9: 1024（默认）/ 1152 / 1280',
-    'framing={viewpoint,from,look_at,lens,ortho,ortho_scale,fit,fit_object,fit_margin,roi,direction,clip_start,full,area,shading,overlays,diagnostics}',
+    'framing={viewpoint,from,look_at,lens,ortho,ortho_scale,fit,fit_object,fit_margin,roi,direction,clip_start,full,area,shading,overlays,diagnostics,preset}',
     'roi={bbox:[[x0,y0,z0],[x1,y1,z1]]} | {center:[x,y,z],radius[,direction]}：custom 专用特写取景，与 from/look_at/fit/ortho_scale 互斥；细节估计 < 8px 时回 resolution_warning 并给可直接复用的 roi。',
+    'preset="inspection"：只读高对比检视预设（Cavity + 轮廓线 + 中性灰模 + 线框叠加；frame 可用，sequence/full 不接受），出图后逐项还原并回读校验；失败进 degraded + preset_warning（不静默）。不能与 shading/overlays 同时给。',
+    'resolution_warning：显式 roi 按 roi 最窄档；没给 roi 时按 px_per_mm + 可见目标（fit bbox 优先，其次 scene_bbox.span）估算，< 8px 同样给 estimated_px / detail_mm / source / suggest.roi；没有 px_per_mm 或目标尺寸时不写。',
     'sequence={seconds,fps,frames}。PANO/DOF 最终渲染请走 blender_job(kind="render")。',
   ].join('\n'),
   job: [
