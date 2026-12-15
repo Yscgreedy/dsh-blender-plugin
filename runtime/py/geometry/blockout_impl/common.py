@@ -49,6 +49,7 @@ render 产物：<outdir>/<tag>_<view>.png × N + 可选 <tag>_sheet.png（横向
   · batch 默认逐件清理（cleanup=true），要保留全部件请传 cleanup=false 并保证 name 唯一。
 """
 import hashlib
+import itertools
 import json as json
 import math
 import os
@@ -455,34 +456,58 @@ def _mirror_object(ob, new_name, col):
 # ────────────────────────────── 单件隔离拍图（issue #35 PR2）──────────────────────────────
 # 为什么要有装置：为了拍"只要这几件"的图去改 hide_render / 集合 exclude，写的是**主视图层**——
 # 渲染可见性全局只有这一份，同进程另一个子代理在这期间渲整机就会拍到缺件（issue #35 的假证据）。
-# 装置（render/view_impl/isolation.py，经 K.dsh_view_api.isolation 暴露）把"藏谁"搬到临时视图层
+# 装置（render/view_impl/isolation.py，经 kernel 端口 view_isolation 暴露）把"藏谁"搬到临时视图层
 # _dsh_ro_capture 上：与保留对象无关的集合在临时层整棵排除（主层集合 exclude 一个字段都不动）；
 # 只有"和保留对象挤在同一个集合"或"直接挂在场景主集合上"的对象才退回对象级 —— Blender 没有
 # "按层隐藏单个对象"的渲染开关（渲染可见性 = 每层集合 exclude + 对象 hide_render 全局），这类项由
 # 装置存原值、退出逐项核对。装置不可用（视图 API 没 preload / 版本没有 isolation / iso_begin 抛错 /
 # 没装上）→ 退回旧路径：对象级 hide_render + finally 原值还原，行为与接线前一致，不做半套隔离。
 
+_ISO_TOKEN_SEQ = itertools.count(1)
+
+
 def _iso_device():
-    """隔离装置（K.dsh_view_api.isolation）；拿不到或字段不全 → None（调用方退回旧路径）。"""
-    for holder in (_K, getattr(_K, "dsh_kit", None), _KIT):
-        if holder is None:
-            continue
-        api = getattr(holder, "dsh_view_api", None)
-        if api is None and callable(getattr(holder, "api", None)):
-            try:
-                api = holder.api("dsh_view_api")
-            except Exception:
-                api = None
-        getter = getattr(api, "get", None)
-        if not callable(getter):
-            continue
+    """隔离装置：消费 kernel 端口 view_isolation（本域不直取 render 的 K.dsh_view_api）。
+
+    端口不可用或形状不对 → None（调用方退回对象级旧路径）。
+    """
+    port_available = getattr(_KIT, "port_available", None)
+    call_port = getattr(_KIT, "call_port", None)
+    if not callable(port_available) or not callable(call_port):
+        return None
+    try:
+        if not port_available("view_isolation"):
+            return None
+    except Exception:
+        return None
+
+    def begin(keep=None, tag="", scene=None):
+        key = "blockout:%s:%d" % (str(tag or "blockout"), next(_ISO_TOKEN_SEQ))
+        payload = {"op": "open", "keep": list(keep or []), "tag": str(tag or ""),
+                   "key": key, "scene": scene}
         try:
-            device = getter("isolation")
-        except Exception:
-            device = None
-        if isinstance(device, dict) and callable(device.get("begin")) and callable(device.get("end")):
-            return device
-    return None
+            receipt = call_port("view_isolation", payload)
+        except Exception as exc:
+            return {"ok": False, "token": key, "layer_name": None,
+                    "errors": ["view_isolation open 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])]}
+        if not isinstance(receipt, dict):
+            return {"ok": False, "token": key, "layer_name": None,
+                    "errors": ["view_isolation open 返回了非对象回执"]}
+        return {"ok": receipt.get("ok") is True, "token": key,
+                "layer_name": receipt.get("layer"), "receipt": receipt,
+                "errors": list(receipt.get("errors") or ())}
+
+    def end(state):
+        key = (state or {}).get("token")
+        if not key:
+            return {"ok": False, "verdict": "fail", "reason": "view_isolation close 缺少 token"}
+        try:
+            return call_port("view_isolation", {"op": "close", "key": key})
+        except Exception as exc:
+            return {"ok": False, "verdict": "fail",
+                    "reason": "view_isolation close 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])}
+
+    return {"begin": begin, "end": end}
 
 
 def _hide_other_objects(sc, objs):
@@ -579,7 +604,14 @@ class _CaptureIsolation(object):
             self.state = None
             self.record["error"] = "隔离装置 iso_begin 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])
             return
+        if not isinstance(self.state, dict):
+            self.record["error"] = "隔离装置 iso_begin 返回了非对象状态"
+            self.state = None
+            return
         if not self.state.get("ok"):
+            errors = self.state.get("errors") or []
+            if errors:
+                self.record["error"] = "隔离装置 iso_begin 失败：%s" % "；".join(str(x) for x in errors[:4])
             # 装置没装上（例如没有 scene.view_layers）：先把它自己退干净，再退回旧路径
             self.record["device"] = self._end()
             self.state = None

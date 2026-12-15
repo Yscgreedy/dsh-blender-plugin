@@ -131,6 +131,30 @@ def _port_capture(payload):
     return capture(spec if spec is not None else {})
 
 
+def _port_isolation(payload):
+    """端口 view_isolation：给其它域提供只读隔离句柄（消费方只认识端口，不取 K.dsh_view_api）。
+
+    open/close/status 复用 iso_open/iso_close/iso_status 的句柄表；scene 对象只在进程内直调时
+    随 payload 传入（JSON 文本调用没有 scene 时走 bpy.context.scene）。
+    """
+    data = json.loads(payload) if isinstance(payload, str) else payload
+    if not isinstance(data, dict):
+        return {"ok": False, "verdict": "fail", "error": "view_isolation payload 必须是对象"}
+    op = str(data.get("op") or "")
+    if op == "open":
+        return iso_open(
+            keep=data.get("keep"),
+            tag=str(data.get("tag") or ""),
+            key=data.get("key"),
+            scene=data.get("scene"),
+        )
+    if op == "close":
+        return iso_close(data.get("key"))
+    if op == "status":
+        return iso_status()
+    return {"ok": False, "verdict": "fail", "error": "view_isolation 未知 op：%r" % (op,)}
+
+
 def register_view_api():
     """Bind K.dsh_view_api and register the view_capture port on the active kernel."""
     kit = _kit()
@@ -158,6 +182,7 @@ def register_view_api():
             },
         })
     kit.register_port("view_capture", _port_capture, VIEW_VERSION)
+    kit.register_port("view_isolation", _port_isolation, ISO_VERSION)
 
 
 register_view_api()
