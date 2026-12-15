@@ -43,6 +43,21 @@ for (const domain of manifest.domains || []) {
     }
   }
 }
+// _shared is the pure-logic floor: stdlib/numpy only, never a domain.
+// Reject both spellings the domain scan knows: `runtime.py.<domain>` and a relative `..<domain>` import.
+const SHARED = path.join(PY, '_shared')
+for (const file of walk(SHARED)) {
+  if (!file.endsWith('.py')) continue
+  const text = readFileSync(file, 'utf8')
+  for (const domain of manifest.domains || []) {
+    const re = new RegExp(
+      '(from|import)\\s+\\.\\.' + domain + '\\b|runtime\\.py\\.' + domain + '\\b',
+    )
+    if (re.test(text))
+      failures.push('python _shared depends on domain ' + domain + ': ' + rel(file))
+  }
+}
+
 const addonAssets = path.join(ROOT, 'extension', 'dsh_blender_bridge', 'assets', 'io.py')
 if (
   existsSync(addonAssets) &&
@@ -65,4 +80,4 @@ if (failures.length) {
   for (const f of failures) console.error('  x ' + f)
   process.exit(1)
 }
-console.log('check-import-boundaries: PASS (src/runtime, python domains, addon layers)')
+console.log('check-import-boundaries: PASS (src/runtime, python domains, _shared, addon layers)')

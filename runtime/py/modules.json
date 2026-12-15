@@ -22,7 +22,6 @@
     "anim": "core",
     "offline_bootstrap": "core",
     "framing": "core",
-    "otsu": "core",
     "geo": "geometry",
     "mesh_fix": "geometry",
     "sculpt": "geometry",

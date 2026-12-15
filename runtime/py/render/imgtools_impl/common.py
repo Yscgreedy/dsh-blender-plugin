@@ -33,12 +33,12 @@ import bpy
 import numpy as np
 
 try:
-    otsu_threshold = importlib.import_module("runtime.py.core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("runtime.py._shared.otsu").otsu_threshold
 except ImportError:
     _PY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if _PY_ROOT not in sys.path:
         sys.path.insert(0, _PY_ROOT)
-    otsu_threshold = importlib.import_module("core.otsu").otsu_threshold
+    otsu_threshold = importlib.import_module("_shared.otsu").otsu_threshold
 
 IMG_VERSION = 2
 
@@ -143,7 +143,7 @@ def _gray(arr):
 
 
 def _otsu(g):
-    """灰度 Otsu 阈值（0..1）；空图 / 单色图返回 0.5。实现见 core/otsu.py（全仓唯一一份）。"""
+    """灰度 Otsu 阈值（0..1）；空图 / 单色图返回 0.5。实现见 _shared/otsu.py（全仓唯一一份）。"""
     return float(otsu_threshold(g, bins=256, value_range=(0.0, 1.0), empty_default=0.5))
 
 

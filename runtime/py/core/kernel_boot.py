@@ -153,7 +153,6 @@ DEPS = {
     "anim":              ("kit", "kernel",),
     "offline_bootstrap": ("kit", "kernel",),
     "framing":           (),
-    "otsu":              (),
     "geo":               ("kit", "kernel",),
     "mesh_fix":          ("kit", "kernel",),
     "sculpt":            ("kit", "kernel",),
