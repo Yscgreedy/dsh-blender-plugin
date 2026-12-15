@@ -461,7 +461,10 @@ def _qv_setup(st):
         }
         db_before = _db_counts()          # v0.8.10（D1）：临时资源泄漏自检的基线
         db_after = None
+        # 临时屏蔽的场景灯：(对象名, 对象, 进入前的 hide_render) —— 退出时逐项还原并核对
+        # （issue #35：灯是唯一必须留在对象级的点位，见 views_render._hide_scene_lights）
         hidden_lights = []
+        lights_restore = None
         made_cam = None
         rig = []
         entries = []

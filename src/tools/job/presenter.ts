@@ -178,6 +178,15 @@ export function formatChannels(parsed: unknown): string[] {
       ? ''
       : ' · frame=' + text(evidence.frame))
   const lines = [head]
+  // 通道的 degraded 可能来自视图层隔离（#35）：不写出来，用户只看到 verdict=degraded 却查不到原因。
+  const iso = asRecord(evidence.isolation)
+  if (text(iso.verdict)) {
+    const bits = [text(iso.verdict)]
+    if (text(iso.reason)) bits.push(text(iso.reason))
+    if (text(iso.degraded_reason)) bits.push('degraded=' + text(iso.degraded_reason))
+    if (bits.length === 1) bits.push('(no reason reported)')
+    lines.push('isolation  ' + bits.join(' · '))
+  }
   for (const raw of Array.isArray(p.channels) ? p.channels : []) {
     const c = asRecord(raw)
     const m = asRecord(c.metrics)
@@ -413,6 +422,10 @@ export function formatPerf(perf: Record<string, unknown>): string {
   const slots = asRecord(perf.slots)
   const gpu = asRecord(slots.gpu)
   const cpu = asRecord(slots.cpu)
+  const lanes = asRecord(perf.lanes)
+  const interactive = asRecord(lanes.interactive)
+  const heavy = asRecord(lanes.heavy)
+  const headless = asRecord(slots.headless)
   const lines = [
     'RUN perf · pending=' + text(perf.pending),
     'byState  ' +
@@ -429,6 +442,20 @@ export function formatPerf(perf: Record<string, unknown>): string {
       text(cpu.used) +
       '/' +
       text(cpu.total),
+    // #35 PR1 增量：两条车道的排队/在跑计数（interactive 先走，heavy 靠老化翻上来）。
+    'lanes    interactive queued=' +
+      text(interactive.queued ?? 0) +
+      ' active=' +
+      text(interactive.active ?? 0) +
+      ' · heavy queued=' +
+      text(heavy.queued ?? 0) +
+      ' active=' +
+      text(heavy.active ?? 0),
+    // #35 PR1 增量：两种实例槽位 —— virtual-gui 预留的 GPU 槽、headless 真能立刻起的槽。
+    'reserve  virtual-gui reserved=' +
+      text(gpu.reserved || 0) +
+      ' · headless available=' +
+      text(headless.available ?? 0),
     'oldestQueuedAt ' + iso(perf.oldestQueuedAt),
   ]
   return lines.join(LF)

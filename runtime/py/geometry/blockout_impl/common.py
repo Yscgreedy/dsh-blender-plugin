@@ -49,6 +49,7 @@ render 产物：<outdir>/<tag>_<view>.png × N + 可选 <tag>_sheet.png（横向
   · batch 默认逐件清理（cleanup=true），要保留全部件请传 cleanup=false 并保证 name 唯一。
 """
 import hashlib
+import itertools
 import json as json
 import math
 import os
@@ -450,6 +451,196 @@ def _mirror_object(ob, new_name, col):
     S = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
     nob.matrix_world = S @ ob.matrix_world @ S
     return nob
+
+
+# ────────────────────────────── 单件隔离拍图（issue #35 PR2）──────────────────────────────
+# 为什么要有装置：为了拍"只要这几件"的图去改 hide_render / 集合 exclude，写的是**主视图层**——
+# 渲染可见性全局只有这一份，同进程另一个子代理在这期间渲整机就会拍到缺件（issue #35 的假证据）。
+# 装置（render/view_impl/isolation.py，经 kernel 端口 view_isolation 暴露）把"藏谁"搬到临时视图层
+# _dsh_ro_capture 上：与保留对象无关的集合在临时层整棵排除（主层集合 exclude 一个字段都不动）；
+# 只有"和保留对象挤在同一个集合"或"直接挂在场景主集合上"的对象才退回对象级 —— Blender 没有
+# "按层隐藏单个对象"的渲染开关（渲染可见性 = 每层集合 exclude + 对象 hide_render 全局），这类项由
+# 装置存原值、退出逐项核对。装置不可用（视图 API 没 preload / 版本没有 isolation / iso_begin 抛错 /
+# 没装上）→ 退回旧路径：对象级 hide_render + finally 原值还原，行为与接线前一致，不做半套隔离。
+
+_ISO_TOKEN_SEQ = itertools.count(1)
+
+
+def _iso_device():
+    """隔离装置：消费 kernel 端口 view_isolation（本域不直取 render 的 K.dsh_view_api）。
+
+    端口不可用或形状不对 → None（调用方退回对象级旧路径）。
+    """
+    port_available = getattr(_KIT, "port_available", None)
+    call_port = getattr(_KIT, "call_port", None)
+    if not callable(port_available) or not callable(call_port):
+        return None
+    try:
+        if not port_available("view_isolation"):
+            return None
+    except Exception:
+        return None
+
+    def begin(keep=None, tag="", scene=None):
+        key = "blockout:%s:%d" % (str(tag or "blockout"), next(_ISO_TOKEN_SEQ))
+        payload = {"op": "open", "keep": list(keep or []), "tag": str(tag or ""),
+                   "key": key, "scene": scene}
+        try:
+            receipt = call_port("view_isolation", payload)
+        except Exception as exc:
+            return {"ok": False, "token": key, "layer_name": None,
+                    "errors": ["view_isolation open 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])]}
+        if not isinstance(receipt, dict):
+            return {"ok": False, "token": key, "layer_name": None,
+                    "errors": ["view_isolation open 返回了非对象回执"]}
+        return {"ok": receipt.get("ok") is True, "token": key,
+                "layer_name": receipt.get("layer"), "receipt": receipt,
+                "errors": list(receipt.get("errors") or ())}
+
+    def end(state):
+        key = (state or {}).get("token")
+        if not key:
+            return {"ok": False, "verdict": "fail", "reason": "view_isolation close 缺少 token"}
+        try:
+            return call_port("view_isolation", {"op": "close", "key": key})
+        except Exception as exc:
+            return {"ok": False, "verdict": "fail",
+                    "reason": "view_isolation close 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])}
+
+    return {"begin": begin, "end": end}
+
+
+def _hide_other_objects(sc, objs):
+    """**旧路径**（只在隔离装置不可用时用）：非保留的可渲染对象 hide_render=True。
+
+    返回 [(对象, 原值)]，调用方必须 _unhide_objects。这条路改的是全局渲染可见性：同进程别人
+    渲整机就会缺件，所以它只是"装置装不上"时的降级，回执里会写清（_iso_warnings）。
+    """
+    objset = set(objs or ())
+    hidden = []
+    for ob in list(getattr(sc, "objects", None) or ()):
+        if ob in objset or getattr(ob, "type", None) not in _RENDERABLE_TYPES:
+            continue
+        hidden.append((ob, bool(ob.hide_render)))
+        ob.hide_render = True
+    return hidden
+
+
+def _unhide_objects(hidden):
+    """把 _hide_other_objects 改过的 hide_render 逐项还原成**原值**（漏还原的进 failed，不静默）。"""
+    items, failed = [], []
+    for ob, before in list(hidden or ()):
+        after, error = None, None
+        try:
+            if bpy.data.objects.get(ob.name) is not None:
+                ob.hide_render = before
+                after = bool(ob.hide_render)
+            else:
+                error = "对象已不在场景里（跳过还原）"
+        except Exception as exc:
+            error = "%s: %s" % (type(exc).__name__, str(exc)[:120])
+        ok = after == before and error is None
+        name = str(getattr(ob, "name", ""))
+        item = {"name": name, "before": before, "after": after, "ok": ok}
+        if error:
+            item["error"] = error
+        items.append(item)
+        if not ok:
+            failed.append(name)
+    return {"ok": not failed, "objects": items, "failed": failed, "count": len(items)}
+
+
+def _iso_warnings(record):
+    """隔离回执 → warnings 行：装置退出不干净 / 退回对象级都不许静默。"""
+    record = record or {}
+    lines = []
+    if record.get("error"):
+        lines.append(str(record["error"]))
+    device = record.get("device") or {}
+    verdict = str(device.get("verdict") or "")
+    if verdict and verdict != "pass":
+        lines.append("隔离装置退出不干净（verdict=%s）：%s" % (verdict, device.get("reason") or "?"))
+    fallback = record.get("fallback")
+    if fallback is not None:
+        lines.append("隔离装置装不上，退回对象级 hide_render（%s 个对象，%s）"
+                     % (fallback.get("count"),
+                        "原值已核对还原" if fallback.get("ok")
+                        else "**有对象没还原**：%s" % ", ".join(fallback.get("failed") or [])))
+    return lines
+
+
+class _CaptureIsolation(object):
+    """单件隔离拍图句柄：装置可用走临时只读视图层（主层零污染），不可用退回对象级 hide_render。
+
+    用法（geometry._render_views / refsheet / turntable 三处一致）：
+        iso = _CaptureIsolation(sc, objs, tag="blockout")
+        try: ...出图...
+        finally: record = iso.release()      # 异常路径也必须走到
+    record 进回执的 isolation 键：{"used", "device", "fallback", "error"} —— 走了哪条路可查。
+    """
+
+    def __init__(self, scene, objs, tag="blockout"):
+        self.scene = scene
+        self.objects = list(objs or ())
+        self.tag = str(tag or "blockout")
+        self.names = [str(getattr(ob, "name", "")) for ob in self.objects]
+        self.device = _iso_device()
+        self.state = None
+        self.hidden = []
+        self.record = {"used": False, "device": None, "fallback": None, "error": None}
+        # 装置只认"保留对象"；没有保留对象时它等于不隔离 —— 那样反而会把全部对象放出来，
+        # 与旧路径（全藏）语义不同，所以这种情况直接走旧路径。
+        if self.device is not None and self.names:
+            self._begin(scene)
+        if self.state is None:
+            self.hidden = _hide_other_objects(scene, self.objects)
+        else:
+            self.record["used"] = True
+
+    def _begin(self, scene):
+        try:
+            self.state = self.device["begin"](keep=self.names, tag=self.tag, scene=scene)
+        except Exception as exc:
+            self.state = None
+            self.record["error"] = "隔离装置 iso_begin 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])
+            return
+        if not isinstance(self.state, dict):
+            self.record["error"] = "隔离装置 iso_begin 返回了非对象状态"
+            self.state = None
+            return
+        if not self.state.get("ok"):
+            errors = self.state.get("errors") or []
+            if errors:
+                self.record["error"] = "隔离装置 iso_begin 失败：%s" % "；".join(str(x) for x in errors[:4])
+            # 装置没装上（例如没有 scene.view_layers）：先把它自己退干净，再退回旧路径
+            self.record["device"] = self._end()
+            self.state = None
+
+    def _end(self):
+        if self.device is None or self.state is None:
+            return None
+        state, self.state = self.state, None
+        try:
+            return self.device["end"](state)
+        except Exception as exc:
+            return {"ok": False, "verdict": "fail",
+                    "reason": "隔离装置 iso_end 抛错：%s: %s" % (type(exc).__name__, str(exc)[:160])}
+
+    def release(self):
+        """退出隔离（异常路径也必须调用）：装置走 iso_end，旧路径原值还原；返回回执片段。
+
+        收尾自己不许把异常抛给调用方的 finally（那样 _present_state_restore 之类的后续还原会被
+        跳过，反而留下更大的污染）：失败写进 record["error"]，回执里看得见。
+        """
+        try:
+            if self.state is not None:
+                self.record["device"] = self._end()
+            if self.hidden:
+                self.record["fallback"] = _unhide_objects(self.hidden)
+                self.hidden = []
+        except Exception as exc:
+            self.record["error"] = "隔离收尾失败：%s: %s" % (type(exc).__name__, str(exc)[:160])
+        return self.record
 
 
 __all__ = [name for name in list(globals()) if not name.startswith("__")]

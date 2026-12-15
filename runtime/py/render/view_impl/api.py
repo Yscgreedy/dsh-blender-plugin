@@ -10,6 +10,8 @@ from .common import EMPTY_PNG_BYTES, VIEW_VERSION, WIN_DEFAULT, _hook, _j, _kern
 from .diag import _coverage, _empty_frame_note, _objects_in_frame, _scene_bbox
 from .gui import gui_frame, gui_help, gui_open, gui_shading
 from .host import host_capture, host_pick, host_scene_items
+from .isolation import (ISO_PREFIX, ISO_VERSION, iso_begin, iso_close, iso_end, iso_open, iso_scope,
+                        iso_self_check, iso_status)
 from .matrices import make_proj_matrix, make_view_matrix, matrices_json
 from .readback import _offscreen_read, readback_probe
 
@@ -91,7 +93,11 @@ def help():
                    "gui_open": "GUI 原语：打开 .blend（⚠ 替换当前文件）", "gui_help": "GUI 原语速查",
                    "host_capture": "宿主面板：抓当前 GUI 视口帧（region_3d 矩阵 + PNG；零视口改动）",
                    "host_pick": "宿主面板：归一化点击 → ray_cast 命中对象（先校验 file/scene 错配）",
-                   "host_scene_items": "宿主面板：@ 提及数据源（objects/materials/collections）"},
+                   "host_scene_items": "宿主面板：@ 提及数据源（objects/materials/collections）",
+                   "isolation": ("只读出图隔离装置（issue #35）：在临时 ViewLayer %s 上做集合排除/对象兜底，"
+                                 "主 ViewLayer 的集合与对象显隐零污染；异常退出也删层并还原"
+                                 "（iso_begin/iso_end、iso_scope、iso_open/iso_close、iso_status）"
+                                 % ISO_PREFIX)},
         "diagnostics_v3": {
             "coverage_estimate": "画面里非底色像素占比（子采样）—— 用来判'自定义视角是不是瞄空了'",
             "scene_bbox": "当前场景可见 mesh 的世界 bbox（center/span）—— 瞄空时按它重设 look_at",
@@ -125,6 +131,30 @@ def _port_capture(payload):
     return capture(spec if spec is not None else {})
 
 
+def _port_isolation(payload):
+    """端口 view_isolation：给其它域提供只读隔离句柄（消费方只认识端口，不取 K.dsh_view_api）。
+
+    open/close/status 复用 iso_open/iso_close/iso_status 的句柄表；scene 对象只在进程内直调时
+    随 payload 传入（JSON 文本调用没有 scene 时走 bpy.context.scene）。
+    """
+    data = json.loads(payload) if isinstance(payload, str) else payload
+    if not isinstance(data, dict):
+        return {"ok": False, "verdict": "fail", "error": "view_isolation payload 必须是对象"}
+    op = str(data.get("op") or "")
+    if op == "open":
+        return iso_open(
+            keep=data.get("keep"),
+            tag=str(data.get("tag") or ""),
+            key=data.get("key"),
+            scene=data.get("scene"),
+        )
+    if op == "close":
+        return iso_close(data.get("key"))
+    if op == "status":
+        return iso_status()
+    return {"ok": False, "verdict": "fail", "error": "view_isolation 未知 op：%r" % (op,)}
+
+
 def register_view_api():
     """Bind K.dsh_view_api and register the view_capture port on the active kernel."""
     kit = _kit()
@@ -143,8 +173,16 @@ def register_view_api():
                 "empty_frame_note": _empty_frame_note,
                 "empty_png_bytes": EMPTY_PNG_BYTES,
             },
+            # ---- issue #35 PR2：只读出图临时 ViewLayer 隔离（主 ViewLayer 零污染）
+            "isolation": {
+                "version": ISO_VERSION, "prefix": ISO_PREFIX,
+                "begin": iso_begin, "end": iso_end, "scope": iso_scope,
+                "open": iso_open, "close": iso_close, "status": iso_status,
+                "self_check": iso_self_check,
+            },
         })
     kit.register_port("view_capture", _port_capture, VIEW_VERSION)
+    kit.register_port("view_isolation", _port_isolation, ISO_VERSION)
 
 
 register_view_api()

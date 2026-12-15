@@ -407,7 +407,8 @@ def _render_views(objs, opt, tag):
         raise RuntimeError("render outdir 建不出来：%s（%s）" % (outdir, str(e)[:120]))
     warnings = []
     saved = {}
-    hidden = []
+    iso = None
+    out = None
     try:
         saved["engine"] = sc.render.engine
         saved["camera"] = sc.camera
@@ -428,13 +429,9 @@ def _render_views(objs, opt, tag):
                 saved["sh:" + a] = getattr(sh, a)
         except Exception:
             pass
-        objset = set(objs)
-        for ob in list(sc.objects):
-            if ob in objset:
-                continue
-            if ob.type in _RENDERABLE_TYPES:
-                hidden.append((ob, bool(ob.hide_render)))
-                ob.hide_render = True
+        # issue #35：拍"只要这几件"的图不再改主层的 hide_render/集合 exclude —— 交给临时只读视图层
+        # 装置（集合级排除 + 同集合对象的最小对象级残余，退出逐项核对）；装置装不上它自己退回旧路径。
+        iso = _CaptureIsolation(sc, objs, tag="blockout")
         sc.render.engine = "BLENDER_WORKBENCH"
         try:
             bpy.context.view_layer.update()
@@ -470,16 +467,16 @@ def _render_views(objs, opt, tag):
                          "hint": "sheet 是附加产物（允许只给单张 views）：先看 views 里的 PNG"}
                 warnings.append("sheet 拼图失败：%s" % str(e)[:160])
         ms = int(round((time.perf_counter() - t0) * 1000.0))
-        return {"ok": True, "engine": "BLENDER_WORKBENCH", "via": via_used, "res": list(opt["res"]),
-                "views": rows, "sheet": sheet, "ms": ms, "outdir": outdir,
-                "tag": opt["tag"], "warnings": warnings}
+        out = {"ok": True, "engine": "BLENDER_WORKBENCH", "via": via_used, "res": list(opt["res"]),
+               "views": rows, "sheet": sheet, "ms": ms, "outdir": outdir,
+               "tag": opt["tag"], "warnings": warnings}
+        return out
     finally:
-        for ob, hv in hidden:
-            try:
-                if bpy.data.objects.get(ob.name) is not None:
-                    ob.hide_render = hv
-            except Exception:
-                pass
+        if iso is not None:
+            record = iso.release()
+            warnings.extend(_iso_warnings(record))
+            if out is not None:
+                out["isolation"] = record
         def _restore(key, setter):
             if key not in saved:
                 return

@@ -4,7 +4,7 @@ from .common import *  # noqa: F401,F403
 from .templates import _parse_res
 from .geometry import _alpha_stats, _bbox_bu, _bbox_mm, _fit_camera, _make_sheet, _tan_half
 from .ops import _find_model_objects, blockout_base, blockout_batch, blockout_export
-from .present import _REF_PERSP_ANGLES, _REF_VIEW_ALIASES, _bg_rgb, _hide_other_objects, _look_at, _present_setup, _present_state_restore, _present_state_save, _unhide_objects, blockout_turntable
+from .present import _REF_PERSP_ANGLES, _REF_VIEW_ALIASES, _bg_rgb, _look_at, _present_setup, _present_state_restore, _present_state_save, blockout_turntable
 
 def _parse_refsheet_views(raw):
     if raw is None:
@@ -189,8 +189,8 @@ def _rs_manifest(pr, pres, view_rows, sheet, render_fps, tt_rec):
     }
 
 
-def _rs_cleanup(sc, cam, cam_data, hidden, st):
-    """移除相机/相机数据，恢复隐藏状态与场景状态。"""
+def _rs_cleanup(sc, cam, cam_data, iso, st):
+    """移除相机/相机数据，退出隔离（装置/旧路径都还原）并恢复场景状态；返回隔离回执。"""
     try:
         if cam is not None:
             bpy.data.objects.remove(cam, do_unlink=True)
@@ -201,8 +201,9 @@ def _rs_cleanup(sc, cam, cam_data, hidden, st):
             bpy.data.cameras.remove(cam_data)
         except Exception:
             pass
-    _unhide_objects(hidden)
+    record = iso.release() if iso is not None else None
     _present_state_restore(sc, st)
+    return record
 
 
 def blockout_refsheet(objects=None, collection=None, out_dir=None, name=None, views=None, res=None,
@@ -218,12 +219,14 @@ def blockout_refsheet(objects=None, collection=None, out_dir=None, name=None, vi
         return _err("%s: %s" % (type(e).__name__, str(e)), op="refsheet")
     sc = bpy.context.scene
     st = _present_state_save(sc)
-    hidden = []
+    iso = None
+    out = None
     cam = None
     cam_data = None
     warnings = []
     try:
-        hidden = _hide_other_objects(sc, pr["objs"])
+        # issue #35：单件隔离走临时只读视图层装置（主层零污染）；装不上才退回对象级 hide_render
+        iso = _CaptureIsolation(sc, pr["objs"], tag="refsheet")
         pres = _present_setup(sc, pr["res_v"], pr["bg_name"])
         cam_data = bpy.data.cameras.new("BO_REF_CAM")
         cam = bpy.data.objects.new("BO_REF_CAM", cam_data)
@@ -270,7 +273,11 @@ def blockout_refsheet(objects=None, collection=None, out_dir=None, name=None, vi
         return _err("%s: %s" % (type(e).__name__, str(e)[:280]),
                     hint="refsheet 需要已建白模（BO-* 对象）；检查场景/对象名/输出目录权限", op="refsheet")
     finally:
-        _rs_cleanup(sc, cam, cam_data, hidden, st)
+        record = _rs_cleanup(sc, cam, cam_data, iso, st)
+        if record is not None:
+            warnings.extend(_iso_warnings(record))
+            if out is not None:
+                out["isolation"] = record
 
 
 # ────────────────────────────── op: selftest / help ──────────────────────────────
