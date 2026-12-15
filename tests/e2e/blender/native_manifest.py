@@ -24,6 +24,12 @@ HEADLESS_MODULES = (
         "timeout": 600,
     },
     {
+        "id": "sandbox_selectors",
+        "path": "tests/e2e/blender/native/sandbox_selectors.py",
+        "preloads": ("geo",),
+        "timeout": 600,
+    },
+    {
         "id": "plan",
         "path": "tests/e2e/blender/native/plan.py",
         "preloads": ("view", "planner", "contract"),

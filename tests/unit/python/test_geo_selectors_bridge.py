@@ -380,13 +380,26 @@ class _Slots(list):
 
 
 class _Mesh:
-    def __init__(self, name, users=0):
-        self.name = name
+    def __init__(self, name, users=0, registry=None):
+        self._name = name
+        self._registry = registry
         self.materials = _Slots()
         self.props = {}
         self.users = users
         self.shape_keys = None
         self.updated = 0
+
+    @property
+    def name(self):
+        return self._name
+
+    @name.setter
+    def name(self, value):
+        candidate = str(value)
+        registry = getattr(self, "_registry", None)
+        if registry is not None:
+            candidate = registry._unique_name(candidate, exclude=self)
+        self._name = candidate
 
     def update(self):
         self.updated += 1
@@ -405,14 +418,28 @@ class _Meshes:
     def __init__(self):
         self.created = []
         self.removed = []
+        self.live = []
+
+    def _unique_name(self, name, exclude=None):
+        """复刻 Blender 的 id 名冲突后缀：同名已存在就自动变 .001/.002。"""
+        base = str(name)
+        candidate = base
+        suffix = 1
+        while any(m is not exclude and m.name == candidate for m in self.live):
+            candidate = "%s.%03d" % (base, suffix)
+            suffix += 1
+        return candidate
 
     def new(self, name):
-        mesh = _Mesh(name)
+        mesh = _Mesh(self._unique_name(name), registry=self)
         self.created.append(mesh)
+        self.live.append(mesh)
         return mesh
 
     def remove(self, mesh):
         self.removed.append(mesh)
+        if mesh in self.live:
+            self.live.remove(mesh)
 
 
 class _Objects:
@@ -463,6 +490,28 @@ def _existing(mesh, modifiers=()):
 
 
 class TestCommitBmeshInPlace:
+    def test_replacement_reclaims_before_rename_so_mesh_name_has_no_dot_suffix(self) -> None:
+        """真机 Blender 里 old_mesh 还占着名字时先改名会给新网格挂 .001（重命名顺序回归）。"""
+        bpy_mod = _FakeBpy()
+        collection = types.SimpleNamespace(objects=types.SimpleNamespace(link=lambda obj: None))
+        old_mesh = bpy_mod.data.meshes.new("Chassis")
+        existing = types.SimpleNamespace(name="Chassis", data=old_mesh, modifiers=[])
+        for round_no in range(3):
+            receipt: dict = {}
+            out = sandbox.commit_bmesh_in_place(
+                bpy_mod,
+                _MeshBuilder(),
+                "Chassis",
+                collection,
+                existing_obj=existing,
+                push_undo=False,
+                receipt=receipt,
+            )
+            assert out is existing
+            assert out.data.name == "Chassis", (round_no, out.data.name, receipt)
+            assert [mesh.name for mesh in bpy_mod.data.meshes.live] == ["Chassis"]
+            assert "_dsh_tmp" not in out.data.name
+
     def test_keeps_material_slots_and_custom_properties(self) -> None:
         old_mesh = _Mesh("Chassis", users=0)
         steel = types.SimpleNamespace(name="Steel")
