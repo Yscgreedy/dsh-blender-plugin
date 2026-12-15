@@ -298,11 +298,13 @@ export function passRepro(params: Record<string, unknown>): string {
 }
 
 /**
- * 尾段脚本：按 __file__ 定位 passes_impl/manifest.py 并 exec（不登记 modules.json），
+ * 尾段脚本：按 __file__ 定位 passes_impl/capture.py 并 exec（不登记 modules.json），
  * 跑指定入口后打印一条标记。异常也要打印标记，否则"作业过了却没有任何证据"。
+ * capture.py 负责 bpy 武装/原始 EXR 读回，再委托 manifest.py 落盘与收集；
+ * 没装 Blender 或采集武装失败时它如实留空产物，JS 侧判 degraded。
  */
 function manifestTail(entry: string, spec: Record<string, unknown>, tag: string): string[] {
-  const file = path.join(PY_ROOT, 'py', 'render', 'passes_impl', 'manifest.py')
+  const file = path.join(PY_ROOT, 'py', 'render', 'passes_impl', 'capture.py')
   const script = [
     'import json as _dsh_pjson',
     '_dsh_passes_py = ' + JSON.stringify(file),

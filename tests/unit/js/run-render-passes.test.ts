@@ -168,7 +168,7 @@ describe('两段命令尾段与标记解析', () => {
     expect(passesPostlude({ file: 'a.blend' }, '/out')).toEqual([])
   })
 
-  it('请求了 pass 才追加 --python-expr，且带 passes_impl/manifest.py 与各自的标记', () => {
+  it('请求了 pass 才追加 --python-expr，且带 passes_impl/capture.py 与各自的标记', () => {
     const pre = passesPreRender({ passes: ['depth', 'object_index'] }, '/out')
     const post = passesPostlude({ passes: ['depth', 'object_index'] }, '/out')
     expect(pre[0]).toBe('--python-expr')
@@ -176,7 +176,7 @@ describe('两段命令尾段与标记解析', () => {
     for (const script of [pre[1], post[1]]) {
       // JSON.stringify 会把 Windows 的 \ 转义，所以只认文件名片段 + 真正解析回 spec。
       expect(script).toContain('passes_impl')
-      expect(script).toContain('manifest.py')
+      expect(script).toContain('capture.py')
       const embedded = script.match(/_dsh_passes_spec = _dsh_pjson\.loads\("(.*)"\)/)
       expect(embedded, script).not.toBe(null)
       expect(JSON.parse(JSON.parse('"' + (embedded as RegExpMatchArray)[1] + '"'))).toEqual({
