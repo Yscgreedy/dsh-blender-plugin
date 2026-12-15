@@ -107,6 +107,33 @@ describe('gate_deliver preload wiring', () => {
     expect(gateIdx).toBeGreaterThan(txnIdx)
     expect(gateIdx).toBeGreaterThan(deliverIdx)
   })
+
+  it('ensureBlockout injects view before blockout so view_isolation is available on first call', async () => {
+    const injectedCalls: string[] = []
+    const addon: AddonClient = {
+      async ensure() {},
+      async send(_type, params) {
+        const code = typeof params?.code === 'string' ? params.code : ''
+        if (code.includes('HAVE ')) return { result: 'HAVE False FP none' }
+        injectedCalls.push(code)
+        const markers = code.match(/[A-Z0-9_]+_READY/g) ?? []
+        return { result: markers.join(' ') || 'OK' }
+      },
+      close() {},
+    }
+    const kernel = createKernelInternals({
+      RENDER_FLAG_WIN: 'C:\\temp\\render.flag',
+      addon,
+      injected: new Set<string>(),
+    })
+
+    await kernel.ensure.ensureBlockout()
+
+    const viewIdx = injectedCalls.findIndex((c) => c.includes('VIEW_READY'))
+    const blockoutIdx = injectedCalls.findIndex((c) => c.includes('BLOCKOUT_READY'))
+    expect(viewIdx).toBeGreaterThanOrEqual(0)
+    expect(blockoutIdx).toBeGreaterThan(viewIdx)
+  })
 })
 
 /**
