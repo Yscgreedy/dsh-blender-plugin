@@ -10,11 +10,17 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { startInProcessBackend } from '../../helpers/backend'
 import { startFakeWsAddon } from '../../helpers/fake-ws-addon.mjs'
+import { pkgPath } from '../../helpers/pkg'
 
 // 3.1 预算：addon 单次 status 探测 ≤2500ms，端到端 /doctor ≤3000ms
 // （config/availability.json 的 transport/addon 预算）。本机实测冷/热 /doctor 2523/2530ms；
 // 这里先预热一次再计时，并断言一次调用只发一个探测请求（3.7：不做嵌套重试）。
 const BUDGET_MS = 3_000
+// 本用例只量 addon 半开探测与路由预算；本地进程/端口扫描走固定 fixture 回放，
+// 避免 Windows 上 netstat/tasklist 的机器相关耗时混入 transport/addon 预算（扫描本身有独立单测）。
+const DOCTOR_URL =
+  '/doctor?probeFixture=' +
+  encodeURIComponent(pkgPath('tests', 'fixtures', 'session', 'p6_decoy_ports.json'))
 const closers: Array<() => Promise<void>> = []
 
 afterEach(async () => {
@@ -46,19 +52,19 @@ describe('half-open addon: bounded status/doctor with honest diagnosis', () => {
 
     // 冷启动首调：改造前启动探测让 doctor 首调多付 ~3s，这里记录冷热差防回归。
     const tCold = Date.now()
-    const cold = await backend.get('/doctor')
+    const cold = await backend.get(DOCTOR_URL)
     const coldMs = Date.now() - tCold
     console.log('[doctor-bounded] cold GET /doctor = ' + String(coldMs) + 'ms')
     expect(cold.status).toBe(200)
 
     // 预热：首调含启动队列/首次 diagnose，计时只量稳态。
-    await backend.get('/doctor')
+    await backend.get(DOCTOR_URL)
 
     const probesBefore = (addon.requests as Array<{ type: string }>).filter(
       (r) => r.type === 'execute_code',
     ).length
     const t0 = Date.now()
-    const doctor = await backend.get('/doctor')
+    const doctor = await backend.get(DOCTOR_URL)
     const doctorMs = Date.now() - t0
     const probesAfter = (addon.requests as Array<{ type: string }>).filter(
       (r) => r.type === 'execute_code',

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### 2026-12-14 治理波次：otsu 下沉共享层、worker 侧 see 口径、GUI 不可达的 worker 引导、队列双车道
+
+- **#114 共享纯逻辑层落地**：`runtime/py/core/otsu.py` → `runtime/py/_shared/otsu.py`（非域包，不入
+  `modules.json`），四处调用方改走 `runtime.py._shared.otsu`。`scripts/check-import-boundaries.mjs` 新增
+  「`_shared` 不得反向依赖任何业务域」断言 —— 原来 `geometry|render → core` 的跨域字符串导入让
+  `npm run check:finalization` 在 main 上恒红，这次是收口，不是放宽门禁。
+- **#17 PR1 worker 侧 `blender_see`**：`shading` 改为大小写不敏感并归一到
+  `WIREFRAME|SOLID|MATERIAL|RENDERED`（非法值回 `invalid_params`，不再静默退化成 Workbench 灰模）；
+  worker 新增 `viewpoint="camera"` 通路（用场景相机出图，缺相机回 `see_camera_missing` 而不是退回广角）；
+  `display.shading` / `display.render_aa` 改为出图后无痕还原（原来只还原 `render.*`）。
+- **#31 PR1 GUI 不可达时的 worker 引导**：`addon-unreachable` 与工具回执（`blender_op` /
+  `blender_inspect`）在存在活跃热无头 worker 时附 `available_workers` 与可直接复制的
+  `target="worker:<name>"`；没有 worker 的现场回执逐字节不变。
+- **#35 PR1 队列双车道**：新增 `lane: interactive|heavy`、等待老化（aging）与同车道 Fair-Share，
+  `decision.reason` 扩出 `lane` / `aging` / `fair_share`；`blender_job(action="perf")` 增 `lanes` 与
+  `slots.headless.available`。`DEFAULT_CAPACITY` 数值未动。
+- **#61 PR1 翻译层底座收口**：`geo_impl/topo.py` 的面/边选择委托给 `geometry/selectors.py`（`dot_min` 不再被
+  静默丢弃；`{by:"sharp"}` **保留 `smooth` 标志位旧语义**，没有换成二面角）；`select_bmesh_*` 入口补
+  `ensure_lookup_table()` + `index_update()`；`sandbox.commit_bmesh_in_place` 换 `obj.data` 前保材质槽与
+  mesh 自定义属性，对 `shape_keys`/未应用修改器给 `degraded` 守卫告警，**无 `orphans_purge`**。
+- **#15 PR1 render passes 契约层**：新增词表 `runtime/py/render/passes_impl/passes.json`（`depth` / `normal` /
+  `object_index`）、`runtime/execution/render-passes.ts` 与八项 manifest 契约（JS/Python 两侧逐字对拍）。
+  **真机提交 `passes` 现在会 `degraded`**：PR1 只冻结「写/读/校验 manifest」，bpy 采集在 PR2 —— 这是三态语义，
+  绝不静默 `pass`。同时 `RENDER_KEYS`/`HEADLESS_KEYS` 放行 `lane` 与 `qc/preview/draft`。
+- **#31 PR2 实例池配额与回收**：新增配置文件键 `features.maxVirtualGuiInstances`（1–16，默认 4）与
+  `features.maxHeadlessWorkers`（0–32，0=不限流）；virtual-gui 超限**直接拒绝**（`evidence.reason=virtual_gui_quota`，
+  不 spawn），headless 超限**入队并显式给原因**（`decision.reason=headless_quota`）。`stop()` 回执与
+  `disposeAll()` 开始回报 `cleanup`/`orphans`（三态 `clean|orphaned|unknown`，没 pid 不冒充干净）；
+  helper ACL 失败与握手超时补 `acl_hint` / 预算读数。`perf()` 增 `pools` 两池读数。
+- **#17 PR2 局部 ROI 特写**：`blender_see` 可传 `roi`（bbox 或 center/radius），按 `px_per_mm` 标定估算目标细节，
+  低于 **8 px** 时回 `resolution_warning` 并给可喂回的建议 `roi`；无标定不猜。
+- **#35 PR2 只读临时 ViewLayer 隔离**：白模隔离拍图改走 `_dsh_ro_capture` 临时层（`iso_begin/end`、
+  `iso_open/close` 句柄），主视图层集合签名零污染；`isolation_verdict != pass` 会把通道判为 `degraded`。
+- **#15 PR2a render passes 命令行接线**：`passes` 尾段接入渲染命令行，回执嵌在 `result.parsed.passes`；
+  真机采集仍待 PR 2b，缺 pass 时保持 `degraded`。
+
 ### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
 
 - **判据**：DSH 宿主的 `loadLayeredEnv` 把整个 `DSH_` 前缀当 bootstrap-only，任何 `DSH_*` 写进

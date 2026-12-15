@@ -360,6 +360,11 @@ Python code is grouped by domain, not by a flat file list:
 - render: qc, qc_render, imgtools, material, visualreport, montage, calib;
 - export: deliver, printcheck, open3d check.
 
+Pure logic with no domain owner lives in runtime/py/_shared/ (currently only otsu.py). It is not a
+domain and is not registered in modules.json; it may depend only on the standard library/numpy, and
+scripts/check-import-boundaries.mjs fails if it imports any registered domain — so the shared layer
+cannot become a back door between domains.
+
 runtime/py/modules.json is the only module registry. It maps public module names to domain and
 implementation paths. runtime/paths.ts, offline_bootstrap.py, and the layout tests read that registry;
 there is no second hand-written table and no flat runtime/<name>.py fallback.

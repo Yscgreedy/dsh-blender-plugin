@@ -25,6 +25,13 @@
 新增配置文件键：`features.virtualGuiHandshakeMs`、`hiddenDesktopHelper`（`DSH_HIDDEN_DESKTOP_HELPER`
 仍可用且优先级更高，只建议排障时临时设）。迁移不需要动 Blender addon：以上都是 Gateway 侧的键。
 
+## 内部结构调整（3.4.x，非 breaking）
+
+- core 域下的 `otsu` 模块下沉为 `runtime/py/_shared/otsu.py`（#114，原 `core` 路径已删除）：`_shared` 不是域、不登记进
+  `modules.json`、只许依赖标准库/numpy（`scripts/check-import-boundaries.mjs` 守）。
+  对插件使用者无动作；若你在外部脚本里写 `from runtime.py.core.otsu import otsu_threshold`，
+  改成 `from runtime.py._shared.otsu import otsu_threshold`。
+
 ## 技能分片（3.3.1，非 breaking）
 
 随包 skill 从 **1 个目录** 变成 **8 个目录**：总入口 `blender-modeling`（router）+ 7 个任务页
