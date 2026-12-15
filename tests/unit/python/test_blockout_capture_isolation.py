@@ -278,6 +278,9 @@ def test_device_path_keeps_the_main_layer_untouched(world):
     assert record["device"]["main_view_layer_untouched"] is True
     assert _main_sig(iso, scene) == before, "退出后主层与调用前逐项相等"
     assert _iso_layers(scene) == []
+    warnings = world.common._iso_warnings(record)
+    assert any("全局 hide_render" in line and "Lid" in line and "Root" in line
+               for line in warnings), warnings
 
 
 def test_exception_path_still_cleans_up(world):
@@ -414,7 +417,8 @@ def test_render_views_isolates_on_the_temp_layer(world, tmp_path, monkeypatch):
     isolation = out["isolation"]
     assert isolation["used"] is True
     assert isolation["device"]["verdict"] == "pass", isolation["device"]
-    assert out["warnings"] == []
+    assert any("全局 hide_render" in line and "Lid" in line and "Root" in line
+               for line in out["warnings"]), out["warnings"]
     assert _main_sig(iso, scene) == before, "退出后主层与调用前逐项相等"
     assert objs["lid"].hide_render is False
     assert _iso_layers(scene) == []

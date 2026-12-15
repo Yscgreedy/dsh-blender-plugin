@@ -104,13 +104,13 @@ HEADLESS_MODULES = (
     {
         "id": "blockout",
         "path": "tests/e2e/blender/native/blockout.py",
-        "preloads": ("blockout", "qc", "qc_render"),
+        "preloads": ("blockout", "qc", "qc_render", "view"),
         "timeout": 600,
     },
     {
         "id": "blockout_refsheet",
         "path": "tests/e2e/blender/native/blockout_refsheet.py",
-        "preloads": ("blockout", "qc", "qc_render", "montage"),
+        "preloads": ("blockout", "qc", "qc_render", "montage", "view"),
         "timeout": 600,
     },
     {
@@ -128,7 +128,7 @@ HEADLESS_MODULES = (
     {
         "id": "p0_real_modeling",
         "path": "tests/e2e/blender/native/p0_real_modeling.py",
-        "preloads": ("imgtools", "blockout", "assembly"),
+        "preloads": ("imgtools", "blockout", "assembly", "view"),
         "timeout": 600,
     },
     {

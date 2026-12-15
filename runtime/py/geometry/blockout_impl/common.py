@@ -560,6 +560,15 @@ def _iso_warnings(record):
     verdict = str(device.get("verdict") or "")
     if verdict and verdict != "pass":
         lines.append("隔离装置退出不干净（verdict=%s）：%s" % (verdict, device.get("reason") or "?"))
+    hidden = [str(name) for name in (device.get("object_hidden") or ())]
+    if hidden:
+        restore = device.get("restore") or {}
+        failed = [str(name) for name in (restore.get("objects_failed") or ())]
+        note = ("退出已逐项核对还原" if not failed
+                else "**还原失败**：%s" % ", ".join(failed))
+        lines.append(
+            "隔离期间全局 hide_render 改动（对象级兜底，%d 个）：%s；%s"
+            % (len(hidden), ", ".join(hidden[:12]) + ("…" if len(hidden) > 12 else ""), note))
     fallback = record.get("fallback")
     if fallback is not None:
         lines.append("隔离装置装不上，退回对象级 hide_render（%s 个对象，%s）"

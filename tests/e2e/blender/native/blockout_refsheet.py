@@ -126,6 +126,18 @@ def test_blockout_refsheet(ctx):
     check("B1 refsheet ok:true + 4 视图",
           rs.get("ok") is True and len(views) == 4, {"ok": rs.get("ok"), "views": len(views),
                                                      "error": rs.get("error")})
+    iso_rec = rs.get("isolation") or {}
+    dev = iso_rec.get("device") or {}
+    restore = dev.get("restore") or {}
+    check("B-iso refsheet 走临时视图层隔离（used、verdict=pass、临时层未挂起、无残留）",
+          iso_rec.get("used") is True and dev.get("verdict") == "pass"
+          and dev.get("layer") not in (dev.get("suspended_layers") or [])
+          and (dev.get("suspended_layers") or [])
+          and restore.get("layer_removed") is True
+          and (restore.get("suspended_failed") or []) == [],
+          {"used": iso_rec.get("used"), "verdict": dev.get("verdict"),
+           "suspended": dev.get("suspended_layers"), "layer": dev.get("layer"),
+           "restore": {k: restore.get(k) for k in ("layer_removed", "suspended_failed")}})
     check("B2 视图名/投影正确（front/side/top=ortho，iso=persp）",
           [v.get("view") for v in views] == ["front", "side", "top", "iso"]
           and all((v.get("camera") or {}).get("projection") == "ortho" for v in views[:3])
@@ -236,6 +248,13 @@ def test_blockout_refsheet(ctx):
         check("C3 turntable 回退 PNG 序列（12 帧、degraded、ok:false、manifest md5）", seq_ok,
               {"degraded": tt.get("degraded"), "ok": tt.get("ok"),
                "seq_count": seq.get("count"), "error": tt.get("error")})
+    tt_iso = tt.get("isolation") or {}
+    tt_dev = tt_iso.get("device") or {}
+    check("C-turntable turntable 走临时视图层隔离（used、verdict=pass、临时层未挂起）",
+          tt_iso.get("used") is True and tt_dev.get("verdict") == "pass"
+          and tt_dev.get("layer") not in (tt_dev.get("suspended_layers") or []),
+          {"used": tt_iso.get("used"), "verdict": tt_dev.get("verdict"),
+           "suspended": tt_dev.get("suspended_layers"), "layer": tt_dev.get("layer")})
     check("C4 场景状态已还原（engine/camera/res/媒体/色彩变换）",
           str(sc.render.engine) == str(st0["engine"])
           and (sc.camera.name if sc.camera else None) == st0["camera"]
@@ -372,4 +391,3 @@ def finish(t_start, api=None, extra=None):
         print("  - " + f["name"])
     print("HEADLESS " + json.dumps(out, ensure_ascii=False, default=str))
     return out
-

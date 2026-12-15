@@ -33,8 +33,8 @@ ok:true，但缺件）。根因不是"谁忘了还原"，而是**隐藏动作写
 
 回执形状（iso_receipt，全部 JSON 可序列化）：version / device / prefix / tag / layer / created /
 keep / isolate / excluded_collections / excluded_count / object_hidden / object_hidden_count /
-suspended_layers / stale_purged / active_layer / restore / main_view_layer_untouched / ok /
-verdict / reason / errors。
+global_hide_render / suspended_layers / stale_purged / active_layer / restore /
+main_view_layer_untouched / ok / verdict / reason / errors。
 """
 import os
 import sys
@@ -192,6 +192,7 @@ def iso_receipt(state):
         "excluded_count": len(st.get("excluded") or ()),
         "object_hidden": list(st.get("object_hide") or ()),
         "object_hidden_count": len(st.get("object_hide") or ()),
+        "global_hide_render": _global_hide_entries(st),
         "suspended_layers": list(st.get("suspended") or ()),
         "stale_purged": list(st.get("stale_purged") or ()),
         "active_layer": dict(st.get("active") or {}),
@@ -204,6 +205,25 @@ def iso_receipt(state):
         "ok": bool(st.get("ok")),
         "errors": list(st.get("errors") or ()),
     }
+
+
+def _global_hide_entries(state):
+    """对象级兜底改的是全局 hide_render：逐项列出名字/原值/隔离期间值/退出后的还原值。"""
+    st = state or {}
+    restore = st.get("restore")
+    restored = {}
+    if isinstance(restore, dict):
+        for item in restore.get("objects") or ():
+            if isinstance(item, dict) and item.get("name") is not None:
+                restored[str(item.get("name"))] = item.get("after")
+    out = []
+    before = st.get("_object_before") or {}
+    for name in sorted(str(x) for x in (st.get("object_hide") or ())):
+        entry = {"name": str(name), "before": bool(before.get(name, False)), "during": True}
+        if str(name) in restored:
+            entry["after"] = restored[str(name)]
+        out.append(entry)
+    return out
 
 
 # ---------------------------------------------------------------- bpy 适配（全部可注入，pytest 用 fake）
@@ -376,7 +396,8 @@ def iso_begin(keep=None, tag="", scene=None, window=_UNSET, suspend_other_layers
              "active": {"method": "none", "ok": False, "before": None, "after": None},
              "main_before": {}, "main_after": None, "restore": None, "errors": [],
              "_scene": scene, "_window": window, "_layer": None,
-             "_objects": {}, "_object_before": {}, "_use_before": {}}
+             "_objects": {}, "_object_before": {}, "_use_before": {},
+             "_keep_use_ok": None, "_render_layers_ok": None}
     layers = getattr(scene, "view_layers", None) if scene is not None else None
     if scene is None or layers is None:
         state["errors"].append("拿不到 scene.view_layers（不在 Blender 里 / 传错了 scene）")
@@ -416,8 +437,10 @@ def iso_begin(keep=None, tag="", scene=None, window=_UNSET, suspend_other_layers
     state["plan"] = plan
     _apply_excludes(state, plan, index)
     _apply_object_hides(state, plan)
+    render_layers_ok = True
     if suspend_other_layers:
         _suspend_layers(state, layers, layer)
+        render_layers_ok = bool(state.get("_render_layers_ok"))
     switch = _switch_active(scene, window, layer, state)
     switch["before"] = state["active"].get("before")     # 进入前的主层名（回执/还原都要它，别被覆盖）
     state["active"].update(switch)
@@ -425,7 +448,7 @@ def iso_begin(keep=None, tag="", scene=None, window=_UNSET, suspend_other_layers
         layer.update()
     except Exception:
         pass
-    state["ok"] = True
+    state["ok"] = bool(render_layers_ok)
     return state
 
 
@@ -466,11 +489,33 @@ def _apply_object_hides(state, plan):
 
 
 def _suspend_layers(state, layers, keep_layer):
-    """其他视图层 use=False：一次渲一张（临时层是唯一参与渲染的层），退出逐项还原。"""
+    """其他视图层 use=False：一次渲一张（临时层是唯一参与渲染的层），退出逐项还原。
+
+    Blender RNA wrapper 每次取值可能是新的 Python 对象（5.3 实测 identity 恒不相等），
+    所以这里一律按稳定的层名比较，并在挂起后回读核对：临时层 use=True、其他层 use=False。
+    临时层没能启用 = 渲染必为空图，记为装置 fail（由 iso_begin 置 ok=False）。
+    """
+    keep_name = str(getattr(keep_layer, "name", ""))
+    state["_keep_use_ok"] = False
+    keep_seen = False
     for layer in list(layers):
-        if layer is keep_layer:
-            continue
         name = str(getattr(layer, "name", ""))
+        if name == keep_name:
+            keep_seen = True
+            try:
+                if not bool(getattr(layer, "use", False)):
+                    layer.use = True
+                if bool(getattr(layer, "use", False)):
+                    state["_keep_use_ok"] = True
+                else:
+                    state["errors"].append(
+                        "临时视图层 %s 的 use 没能保持 True（回读仍是 False）：渲染会得到空图"
+                        % keep_name)
+            except Exception as exc:
+                state["errors"].append(
+                    "临时视图层 %s 的 use 保不住：%s: %s"
+                    % (keep_name, type(exc).__name__, str(exc)[:120]))
+            continue
         try:
             state["_use_before"][name] = bool(getattr(layer, "use", True))
             layer.use = False
@@ -480,6 +525,20 @@ def _suspend_layers(state, layers, keep_layer):
                 state["errors"].append("视图层 %s 的 use 关不掉（回读仍是 True）" % name)
         except Exception as exc:
             state["errors"].append("挂起视图层 %s 抛错：%s: %s" % (name, type(exc).__name__, str(exc)[:120]))
+    if not keep_seen:
+        state["errors"].append("视图层集合里找不到临时层 %s：use 标志无法核对" % keep_name)
+    enabled = [str(getattr(layer, "name", "")) for layer in list(layers)
+               if bool(getattr(layer, "use", False))]
+    extra = sorted(set(enabled) - set([keep_name]))
+    if extra:
+        state["errors"].append("挂起后仍有非临时视图层参与渲染：%s" % ", ".join(extra))
+    if keep_name and keep_name not in enabled and not any(
+            "渲染会得到空图" in str(err) for err in state["errors"]):
+        state["errors"].append(
+            "挂起后临时视图层 %s 不在参与渲染的层里（回读 use 非 True）：渲染会得到空图" % keep_name)
+    state["suspended"] = [name for name in state["suspended"] if name != keep_name]
+    state["_render_layers_ok"] = bool(
+        keep_seen and state.get("_keep_use_ok") and keep_name in enabled and not extra)
 
 
 def iso_end(state):
