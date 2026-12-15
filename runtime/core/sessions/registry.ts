@@ -25,7 +25,7 @@ import { SessionLifecycle } from './session-lifecycle.js'
 import { SessionViews } from './session-views.js'
 import { WriteAuthority } from './write-authority.js'
 import { callerKey, callerView, fail, isMain, ownerMatches, sessionView } from './types.js'
-import { findCallerSession, findGrantorSession, unownedSessions } from './lookup.js'
+import { findGrantorSession, findSessionForCaller } from './lookup.js'
 import { VirtualGuiLifecycle, waitForAddonInstance } from './virtual-gui.js'
 import type { ProviderSelector } from './virtual-gui.js'
 import type {
@@ -160,12 +160,7 @@ export class SessionRegistry {
   }
 
   findForCaller(c: CallerIdentity): SessionRecord | null {
-    const own = findCallerSession(this.sessions, c)
-    if (own) return own
-    // 归属过期（OWNER_TTL_MS 内没心跳）但 Blender 还连着：唯一一个就算这个调用方的。
-    // 否则 list 报 0 个会话、attach/claim/stop 全落回"另有人拥有"，只能杀进程。
-    const free = unownedSessions(this.sessions, this.listInstances())
-    return free.length === 1 ? (free[0] as SessionRecord) : null
+    return findSessionForCaller(this.sessions, c, this.listInstances())
   }
 
   findGrantorSessionId(c: CallerIdentity): string | null {

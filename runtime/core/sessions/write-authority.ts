@@ -11,10 +11,10 @@ import {
   callerView,
   fail,
   grantView,
-  inOwnerFamily,
   isMain,
   ownerMatches,
   sameHost,
+  viewerEligible,
 } from './types.js'
 import type { CallerIdentity, InstanceRef, SessionRecord, SessionResult } from './types.js'
 
@@ -43,7 +43,7 @@ export class WriteAuthority {
       return fail('session_not_found', 'session', 'the session does not exist', 'attach first', {})
     if (session.owner && !ownerMatches(session.owner, c)) {
       // A family/same-host subagent viewer may publish presence; it never takes ownership.
-      if (inOwnerFamily(session.owner, c) || sameHost(session.owner, c)) {
+      if (viewerEligible(session.owner, c)) {
         touchAgent(session, c)
         return { ok: true, session }
       }
