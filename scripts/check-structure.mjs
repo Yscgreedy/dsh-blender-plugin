@@ -158,6 +158,7 @@ const TARGET_FILES = [
   'src/tools/shared/target.ts',
   'src/tools/shared/worker.ts',
   'src/tools/shared/worker-digest.ts',
+  'src/tools/shared/worker-fallback.ts',
   'src/tools/session/index.ts',
   'src/tools/session/execute.ts',
   'src/tools/session/presenter.ts',

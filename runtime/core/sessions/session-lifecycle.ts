@@ -410,20 +410,45 @@ export class SessionLifecycle {
    * Gateway 的孙进程，Gateway 一死就成孤儿，下次安装/替换目录时被占用 → "目录替换半残"。
    * 这里按会话 ledger 逐个 disposeSession（provider.stop 会杀 helper 与隐藏 Blender），
    * 不依赖任何调用者身份 —— 关停不是权限动作。
+   *
+   * #31 PR2：teardown 现在会带回 process cleanup 回执（SessionCleanup）。关停路径要
+   * 汇总它而不是丢掉：停掉一个会话但它的 pid 还在，就是「目录被占用」的下一现场。
+   * clean=false 只有两种来源（孤儿 pid / 关停失败），两种都没有也算 clean。
    */
-  async disposeAll(): Promise<{ stopped: string[]; failed: string[] }> {
+  async disposeAll(): Promise<{
+    stopped: string[]
+    failed: string[]
+    orphans: number[]
+    checked: number
+    clean: boolean
+  }> {
     const stopped: string[] = []
     const failed: string[] = []
+    const orphans: number[] = []
+    let checked = 0
     for (const session of Array.from(this.host.sessions.values())) {
       if (session.kind !== 'virtual-gui') continue
       try {
         this.host.sessions.delete(session.id)
-        await this.host.disposeVirtual(session)
+        const cleanup = await this.host.disposeVirtual(session)
         stopped.push(session.id)
+        checked += 1
+        orphans.push(...orphanPids(cleanup))
       } catch (e) {
         failed.push(session.id + ': ' + String((e as Error).message || e))
       }
     }
-    return { stopped, failed }
+    return { stopped, failed, orphans, checked, clean: orphans.length === 0 && failed.length === 0 }
   }
+}
+
+/** 一次 teardown 回执里的孤儿 pid（坏行一律跳过：诊断字段不该让关停抛错）。 */
+function orphanPids(cleanup: unknown): number[] {
+  if (!cleanup || typeof cleanup !== 'object') return []
+  const raw = (cleanup as { orphans?: unknown }).orphans
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((pid) => Number(pid))
+    .filter((pid) => Number.isFinite(pid) && pid > 0)
+    .map((pid) => Math.trunc(pid))
 }

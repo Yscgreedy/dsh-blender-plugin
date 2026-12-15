@@ -1,6 +1,7 @@
 // engine 生命周期：指标 / addon.send 包装
 import { gatewayInstances } from '../../transport/addon-ws.js'
 import { currentInstanceId } from '../../transport/instance-target.js'
+import { workerActivityHint } from '../sessions/worker-catalog.js'
 import { errorMessage } from '../../foundation/json.js'
 import type { EngineMetrics } from './types.js'
 import type { AddonClient as AddonClientType } from '../../transport/probes.js'
@@ -83,12 +84,18 @@ function renderBusyError(
 function gatewayTransportDiagnosis(
   addon: AddonClientType,
   e: unknown,
+  metrics: EngineMetrics,
 ): Record<string, unknown> | null {
   const instances = gatewayInstances(addon)
   if (!instances) return null
   const ready = instances.filter((x) => x.ready)
   const err = errorMessage(e)
   if (ready.length === 0) {
+    // Case 08 (#31 PR1): a warm headless worker may hold the very scene the caller wants,
+    // and the old summary/fix talked about the GUI and blender_job only. The engine cannot
+    // enumerate the pool (it is assembled after this hook), but the metrics know workers ran
+    // in this process — enough to name the switch instead of "connect a Blender".
+    const workers = workerActivityHint(metrics)
     return {
       kind: 'addon-unreachable',
       stage: 'transport',
@@ -99,8 +106,12 @@ function gatewayTransportDiagnosis(
       error: err,
       summary:
         'Gateway 在，但没有 Blender addon 连接到 Gateway —— Blender 未启动、扩展未启用/未连接，或仍在握手。',
-      fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12）；确认扩展显示已连接 Gateway。纯渲染/批处理可改用 blender_job。',
+      fix:
+        '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12）；确认扩展显示已连接 Gateway。纯渲染/批处理可改用 blender_job。' +
+        (workers ? workers.worker_hint : ''),
       hint: 'Gateway /health 只证明 Gateway 进程存活，不代表 extension/bpy 可用。',
+      // 只在本进程真的起过 worker 时出现：没有 worker 的现场，回执逐字节不变。
+      ...(workers ? { worker_activity: workers.worker_activity } : {}),
     }
   }
   return {
@@ -187,7 +198,7 @@ export function installAddonSend(
       }
       if (transport) {
         try {
-          err.diagnosis = gatewayTransportDiagnosis(addon, e)
+          err.diagnosis = gatewayTransportDiagnosis(addon, e, metrics)
           metrics.lastDiagnosis = err.diagnosis
         } catch (x) {
           /* 诊断自身失败不影响原错误 */

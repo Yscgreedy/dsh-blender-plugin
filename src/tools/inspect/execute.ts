@@ -9,6 +9,7 @@ import { asRecord, text } from '../../contracts/dynamic.js'
 import { ensureBackend } from '../../host/backend/index.js'
 import { backendJson, backendPost, jsonPayload, leasedText } from '../../host/http.js'
 import { toolError } from '../errors.js'
+import { withWorkerFallback } from '../shared/worker-fallback.js'
 import type { ToolFailure } from '../errors.js'
 import { receiptV2 } from '../receipt.js'
 import { formatCommandResult, formatHelp, rowsOf, type CommandRow } from './presenter.js'
@@ -230,10 +231,21 @@ function inspectTopicResponse(rawTopic: string): unknown {
   }
 }
 
+/**
+ * blender_inspect 的唯一入口：addon 不可达时补上 worker 引导。
+ *
+ * 同一份回执规则来自工具层共享模块（src/tools/shared/worker-fallback.ts）：GUI addon 不在、
+ * 但热无头 worker 还活着时，子代理要能看到 available_workers 与可复制的
+ * target="worker:<name>"，而不是只剩一句「没有 Blender addon」。
+ */
 export async function executeInspect(
   port: number,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  return await withWorkerFallback(port, await runInspect(port, args))
+}
+
+async function runInspect(port: number, args: Record<string, unknown>): Promise<unknown> {
   const topic = text(args.topic).trim()
   if (topic) return inspectTopicResponse(topic)
   if (!(await ensureBackend(port)))

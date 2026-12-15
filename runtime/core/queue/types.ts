@@ -84,7 +84,20 @@ export interface JobDecision {
    * - `fair_share`：同车道同优先级下，另一个 owner 在飞作业更少，先让它跑。
    */
   reason:
-    'fifo' | 'priority' | 'quota' | 'capacity' | 'virtual_gui' | 'lane' | 'aging' | 'fair_share'
+    | 'fifo'
+    | 'priority'
+    | 'quota'
+    | 'capacity'
+    | 'virtual_gui'
+    | 'lane'
+    | 'aging'
+    | 'fair_share'
+    /**
+     * 无头 worker 池名额用尽（#31 PR2 的 features.maxHeadlessWorkers）。
+     * 与 capacity 分开：capacity 是槽位满，这条是**运维给池子分的名额**满 ——
+     * 排队的作业因此显式说明原因，而不是被读成"槽位一直没空"。
+     */
+    | 'headless_quota'
   detail: string
 }
 
@@ -180,6 +193,13 @@ export interface QueueCapacity {
   gpu: number
   cpu: number
   ownerQuota: number
+  /**
+   * 无头 worker 池名额（features.maxHeadlessWorkers，#31 PR2）：0 / 缺省 = 不额外限流。
+   *
+   * 与 cpu/gpu 槽位是两件事：槽位回答「现在有没有空位」，这条回答「运维给无头池分了
+   * 多少名额」。两者同时生效，谁先满谁解释排队原因（capacity / headless_quota）。
+   */
+  headless?: number
 }
 
 export const DEFAULT_CAPACITY: QueueCapacity = { pending: 64, gpu: 1, cpu: 2, ownerQuota: 8 }
@@ -202,10 +222,23 @@ export interface GpuSlotCounts extends SlotCounts {
   reserved: number
 }
 
+/** 一个实例池的占用读数（#31 PR2）：limit=0 表示未设上限，available 因此是 null 而不是 0。 */
+export interface PoolCounts {
+  used: number
+  limit: number
+  available: number | null
+  /** 名额来自哪个配置键 / 哪个默认值（排错用，不参与调度）。 */
+  source: string
+}
+
 /**
  * 容量快照（#35 PR1）：`blender_job action=perf` 的 slots/lanes 就是这份结构。
  * 三个数字各答一个问题：used=已经在跑、reserved=被 virtual-gui 占着不能给我、
  * available=现在再提交还能立刻起几个。
+ *
+ * pools（#31 PR2）是**两种实例池各自的名额**，与 slots 不是同一维度：
+ * slots 说「Blender 作业的槽位」，pools 说「GUI 实例池 / 无头 worker 池的分配合额」。
+ * 两个池的占用都在这里，perf 读的就是这一份，不另造工具面。
  */
 export interface QueueSnapshot {
   pending: number
@@ -215,6 +248,12 @@ export interface QueueSnapshot {
     cpu: SlotCounts
     /** headless 作业可用槽：默认走 CPU，params.gpu=true 时也能吃空闲 GPU 槽。 */
     headless: { available: number }
+  }
+  pools: {
+    /** virtual-gui 实例池：used = 会话表里的 GUI 实例（与 gpu.reserved 同源）。 */
+    virtualGui: PoolCounts
+    /** 无头 worker 池：used = 队列里正在跑（assigned/running）的作业。 */
+    headless: PoolCounts
   }
 }
 
