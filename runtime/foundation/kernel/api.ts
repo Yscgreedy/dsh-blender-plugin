@@ -365,8 +365,12 @@ const ensurePipeline = (d: KernelIoDeps) =>
   injectModule(d, needFile(PIPELINE_PATH, 'pipeline'), 'PIPELINE_READY', 'PIPE_VERSION')
 const ensureAssembly = (d: KernelIoDeps) =>
   injectModule(d, needFile(ASSEMBLY_PATH, 'assembly'), 'ASSEMBLY_READY', 'ASSEMBLY_VERSION')
-const ensureBlockout = (d: KernelIoDeps) =>
-  injectModule(d, needFile(BLOCKOUT_PATH, 'blockout'), 'BLOCKOUT_READY', 'BLOCKOUT_VERSION')
+// blockout 的隔离拍图依赖 view_isolation 端口（view.py 注册）：ensureBlockout 必须先把 view 注入好，
+// 否则新 GUI 会话首次 blockout_refsheet/turntable 会退回对象级全局 hide_render。
+const ensureBlockout = async (d: KernelIoDeps) => {
+  await ensureView(d)
+  return injectModule(d, needFile(BLOCKOUT_PATH, 'blockout'), 'BLOCKOUT_READY', 'BLOCKOUT_VERSION')
+}
 const ensureAnim = (d: KernelIoDeps) =>
   injectModule(d, needFile(ANIM_PATH, 'anim'), 'ANIM_READY', 'ANIM_VERSION')
 const ensureToon = (d: KernelIoDeps) =>
