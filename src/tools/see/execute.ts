@@ -15,10 +15,12 @@ import { executeWorker } from '../shared/worker.js'
 import { mergeNestedArgs } from '../spec.js'
 import { captureCamera, captureFull, captureView } from './capture.js'
 import { executeSequence } from './sequence.js'
-import { roiPlan } from './roi.js'
+import { parseRoi, roiPlan, roiResolutionWarning, sceneResolutionWarning } from './roi.js'
+import { appendPresetWarning, appendResolutionWarning } from './presenter.js'
 import {
   dimsFor,
   invalidParams,
+  normalizePreset,
   normalizeShading,
   validate,
   type Failure,
@@ -69,6 +71,7 @@ const WORKER_SPEC_KEYS = [
   'frames',
   'viewpoint',
   'camera',
+  'preset',
 ] as const
 
 const WORKER_VIEWPOINTS = ['viewport', 'custom', 'camera'] as const
@@ -143,8 +146,20 @@ export function workerSeeRequest(rawArgs: Record<string, unknown>): WorkerSeeReq
   const mode = text(args.mode).trim() || 'frame'
   const route = workerViewRoute(args, mode)
   if ('envelope' in route) return route
+  if (mode === 'sequence' && given(args.preset))
+    return invalidParams(
+      'sequence 不支持 preset',
+      'preset 是单帧无痕检视：请用 mode=frame 分次出图',
+    )
   const shading = normalizeShading(args.shading)
   if (shading !== undefined && typeof shading !== 'string') return shading
+  const preset = normalizePreset(args.preset)
+  if (preset !== undefined && typeof preset !== 'string') return preset
+  if (preset && (given(args.shading) || given(args.overlays)))
+    return invalidParams(
+      'preset 不能与 shading/overlays 同时给（preset 自带高对比着色与叠加）',
+      '去掉 shading/overlays，或改用 shading 自行配置',
+    )
   const spec = { ...asRecord(args.spec) }
   for (const key of WORKER_SPEC_KEYS) {
     if (args[key] !== undefined && args[key] !== null) spec[key] = args[key]
@@ -179,8 +194,48 @@ export function workerSeeRequest(rawArgs: Record<string, unknown>): WorkerSeeReq
   if (route.viewpoint === 'camera') spec.camera = route.camera
   else delete spec.camera
   if (shading !== undefined) spec.shading = shading
+  if (preset) spec.preset = preset
   if (spec.width === undefined) spec.width = Number(args.max_size) || 560
   return { op: mode === 'sequence' ? 'watch' : 'see', spec }
+}
+
+/** worker see 的通用分辨率告警：与 GUI 同口径（显式 roi 按 roi，否则按 fit/scene_bbox + px_per_mm）。 */
+function workerResolution(out: Record<string, unknown>, args: Record<string, unknown>) {
+  const merged = mergeNestedArgs(args, 'framing', 'sequence')
+  const dims = { width: Number(out.width) || 0, height: Number(out.height) || 0 }
+  const roi = parseRoi(merged.roi)
+  if (roi && !('text' in roi)) return roiResolutionWarning(roi.box, out.px_per_mm, dims)
+  if (roi === undefined) return sceneResolutionWarning(out, out.px_per_mm, dims)
+  return null
+}
+
+/** 把 worker 返回的预设失败/分辨率告警写进文本与顶层字段（失败必须可见）。 */
+function decorateWorkerSee(
+  out: Record<string, unknown>,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!('image' in out || 'px_per_mm' in out || 'preset' in out)) return out
+  const preset = asRecord(out.preset)
+  const rawWarn = asRecord(out.warning)
+  const presetWarn =
+    Object.keys(preset).length && preset.ok === false
+      ? Object.keys(rawWarn).length
+        ? rawWarn
+        : {
+            code: 'preset_restore_failed',
+            why: 'worker 检视预设还原回读不一致',
+            hint: '检查 worker 场景 display.shading 后重试',
+          }
+      : null
+  if (presetWarn) out.preset_warning = presetWarn
+  const resolution = workerResolution(out, args)
+  let t = text(out.text)
+  if (resolution) t = appendResolutionWarning(t, resolution)
+  if (presetWarn) t = appendPresetWarning(t, presetWarn)
+  if (out.verdict === 'degraded' && !t.includes('degraded')) t += ' · degraded'
+  out.text = t
+  if (resolution) out.resolution_warning = resolution
+  return out
 }
 
 /** worker 的缺相机回执码：/worker 信封只透已知码，所以按 worker 自己写在 error 里的前缀识别。 */
@@ -223,8 +278,12 @@ export async function executeWorkerSee(
   }
   const request = workerSeeRequest(args)
   if ('envelope' in request) return request
-  const out = await executeWorker(ctx, port, { op: request.op, session, spec: request.spec }, exec)
-  return cameraMissingFailure(out) ?? out
+  const out = asRecord(
+    await executeWorker(ctx, port, { op: request.op, session, spec: request.spec }, exec),
+  )
+  const fail = cameraMissingFailure(out)
+  if (fail) return fail
+  return decorateWorkerSee(out, args)
 }
 
 export async function executeSee(

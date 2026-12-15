@@ -366,11 +366,12 @@ export function estimateDetailPx(roi: RoiBox, pxPerMm: unknown): number | null {
 }
 
 export interface ResolutionWarning {
-  code: 'roi_below_resolution'
+  code: 'roi_below_resolution' | 'scene_below_resolution'
   estimated_px: number
   threshold_px: number
   detail_mm: number
   px_per_mm: number
+  source?: 'roi' | 'scene_bbox' | 'fit'
   suggest: {
     roi: { center: Vector3; radius: number }
     estimated_px: number
@@ -422,4 +423,94 @@ export function roiResolutionWarning(
       ' px）：这一帧读不出该细节',
     hint: '照 suggest.roi 再出一次：中心不变、半径收到细节尺寸，该细节约 ' + suggestedPx + ' px',
   }
+}
+
+/** 可见目标：中心 + 目标尺寸（BU，最长边）+ 来源（fit 目标优先于整场景 bbox）。 */
+export interface ResolutionTarget {
+  center: Vector3
+  size: number
+  source: 'scene_bbox' | 'fit'
+}
+
+function vecFrom(raw: unknown): Vector3 | null {
+  if (!Array.isArray(raw) || raw.length < 3) return null
+  const v = raw.slice(0, 3).map((x) => Number(x))
+  return v.every((x) => Number.isFinite(x)) ? [v[0], v[1], v[2]] : null
+}
+
+function targetFromBox(raw: unknown, source: 'scene_bbox' | 'fit'): ResolutionTarget | null {
+  const rec = asRecordLike(raw)
+  if (!rec) return null
+  const lo = vecFrom(rec.min)
+  const hi = vecFrom(rec.max)
+  let center = vecFrom(rec.center)
+  if (!center && lo && hi) center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+  if (!center) return null
+  const spanNum = Number(rec.span)
+  let size = Number.isFinite(spanNum) && spanNum > 0 ? spanNum : 0
+  if (!(size > 0)) {
+    const spanVec = Array.isArray(rec.span) ? rec.span.map((x) => Number(x)) : []
+    if (spanVec.length >= 3 && spanVec.every((x) => Number.isFinite(x)))
+      size = Math.max(spanVec[0], spanVec[1], spanVec[2])
+  }
+  if (!(size > 0) && lo && hi) size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+  return size > MIN_SPAN ? { center, size, source } : null
+}
+
+/** 从回执 meta 里挑可见目标：显式 fit 的 bbox 优先，其次整场景 scene_bbox。 */
+export function resolutionTarget(meta: unknown): ResolutionTarget | null {
+  const rec = asRecordLike(meta)
+  if (!rec) return null
+  const fit = asRecordLike(rec.fit)
+  const fitBox = fit ? asRecordLike(fit.bbox) : null
+  const fromFit = targetFromBox(fitBox, 'fit')
+  if (fromFit) return fromFit
+  return targetFromBox(rec.scene_bbox, 'scene_bbox')
+}
+
+function warningForTarget(
+  target: ResolutionTarget,
+  pxPerMm: unknown,
+  dims: RoiDims,
+): ResolutionWarning | null {
+  const ppm = Number(pxPerMm)
+  if (!Number.isFinite(ppm) || ppm <= 0) return null
+  const width = Math.max(0, Math.round(Number(dims.width) || 0))
+  if (!(width > 0)) return null
+  const est = target.size * 1000 * ppm
+  if (!(est > 0) || est >= MIN_DETAIL_PX) return null
+  const radius = Math.max(target.size / 2, MIN_SPAN)
+  const suggestedPx = Math.max(1, Math.round(width / FRAME_MARGIN))
+  const center: Vector3 = [r6(target.center[0]), r6(target.center[1]), r6(target.center[2])]
+  return {
+    code: 'scene_below_resolution',
+    source: target.source,
+    estimated_px: Number(est.toFixed(2)),
+    threshold_px: MIN_DETAIL_PX,
+    detail_mm: Number((target.size * 1000).toFixed(4)),
+    px_per_mm: Number(ppm.toFixed(4)),
+    suggest: { roi: { center, radius: r6(radius) }, estimated_px: suggestedPx },
+    why:
+      '可见目标（' +
+      target.source +
+      '）约 ' +
+      est.toFixed(1) +
+      ' px（阈值 ' +
+      MIN_DETAIL_PX +
+      ' px）：这一帧读不出目标细节',
+    hint: '照 suggest.roi 再出一次做特写：中心不变、半径收到目标尺寸，约 ' + suggestedPx + ' px',
+  }
+}
+
+/**
+ * 通用分辨率不足入口（无显式 roi 时）：用后端标定 px_per_mm 与可见目标尺寸估算。
+ * 没有 px_per_mm / 没有 fit·scene_bbox 可用的尺寸时返回 null —— 不猜数字。
+ */
+export function sceneResolutionWarning(
+  meta: unknown,
+  pxPerMm: unknown,
+  dims: RoiDims,
+): ResolutionWarning | null {
+  const target = resolutionTarget(meta)
+  return target ? warningForTarget(target, pxPerMm, dims) : null
 }
