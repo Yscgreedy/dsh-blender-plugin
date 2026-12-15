@@ -31,6 +31,12 @@
   不 spawn），headless 超限**入队并显式给原因**（`decision.reason=headless_quota`）。`stop()` 回执与
   `disposeAll()` 开始回报 `cleanup`/`orphans`（三态 `clean|orphaned|unknown`，没 pid 不冒充干净）；
   helper ACL 失败与握手超时补 `acl_hint` / 预算读数。`perf()` 增 `pools` 两池读数。
+- **#17 PR2 局部 ROI 特写**：`blender_see` 可传 `roi`（bbox 或 center/radius），按 `px_per_mm` 标定估算目标细节，
+  低于 **8 px** 时回 `resolution_warning` 并给可喂回的建议 `roi`；无标定不猜。
+- **#35 PR2 只读临时 ViewLayer 隔离**：白模隔离拍图改走 `_dsh_ro_capture` 临时层（`iso_begin/end`、
+  `iso_open/close` 句柄），主视图层集合签名零污染；`isolation_verdict != pass` 会把通道判为 `degraded`。
+- **#15 PR2a render passes 命令行接线**：`passes` 尾段接入渲染命令行，回执嵌在 `result.parsed.passes`；
+  真机采集仍待 PR 2b，缺 pass 时保持 `degraded`。
 
 ### 2026-12-12 环境变量收敛：删掉「只有 `.env` 一个入口」的开关，端口/worker/同意策略各自单一口径
 
