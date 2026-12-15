@@ -502,11 +502,13 @@ def commit_bmesh_in_place(
             preserved = _preserve_mesh_state(old_mesh, new_mesh, warnings)
             guards = _commit_guards(existing_obj, old_mesh, warnings)
         existing_obj.data = new_mesh
-        new_mesh.name = existing_obj.name
         reclaimed: list[str] = []
         if old_mesh is not None and old_mesh is not new_mesh and getattr(old_mesh, "users", 0) == 0:
             bpy_mod.data.meshes.remove(old_mesh)
             reclaimed.append(str(existing_obj.name))
+        # 先回收 old_mesh 再改名：旧 mesh 还占着 Chassis 这个名字时改名会被 Blender
+        # 自动挂上 .001/.002，且随 old_mesh 删除后残留在新 mesh 上（重复提交交替出现）。
+        new_mesh.name = existing_obj.name
         if push_undo:
             push_gui_undo(bpy_mod, undo_message or f"DSH: {existing_obj.name}")
         _fill_receipt(receipt, "replace_in_place", existing_obj, preserved, guards, warnings, reclaimed)
