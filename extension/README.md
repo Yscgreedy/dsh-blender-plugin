@@ -43,7 +43,7 @@ The repository commits `extension/dsh_blender_bridge.zip`; rebuild it after chan
 
 ```bash
 node scripts/build-extension.mjs          # write extension/dsh_blender_bridge.zip
-node scripts/build-extension.mjs --check  # verify the existing zip manifest and versions only
+node scripts/build-extension.mjs --check  # compare the zip with a fresh in-memory build without writing it
 ```
 
 The zip contains one package root (`dsh_blender_bridge/`) with `blender_manifest.toml`, `LICENSE`,
