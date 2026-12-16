@@ -60,7 +60,7 @@ def test_blender_process_exits_zero_and_reports_env(blender_run):
     assert failed == [], _dump(blender_run)
     assert set(report["checks"]) == {
         "install_extension", "enable_addon", "get_addon_info", "execute_bpy_command",
-        "selection_send", "pause_gate", "unknown_command", "uninstall",
+        "selection_send", "collections_query", "pause_gate", "unknown_command", "uninstall",
     }
 
 
@@ -120,6 +120,32 @@ def test_selection_query_in_live_blender(blender_run):
     assert query_millimeters["status"] == "success"
     cube_mm = next(obj for obj in query_millimeters["result"]["objects"] if obj["name"] == "Cube")
     assert cube_mm["dimensions_mm"] == [2.0, 2.0, 2.0]
+
+
+def test_collections_query_uses_live_scene_hierarchy(blender_run):
+    detail = harness.check(blender_run, "collections_query")["detail"]
+    for result in detail.values():
+        assert result["status"] == "success", result
+    active = detail["active"]["result"]
+    assert active == {
+        "count": 5, "returned": 5, "scene": {"name": "Collections Working", "file": None},
+        "collections": [
+            {"name": "Assembly", "count": 2, "selected_count": 1, "parent": None},
+            {"name": "Nested", "count": 1, "selected_count": 1, "parent": "Assembly"},
+            {"name": "Branch", "count": 0, "selected_count": 0, "parent": None},
+            {"name": "Root And Nested", "count": 0, "selected_count": 0, "parent": None},
+            {"name": "Shared", "count": 0, "selected_count": 0, "parent": None},
+        ],
+    }
+    assert detail["limited"]["result"] == {
+        **active, "returned": 2, "collections": active["collections"][:2],
+    }
+    other = detail["other"]["result"]
+    assert other["count"] == other["returned"] == 3
+    assert other["scene"]["name"] == "Collections Other"
+    assert [(row["name"], row["parent"]) for row in other["collections"]] == [
+        ("Nested", "Other Only"), ("Other Only", None), ("Shared", "Other Only"),
+    ]
 
 
 def test_pause_gate_and_unknown_command(blender_run):
