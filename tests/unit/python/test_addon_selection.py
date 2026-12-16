@@ -34,11 +34,11 @@ def _reset_scene():
     bpy.data.collections = {}
 
 
-class _CollectionMap(dict):
-    """dict lookups plus Blender-style iteration over the collection values."""
-
-    def __iter__(self):
-        return iter(self.values())
+class _Collection:
+    def __init__(self, name, objects=(), children=()):
+        self.name = name
+        self.objects = objects
+        self.children = children
 
 
 class _BoomDimensions(SimpleNamespace):
@@ -166,30 +166,46 @@ def test_best_collection_for_selection_and_mode_update():
         _reset_scene()
 
 
-def test_build_collections_payload_counts_selected_members():
+def test_collections_walk_scene_links_once_and_count_direct_members(monkeypatch):
     a = _mesh("A")
     b = _mesh("B")
+    leaf = _Collection("Nested", objects=[b])
+    shared = _Collection("Shared")
+    branch = _Collection("Branch", children=[shared])
+    loose = _Collection("Loose", objects=[a, b], children=[leaf, shared])
+    root_and_nested = _Collection("Root And Nested")
+    leaf.children = [root_and_nested]
+    root = _Collection("Scene Collection", children=[loose, branch, root_and_nested])
+    monkeypatch.setattr(bpy.context.scene, "collection", root, raising=False)
     bpy.context.selected_objects = [a]
-    parent = SimpleNamespace(name="Root")
-    bpy.data.collections = _CollectionMap({
-        "Loose": SimpleNamespace(name="Loose", objects=[a, b], parent=None),
-        "Nested": SimpleNamespace(name="Nested", objects=[b], parent=parent),
-    })
     try:
         payload = selection.build_collections_payload(limit=10)
-        assert payload["count"] == 2
-        assert payload["returned"] == 2
-        rows = {row["name"]: row for row in payload["collections"]}
-        assert rows["Loose"]["count"] == 2
-        assert rows["Loose"]["selected_count"] == 1
-        assert rows["Loose"]["parent"] is None
-        assert rows["Nested"]["parent"] == "Root"
-        limited = selection.build_collections_payload(limit=1)
-        assert limited["count"] == 2 and limited["returned"] == 1
-        invalid = selection.build_collections_payload(limit="not-a-number")
-        assert invalid["returned"] == 2
+        assert payload["count"] == payload["returned"] == 5
+        assert payload["collections"] == [
+            {"name": "Loose", "count": 2, "selected_count": 1, "parent": None},
+            {"name": "Nested", "count": 1, "selected_count": 0, "parent": "Loose"},
+            {"name": "Branch", "count": 0, "selected_count": 0, "parent": None},
+            {"name": "Root And Nested", "count": 0, "selected_count": 0, "parent": None},
+            {"name": "Shared", "count": 0, "selected_count": 0, "parent": None},
+        ]
+        limited = selection.build_collections_payload(limit=0)
+        assert limited["count"] == 5 and limited["returned"] == 1
+        assert limited["collections"] == payload["collections"][:1]
     finally:
         _reset_scene()
+
+
+def test_collections_parent_is_not_changed_by_row_limit(monkeypatch):
+    top_children = [_Collection(f"Branch{i:03d}") for i in range(201)]
+    top = _Collection("Root", children=top_children)
+    # A shared child's second parent can itself fall outside the returned rows.
+    high = _Collection("High", objects=[_mesh("A")])
+    top_children[0].children = [high]
+    top_children[-1].children = [high]
+    monkeypatch.setattr(bpy.context.scene, "collection", top, raising=False)
+    payload = selection.build_collections_payload(limit="not-a-number")
+    assert payload["count"] == 202 and payload["returned"] == 200
+    assert payload["collections"][0] == {"name": "High", "count": 1, "selected_count": 0, "parent": None}
 
 
 def test_selection_commands_delegate_with_scene_and_file():

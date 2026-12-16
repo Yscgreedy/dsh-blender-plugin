@@ -27,6 +27,51 @@ def extension_repo():
     raise RuntimeError("Blender user extension repository user_default is unavailable")
 
 
+def query_collection_hierarchy(server):
+    window = bpy.context.window
+    original = window.scene
+    working = bpy.data.scenes.new("Collections Working")
+    other = bpy.data.scenes.new("Collections Other")
+    assembly = bpy.data.collections.new("Assembly")
+    branch = bpy.data.collections.new("Branch")
+    nested = bpy.data.collections.new("Nested")
+    shared = bpy.data.collections.new("Shared")
+    root_and_nested = bpy.data.collections.new("Root And Nested")
+    other_only = bpy.data.collections.new("Other Only")
+    bpy.data.collections.new("Unlinked")
+
+    for collection in (assembly, branch, root_and_nested):
+        working.collection.children.link(collection)
+    for collection in (nested, shared, root_and_nested):
+        assembly.children.link(collection)
+    branch.children.link(shared)
+    other.collection.children.link(other_only)
+    other_only.children.link(nested)
+    other_only.children.link(shared)
+    picked = bpy.data.objects.new("Picked", None)
+    leaf = bpy.data.objects.new("Picked Nested", None)
+    assembly.objects.link(picked)
+    assembly.objects.link(bpy.data.objects.new("Not Picked", None))
+    nested.objects.link(leaf)
+
+    def query(**params):
+        return server.execute_command({"type": "get_collections", "params": params})
+
+    try:
+        window.scene = working
+        # Collections remain part of the scene hierarchy when excluded from this ViewLayer.
+        bpy.context.view_layer.layer_collection.children[branch.name].exclude = True
+        bpy.context.view_layer.update()
+        picked.select_set(True)
+        leaf.select_set(True)
+        active = query()
+        limited = query(limit=2)
+        window.scene = other
+        return {"active": active, "limited": limited, "other": query()}
+    finally:
+        window.scene = original
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     zip_path, results_path, work_dir = argv[0], argv[1], argv[2]
@@ -118,6 +163,10 @@ def main():
             "selection_query": query,
             "selection_query_millimeters": query_millimeters,
         }
+
+    @check("collections_query")
+    def _collections():
+        return query_collection_hierarchy(server)
 
     # 6. Pause gate: writes rejected, reads still served.
     @check("pause_gate")

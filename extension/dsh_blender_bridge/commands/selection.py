@@ -138,28 +138,42 @@ def build_selection_payload(include_current_command=True):
     }
 
 
+def _scene_collection_parents(root):
+    """Visit each linked collection once, while considering every incoming link."""
+    parents = {}
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        for child in parent.children:
+            if child == root:  # The scene's master collection is not a row.
+                continue
+            if child not in parents:
+                parents[child] = parent
+                pending.append(child)
+            elif parents[child] != parent:
+                parents[child] = None  # There is no unique parent.
+    return parents
+
+
 def build_collections_payload(limit=200):
     """List scene collections with object counts for the N panel / model query."""
     try:
         selected_names = {obj.name for obj in (bpy.context.selected_objects or [])}
     except Exception:
         selected_names = set()
+    root = getattr(bpy.context.scene, "collection", None)
+    parents = _scene_collection_parents(root) if root is not None else {}
     rows = []
-    try:
-        all_collections = list(bpy.data.collections)
-    except Exception:
-        all_collections = []
-    for collection in all_collections:
+    for collection, parent in parents.items():
         try:
             members = list(collection.objects)
         except Exception:
             members = []
-        parent = getattr(collection, "parent", None)
         rows.append({
             "name": collection.name,
             "count": len(members),
             "selected_count": sum(1 for obj in members if obj.name in selected_names),
-            "parent": getattr(parent, "name", None) if parent else None,
+            "parent": parent.name if parent is not None and parent != root else None,
         })
     rows.sort(key=lambda row: (-row["count"], row["name"]))
     try:
