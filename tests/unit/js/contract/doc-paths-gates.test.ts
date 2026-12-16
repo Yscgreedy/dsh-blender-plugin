@@ -68,9 +68,8 @@ describe('check-doc-paths', () => {
     expect(report).not.toBeNull()
     expect(report!.mode).toBe('warn')
     expect(report!.legacy.failures).toEqual([])
-    // 28 = 31 − 3：Mixar 差距分析 / 已知问题台账 / 通道已知问题与待修 三份内部文档已于 2026-11-30 下线；
-    // 同日新增 docs/待办收益审计-2026-11-30.md（+1）。
-    expect(report!.docs.extendedCount).toBe(28)
+    expect(report!.docs.extendedCount).toBe(29)
+    expect(report!.docs.paths).toContain('docs/README.md')
     expect(report!.findings.orphanDocs).toHaveLength(0)
     // 2026-12-14：宿主契约文档改指现行 Vitest 套件后，3 条 legacy selftest 引用退场，基线从 7 收缩到 4。
     expect(report!.findings.missingRefs).toHaveLength(4)
