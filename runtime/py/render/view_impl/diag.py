@@ -153,13 +153,29 @@ def _world_corners(objs):
     return pts
 
 
+def _perspective_fit_distance(s, pts, center, forward, margin):
+    # Use the same camera basis and horizontal/vertical scale as viewport capture.
+    world_to_camera = forward.to_track_quat("-Z", "Y").inverted()
+    proj = _hook("make_proj_matrix", make_proj_matrix)(
+        s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
+        s["sensor_fit"])
+    scale_x, scale_y = float(proj[0][0]), float(proj[1][1])
+    near = float(s["clip_start"]) + 1e-5  # from/look_at are rounded to six decimals
+    dist = 0.001
+    for point in pts:
+        x, y, z = world_to_camera @ (point - center)
+        # At distance d this corner is d - z deep. It must clear both
+        # padded side planes and the near plane, not just fit at the center.
+        dist = max(dist, z + max(near, margin * max(abs(x) * scale_x, abs(y) * scale_y)))
+    return dist
+
+
 def _fit_camera(s):
     """按对象世界 bbox 一次框全：改 from/look_at/(ortho, ortho_scale)。
 
     默认正交（覆盖率与距离无关，近摄不会因为 near clip 全白）；显式给
     ortho=false 时才按视锥算距离。
     """
-    import math
     from mathutils import Vector
     objs = _fit_objects(s)
     pts = _world_corners(objs)
@@ -174,22 +190,22 @@ def _fit_camera(s):
     if forward.length < 1e-9:
         forward = Vector((1.0, -1.0, -0.8))
     forward.normalize()
-    up = Vector((0.0, 0.0, 1.0))
-    right = forward.cross(up)
-    if right.length < 1e-6:
-        right = Vector((1.0, 0.0, 0.0))
-    right.normalize()
-    true_up = right.cross(forward).normalized()
-    xs = [(p - center).dot(right) for p in pts]
-    ys = [(p - center).dot(true_up) for p in pts]
-    zs = [(p - center).dot(forward) for p in pts]
-    wbox = max(xs) - min(xs)
-    hbox = max(ys) - min(ys)
-    depth = max(zs) - min(zs)
     w, h = float(s["width"]), float(s["height"])
     margin = float(s.get("fit_margin") or 1.15)
     use_ortho = bool(s.get("ortho")) or not s.get("ortho_given")
     if use_ortho:
+        up = Vector((0.0, 0.0, 1.0))
+        right = forward.cross(up)
+        if right.length < 1e-6:
+            right = Vector((1.0, 0.0, 0.0))
+        right.normalize()
+        true_up = right.cross(forward).normalized()
+        xs = [(p - center).dot(right) for p in pts]
+        ys = [(p - center).dot(true_up) for p in pts]
+        zs = [(p - center).dot(forward) for p in pts]
+        wbox = max(xs) - min(xs)
+        hbox = max(ys) - min(ys)
+        depth = max(zs) - min(zs)
         if w >= h:
             sx = max(wbox, hbox * (w / h)) * margin
         else:
@@ -198,8 +214,7 @@ def _fit_camera(s):
         s["ortho_scale"] = float(max(0.001, sx))
         dist = max(0.001, depth * 1.5 + max(wbox, hbox) * 2.0)
     else:
-        fov = 2.0 * math.atan((float(s["sensor"]) * 0.5) / max(1e-6, float(s["lens"])))
-        dist = (max(wbox, hbox) * 0.5) / max(1e-6, math.tan(fov * 0.5)) * margin
+        dist = _perspective_fit_distance(s, pts, center, forward, margin)
     s["from"] = [round(center.x - forward.x * dist, 6),
                  round(center.y - forward.y * dist, 6),
                  round(center.z - forward.z * dist, 6)]

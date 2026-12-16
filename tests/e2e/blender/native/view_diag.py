@@ -99,3 +99,97 @@ def test_view_diagnostics_core(ctx):
 
     left = set(bpy.data.objects.keys()) - pre
     ctx.check("自检不留下对象", left == set(), sorted(left))
+
+
+def test_perspective_fit_frames_each_corner(ctx):
+    from unittest.mock import patch
+
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Matrix, Vector
+
+    from runtime.py.render import view
+
+    bpy.ops.mesh.primitive_cube_add()
+    box = bpy.context.object
+    box.location = (2.0, -3.0, 4.0)
+    cam_data = bpy.data.cameras.new("Frame verification")
+    cam = bpy.data.objects.new("Frame verification", cam_data)
+    scene = bpy.context.scene
+    scene.collection.objects.link(cam)
+    render = scene.render
+
+    # Exercise the public capture API with real Blender geometry and matrices.
+    # Only the final GPU draw is replaced so this test also runs in background.
+    def offscreen(spec, *_args):
+        return bytes(spec["width"] * spec["height"] * 4), {}
+
+    cases = (
+        ("landscape", (400, 100), (1.0, 0.1, 1.0), (2.0, -13.0, 4.0), 1.15),
+        ("portrait", (100, 400), (1.0, 0.1, 1.0), (2.0, -13.0, 4.0), 1.15),
+        ("deep", (160, 160), (1.0, 9.0, 1.0), (2.0, -13.0, 4.0), 1.3),
+        ("oblique", (240, 150), (2.0, 3.0, 1.0), (4.0, -13.0, 9.0), 1.15),
+        ("near", (160, 160), (0.01, 0.01, 0.01), (2.0, -13.0, 4.0), 1.15),
+    )
+    capture = ctx.api("view")["capture"]
+    with patch.object(view, "_capture_viewport", side_effect=offscreen):
+        for name, (width, height), scale, camera_from, margin in cases:
+            clip_start = 0.1
+            box.scale = scale
+            bpy.context.view_layer.update()
+            path = str(ctx.test_dir / (name + ".png"))
+            result = ctx.parse(capture({
+                "fit": box.name, "from": camera_from, "ortho": False,
+                "width": width, "height": height, "clip_start": clip_start,
+                "fit_margin": margin, "path": path,
+            }, probe={"ok": True}))
+            if not ctx.check(name + ": public capture used perspective fit",
+                             result.get("verdict") == "pass" and result.get("fit", {}).get("ortho") is False,
+                             result):
+                continue
+
+            spec = result["spec"]
+            center = Vector(box.location)
+            start = (Vector(camera_from) - center).normalized()
+            fitted = (Vector(spec["from"]) - center).normalized()
+            ctx.check(name + ": keeps the target center and viewing direction",
+                      (Vector(spec["look_at"]) - center).length < 1e-6 and (start - fitted).length < 1e-5,
+                      spec)
+            vm = Matrix(result["matrix"]["view"])
+            pm = Matrix(result["matrix"]["proj"])
+            cam.location = spec["from"]
+            cam.rotation_euler = (Vector(spec["look_at"]) - cam.location).to_track_quat("-Z", "Y").to_euler()
+            cam_data.lens = spec["lens"]
+            cam_data.sensor_width = spec["sensor"]
+            cam_data.clip_start = clip_start
+            render.resolution_x, render.resolution_y = width, height
+            bpy.context.view_layer.update()
+
+            world = [box.matrix_world @ Vector(corner) for corner in box.bound_box]
+            native = [world_to_camera_view(scene, cam, point) for point in world]
+            clip = [pm @ vm @ point.to_4d() for point in world]
+            ctx.check(name + ": all corners satisfy Blender's padding and near plane",
+                      all(abs(2 * p.x - 1) <= 1 / margin + 1e-4
+                          and abs(2 * p.y - 1) <= 1 / margin + 1e-4 and p.z >= clip_start - 1e-6
+                          for p in native),
+                      [tuple(p) for p in native])
+            if name != "near":
+                edge = max(max(abs(2 * p.x - 1), abs(2 * p.y - 1)) for p in native)
+                ctx.check(name + ": fits tightly without excessive zoom-out", abs(edge - 1 / margin) < 1e-4, edge)
+            ctx.check(name + ": viewport receipt agrees with Blender's camera",
+                      all(c.w > 0 and abs(c.x / c.w - (2 * p.x - 1)) < 1e-4
+                          and abs(c.y / c.w - (2 * p.y - 1)) < 1e-4
+                          for p, c in zip(native, clip)),
+                      [tuple(p) for p in clip])
+
+        box.scale = (1.0, 0.1, 1.0)
+        bpy.context.view_layer.update()
+        path = str(ctx.test_dir / "controls.png")
+        opts = {"from": [2.0, -13.0, 4.0], "look_at": [2.0, -3.0, 4.0], "width": 400, "height": 100, "path": path}
+        ortho = ctx.parse(capture(dict(opts, fit=box.name), probe={"ok": True}))
+        ctx.check("omitting ortho still uses the original orthographic fit",
+                  ortho.get("fit", {}).get("ortho_scale") == 9.2 and ortho["spec"]["ortho"] is True
+                  and ortho["fit"]["distance"] == 4.3, ortho)
+        explicit = ctx.parse(capture(dict(opts, ortho=False), probe={"ok": True}))
+        ctx.check("without fit, explicit perspective coordinates are unchanged",
+                  "fit" not in explicit and explicit["spec"]["from"] == opts["from"]
+                  and explicit["spec"]["look_at"] == opts["look_at"] and explicit["spec"]["ortho"] is False, explicit)
