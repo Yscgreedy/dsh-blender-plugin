@@ -215,7 +215,7 @@ def load_manifest(path):
 
 
 def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
-              value_range=None, coord_space=None, unit=None):
+              value_range=None, coord_space=None, unit=None, *, directory=None):
     """像素落盘（.npy）+ sidecar manifest；返回值里**没有数组本体**。
 
     这是 PR2 采集侧的写入器，PR1 只冻结契约：调用方给什么口径就落什么口径，
@@ -226,7 +226,7 @@ def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
     if arr.ndim not in (2, 3):
         raise ValueError("%s 数组必须是二维（normal 可三层），收到 %d 维"
                          % (pass_name, arr.ndim))
-    directory = pass_dir(outdir)
+    directory = directory or pass_dir(outdir)
     os.makedirs(directory, exist_ok=True)
     path = pass_path(directory, pass_name, frame)
     np.save(path, arr)
@@ -245,12 +245,12 @@ def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
     return manifest
 
 
-def save_index_map(value, outdir):
+def save_index_map(value, outdir, *, directory=None):
     """整场景的 object_index 映射落盘：run_passes 从同一个文件读回来（空表直接拒）。"""
     mapping = normalize_index_map(value)
     if not mapping:
         raise ValueError("object_index_map 为空：空表等于没有映射")
-    directory = pass_dir(outdir)
+    directory = directory or pass_dir(outdir)
     os.makedirs(directory, exist_ok=True)
     return _write_json(os.path.join(directory, INDEX_MAP_FILE), mapping)
 
@@ -353,12 +353,12 @@ def _collect_frames(requested, directory, frames):
     return out
 
 
-def prepare_passes(spec=None):
+def prepare_passes(spec=None, *, directory=None):
     """渲染前尾段：确认 pass 词表并写下本次计划（PR2 的采集侧照它写产物）。"""
     spec = spec or {}
     try:
         requested = [check_name(name) for name in (spec.get("passes") or [])]
-        directory = pass_dir(spec.get("outdir"))
+        directory = directory or pass_dir(spec.get("outdir"))
         os.makedirs(directory, exist_ok=True)
         frames = _frames_of(spec)
         frame = frames[0]

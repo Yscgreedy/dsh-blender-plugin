@@ -103,6 +103,7 @@ export interface PassReceipt extends Record<string, unknown> {
   passes: PassEntry[]
   evidence: PassEvidence
   repro: string
+  summary?: string
 }
 
 /** 请求的 pass（去空白、去重、保序）；没有就是空数组（旧行为：不加尾段、不出回执）。 */
@@ -476,5 +477,6 @@ export function passReceiptFrom(
     reason: reasons.length > 0 ? reasons.join('; ') : null,
     ...(payload.error === undefined ? {} : { error: String(payload.error) }),
   }
-  return { verdict, passes: entries, evidence, repro }
+  const summary = textOf(payload.summary)
+  return { verdict, passes: entries, evidence, repro, ...(summary ? { summary } : {}) }
 }

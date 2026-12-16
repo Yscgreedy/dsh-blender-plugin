@@ -369,6 +369,14 @@ describe('manifest 结构冻结 + 大数组不进回执', () => {
     expect(shown).toContain('repro')
   })
 
+  it('retains only the capture-specific summary supplied by Blender', () => {
+    const summary = '/out/passes/capture-01/passes-manifest.json'
+    const receipt = passReceiptFrom(okPayload({ summary }), { passes: ['depth', 'object_index'] })
+    expect(receipt?.summary).toBe(summary)
+    expect(formatPasses({ passes: receipt })).toContain('manifest ' + summary)
+    expect(passReceiptFrom(okPayload(), { passes: ['depth'] })).not.toHaveProperty('summary')
+  })
+
   it('repro 能直接抄回同一组参数', () => {
     const repro = passRepro({ file: 'C:/w/a.blend', frames: '1-3', passes: ['depth', 'normal'] })
     expect(repro).toContain('kind="render"')

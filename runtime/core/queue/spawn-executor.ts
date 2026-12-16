@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { IS_WIN } from '../../config.js'
+import { IS_WIN, IS_WSL, winToWsl } from '../../config.js'
 import { BLENDER_EXE } from '../../paths.js'
 import { isRecord } from '../../foundation/json.js'
 import { availabilityFailure } from '../availability.js'
@@ -138,13 +138,43 @@ function prepareFailure(
   }
 }
 
-function artifactsIn(outdir: string | null, since: number): string[] {
+/** A receipt may select one real, direct child of this render's reserved pass root. */
+function ownedPassCapture(outdir: string, rawSummary: string): string | null {
+  const name = 'passes-manifest.json'
+  const summary = IS_WSL ? winToWsl(rawSummary) : rawSummary
+  if (!path.isAbsolute(summary) || path.basename(summary) !== name) return null
+  const capture = path.dirname(summary)
+  const id = path.basename(capture)
+  if (!/^capture-[a-z0-9_]+$/.test(id)) return null
+  try {
+    const base = path.join(fs.realpathSync(outdir), 'passes')
+    const parent = path.dirname(capture)
+    if (path.relative(base, parent) && path.relative(path.resolve(outdir, 'passes'), parent))
+      return null
+    const owned = path.join(base, id)
+    // Only touch paths formed beneath the known output root, never follow a link
+    // in the reserved subtree, and require the completion summary to exist.
+    if (!fs.lstatSync(base).isDirectory() || !fs.lstatSync(owned).isDirectory()) return null
+    return fs.lstatSync(path.join(owned, name)).isFile() ? owned : null
+  } catch {
+    return null
+  }
+}
+
+function artifactsIn(
+  outdir: string | null,
+  since: number,
+  renderPasses?: { summary?: string },
+): string[] {
   if (!outdir) return []
+  const passRoot = renderPasses ? path.resolve(outdir, 'passes') : null
+  const capture = renderPasses?.summary ? ownedPassCapture(outdir, renderPasses.summary) : null
   const found: string[] = []
-  const walk = (dir: string, depth: number): void => {
+  const walk = (dir: string, depth: number, scoped = false): void => {
     if (depth > 4 || found.length >= 100) return
     let entries: fs.Dirent[]
     try {
+      if (scoped && path.relative(dir, fs.realpathSync(dir))) return
       entries = fs.readdirSync(dir, { withFileTypes: true })
     } catch {
       return
@@ -152,10 +182,19 @@ function artifactsIn(outdir: string | null, since: number): string[] {
     for (const entry of entries) {
       if (found.length >= 100) return
       const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full, depth + 1)
-      else {
+      // Skip the reserved tree before walking any of its entries. Other jobs'
+      // files, the mutable latest index and legacy files are never candidates.
+      if (depth === 0 && passRoot && !path.relative(passRoot, full)) {
+        if (capture) walk(capture, depth + 2, true)
+      } else if (entry.isDirectory()) {
+        // Finalized capture files are flat; raw/ and other diagnostics stay on disk.
+        if (!scoped) walk(full, depth + 1)
+      } else {
         try {
-          if (fs.statSync(full).mtimeMs >= since) found.push(full)
+          const stat = scoped ? fs.lstatSync(full) : fs.statSync(full)
+          // The fresh owned directory already establishes provenance; a
+          // coarse filesystem timestamp should not hide its current files.
+          if (scoped ? stat.isFile() : stat.mtimeMs >= since) found.push(full)
         } catch {
           /* a file may disappear while collecting */
         }
@@ -260,6 +299,37 @@ function parseHeadless(text: string): unknown {
   }
 }
 
+function foldJobMarkers(job: JobRecord, stdout: string) {
+  const render = channelReceiptFor(job.params, stdout)
+  // C-9：headless 的前导也打 DSH_RENDER（设备枚举结果），与 render 同一解析器。
+  const device = parseRenderDeviceMarker(stdout)
+  // issue #19：前置参数失败的标记优先于退出码；超时仍然是最具体的失败。
+  const configFailure = job.kind === 'render' ? parseRenderConfigError(stdout) : null
+  const headless = job.kind === 'headless' ? parseHeadless(stdout) : null
+  const receipt: Record<string, unknown> | undefined =
+    job.kind === 'headless'
+      ? headless === null && device === null
+        ? undefined
+        : {
+            ...((headless as Record<string, unknown> | null) || {}),
+            ...(device ? { applied: device } : {}),
+          }
+      : render || device
+        ? { ...(render || {}), ...(device ? { applied: device } : {}) }
+        : undefined
+  // issue #15：passes 回执**嵌成对象**（parsed.passes），绝不摊平 ——
+  // channelReceiptFor 的 verdict/evidence/repro 已经平铺在 parsed 上，摊平 pass 回执
+  // 会撞键；presenter 的 formatPasses 读的正是 parsed.passes 这一格。
+  // 没请求 passes 时 passReceiptFor 返回 null：parsed 连键都不多一个（旧作业不变）。
+  const passes = job.kind === 'render' ? passReceiptFor(job.params, stdout) : null
+  const parsed = passes === null ? receipt : { ...(receipt || {}), passes }
+  const renderPasses =
+    job.kind === 'render'
+      ? { summary: passes?.evidence.passes_receipt === 'present' ? passes.summary : undefined }
+      : undefined
+  return { parsed, configFailure, renderPasses }
+}
+
 export class SpawnJobExecutor implements JobExecutor {
   private readonly opts: SpawnExecutorOptions
   constructor(opts: SpawnExecutorOptions = {}) {
@@ -310,35 +380,13 @@ export class SpawnJobExecutor implements JobExecutor {
             /* temp cleanup is best effort */
           }
         }
-        const render = channelReceiptFor(job.params, logs.stdout)
-        // C-9：headless 的前导也打 DSH_RENDER（设备枚举结果），与 render 同一解析器。
-        const device = parseRenderDeviceMarker(logs.stdout)
-        // issue #19：前置参数失败的标记优先于退出码；超时仍然是最具体的失败。
-        const configFailure = job.kind === 'render' ? parseRenderConfigError(logs.stdout) : null
-        const headless = job.kind === 'headless' ? parseHeadless(logs.stdout) : null
-        const receipt: Record<string, unknown> | undefined =
-          job.kind === 'headless'
-            ? headless === null && device === null
-              ? undefined
-              : {
-                  ...((headless as Record<string, unknown> | null) || {}),
-                  ...(device ? { applied: device } : {}),
-                }
-            : render || device
-              ? { ...(render || {}), ...(device ? { applied: device } : {}) }
-              : undefined
-        // issue #15：passes 回执**嵌成对象**（parsed.passes），绝不摊平 ——
-        // channelReceiptFor 的 verdict/evidence/repro 已经平铺在 parsed 上，摊平 pass 回执
-        // 会撞键；presenter 的 formatPasses 读的正是 parsed.passes 这一格。
-        // 没请求 passes 时 passReceiptFor 返回 null：parsed 连键都不多一个（旧作业不变）。
-        const passes = job.kind === 'render' ? passReceiptFor(job.params, logs.stdout) : null
-        const parsed = passes === null ? receipt : { ...(receipt || {}), passes }
+        const { parsed, configFailure, renderPasses } = foldJobMarkers(job, logs.stdout)
         resolve({
           exitCode,
           signal,
           stdout: logs.stdout,
           stderr: logs.stderr,
-          artifacts: artifactsIn(prepared.outdir, started),
+          artifacts: artifactsIn(prepared.outdir, started, renderPasses),
           ...(parsed === undefined ? {} : { parsed }),
           provenance: {
             args: prepared.argsTail,

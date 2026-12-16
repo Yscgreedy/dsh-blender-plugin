@@ -234,12 +234,13 @@ function manifest(over: PostBody = {}): PostBody {
 }
 
 /** 全齐的 depth 回执 → passes verdict=pass（与 channels 的 degraded 故意不同）。 */
-function passMarker(): string {
+function passMarker(summary?: string): string {
   return (
     'PASSES ' +
     JSON.stringify({
       ok: true,
       frame: 1,
+      summary,
       passes: [{ name: 'depth', status: 'ok', manifest: manifest(), reason: null }],
     }) +
     LF
@@ -324,6 +325,112 @@ describe('#15 PR2a spawn-executor：parsed.passes 嵌成对象', () => {
     await settle(child, 'Saved: frame_0001.png' + LF)
     const result = await handle.done
     expect(result.parsed).toBeUndefined()
+  })
+})
+
+/** Every fixture has a qualifying mtime, including the other job's files. */
+function artifact(outdir: string, ...parts: string[]): string {
+  const file = path.join(outdir, ...parts)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'fixture')
+  return file
+}
+
+async function renderArtifacts(
+  outdir: string,
+  stdout: string,
+  passes = ['depth'],
+): Promise<string[]> {
+  const child = new FakeChild()
+  const executor = new SpawnJobExecutor({
+    blenderExe: 'blender',
+    now: () => 1,
+    tempRoot: tempDir('dsh-passes-inventory-job-'),
+    spawnImpl: fakeSpawn(child),
+  })
+  const handle = executor.start(renderJob({ file: blendFile(), frames: [1, 1], passes, outdir }))
+  await settle(child, stdout)
+  return (await handle.done).artifacts ?? []
+}
+
+describe('#133 render pass artifact ownership', () => {
+  it('scans only the receipt capture before traversal limits, keeping unrelated files', async () => {
+    const outdir = fs.realpathSync(tempDir('dsh-passes-owned-'))
+    const own = artifact(outdir, 'passes', 'capture-mine0001', 'depth_0001.npy')
+    const summary = artifact(outdir, 'passes', 'capture-mine0001', 'passes-manifest.json')
+    fs.utimesSync(own, 0, 0) // Coarse clocks don't override proven capture ownership.
+    const legacy = artifact(outdir, 'passes', 'depth_0001.npy')
+    const latest = artifact(outdir, 'passes', 'passes-manifest.json')
+    for (let i = 0; i < 120; i++) artifact(outdir, 'passes', 'capture-foreign1', 'pass-' + i)
+    const beauty = artifact(outdir, 'frame_0001.png')
+    const custom = artifact(outdir, 'custom', 'passes', 'user-file.txt')
+
+    expect((await renderArtifacts(outdir, passMarker(summary))).sort()).toEqual(
+      [own, summary, beauty, custom].sort(),
+    )
+    expect(fs.existsSync(legacy)).toBe(true)
+    expect(fs.existsSync(latest)).toBe(true)
+  })
+
+  it('keeps raw diagnostics on disk without listing them as render attachments', async () => {
+    const outdir = fs.realpathSync(tempDir('dsh-passes-raw-'))
+    const capture = path.join(outdir, 'passes', 'capture-mine0001')
+    const summary = artifact(capture, 'passes-manifest.json')
+    const corrupt = artifact(capture, 'raw', 'depth_0001.exr')
+    for (let i = 0; i < 120; i++) artifact(capture, 'raw', 'extra-' + i + '.exr')
+    const pixels = artifact(capture, 'depth_0002.npy')
+    const sidecar = artifact(capture, 'depth_0002.json')
+    const otherRaw = artifact(outdir, 'custom', 'raw', 'user-file.exr')
+
+    expect((await renderArtifacts(outdir, passMarker(summary))).sort()).toEqual(
+      [summary, pixels, sidecar, otherRaw].sort(),
+    )
+    expect(fs.readFileSync(corrupt, 'utf8')).toBe('fixture')
+  })
+
+  it('never backfills attachments from the shared pass tree without an owned summary', async () => {
+    const outdir = fs.realpathSync(tempDir('dsh-passes-unclaimed-'))
+    const unrelated = tempDir('dsh-passes-other-')
+    const beauty = artifact(outdir, 'frame_0001.png')
+    const sibling = artifact(outdir, 'passes', 'capture-sibling1', 'passes-manifest.json')
+    const latest = artifact(outdir, 'passes', 'passes-manifest.json')
+    const foreign = artifact(unrelated, 'passes', 'capture-foreign1', 'passes-manifest.json')
+    for (const marker of [
+      '', // old process crashed or gave no receipt
+      passMarker(), // older truthful receipts may not include a summary
+      passMarker(latest), // mutable compatibility index is not capture evidence
+      passMarker(foreign),
+      passMarker(path.relative(process.cwd(), sibling)),
+    ]) {
+      expect(await renderArtifacts(outdir, marker)).toEqual([beauty])
+    }
+    expect(await renderArtifacts(outdir, '', [])).toEqual([beauty])
+  })
+
+  it('ignores redirected capture directories and never follows links under an owned capture', async () => {
+    const outdir = fs.realpathSync(tempDir('dsh-passes-redirect-'))
+    const unrelated = tempDir('dsh-passes-outside-')
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    const beauty = artifact(outdir, 'frame_0001.png')
+    const externalSummary = artifact(unrelated, 'passes-manifest.json')
+    const target = path.dirname(externalSummary)
+    const summary = artifact(outdir, 'passes', 'capture-mine0001', 'passes-manifest.json')
+    const redirected = path.join(outdir, 'passes', 'capture-redir001')
+    fs.symlinkSync(target, redirected, linkType)
+    fs.symlinkSync(target, path.join(path.dirname(summary), 'redirected-data'), linkType)
+
+    expect(
+      await renderArtifacts(outdir, passMarker(path.join(redirected, 'passes-manifest.json'))),
+    ).toEqual([beauty])
+    expect((await renderArtifacts(outdir, passMarker(summary))).sort()).toEqual(
+      [summary, beauty].sort(),
+    )
+    if (process.platform !== 'win32') {
+      const linkedSummary = path.join(outdir, 'passes', 'capture-link0001', 'passes-manifest.json')
+      fs.mkdirSync(path.dirname(linkedSummary))
+      fs.symlinkSync(externalSummary, linkedSummary)
+      expect(await renderArtifacts(outdir, passMarker(linkedSummary))).toEqual([beauty])
+    }
   })
 })
 
