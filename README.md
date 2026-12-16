@@ -191,6 +191,7 @@ On Windows and Linux the Gateway can launch an isolated Blender GUI for the agen
 
 ## Documentation
 
+- Maintainer docs and audit follow-up: [docs/README.md](docs/README.md)
 - Surface algorithm: [skills/blender-modeling/references/曲面算法.md](skills/blender-modeling/references/曲面算法.md)
 - Step-by-step guide: [docs/操作教程.md](docs/操作教程.md)
 - Configuration: [docs/配置参考.md](docs/配置参考.md)
