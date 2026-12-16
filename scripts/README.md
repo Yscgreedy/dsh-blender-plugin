@@ -32,7 +32,7 @@ npm package. npm scripts in package.json call these files; tests live under test
 | gen-gateway-schema.mjs | Render the Gateway handshake constants (TS + Python) from config/gateway.json | npm run build / gen:gateway-schema | runtime/transport/gateway-schema.generated.ts, extension/dsh_blender_bridge/gateway_schema.py |
 | gen-availability.mjs | Render the shared availability constants from config/availability.json | npm run gen:availability | generated availability modules (rendered by the script header) |
 | gen-capability-lock.mjs | Regenerate tests/fixtures/capability.lock.json from the catalog; --check fails on drift | npm run gen:capability-lock / lint | tests/fixtures/capability.lock.json |
-| gen-contracts.mjs | Render the families section of config/contracts.json from PLAN_CATALOG (+ hand-written pythonTables) | npm run gen:contracts / lint | config/contracts.json |
+| gen-contracts.mjs | Generate the families section and host read-only op list from `runtime/catalog/data.ts` (`PLAN_CATALOG` and `PLAN_READ_ONLY_OPS`); leave `pythonTables` hand-written | npm run gen:contracts / lint | `config/contracts.json`, `src/tools/op/read-only.ts` |
 | install-dsh.mjs | Install or update this checkout into a DSH profile (pack / link / reload / verify; merge-only copy, never deletes runtime/ext) | npm run dsh:install / dsh:link / dsh:reload / dsh:verify | profile package dir, .dsh-install-manifest.json |
 | setup-ext.mjs | Check or install the optional external channels (glTF-Validator / Open3D) | npm run setup:ext / check:ext | runtime/ext/ (install mode only) |
 
