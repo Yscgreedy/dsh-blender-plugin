@@ -81,6 +81,45 @@ def test_healthy(ctx):
         bool(mine) and mine[0].get("state") == "pass", mine)
 
 
+def test_vertex_only_contact_does_not_join_shells(ctx):
+    def build(bm):
+        add_cube(bm, 2.0)
+        bm.verts.ensure_lookup_table()
+        corner = bm.verts[0]
+        x, y, z = corner.co
+        side_x = bm.verts.new((3 * x, y, z))
+        side_y = bm.verts.new((x, 3 * y, z))
+        bm.faces.new((corner, side_x, side_y))
+
+    ob = mk("vertex_contact", build)
+    result, row = mesh_info(ctx, ob, self_intersect=True)
+    ctx.check("只共享一个顶点的两个面壳仍按边区分", row.get("normals_shell_count") == 2, row)
+    ctx.check("开放三角片不是闭壳，边界缺陷仍保留",
+              row.get("normals_state") == "n/a" and row.get("boundary_edges") == 3
+              and result.get("state") == "fail", row)
+
+
+
+def test_shell_bounds_preserved_after_vertex_cache_fills(ctx):
+    from runtime.py.core.audit_impl import common
+
+    bm = bmesh.new()
+    limit = common._SHELL_BOUNDS_VERTEX_CACHE_LIMIT
+    try:
+        add_cube(bm, 2.0, (2.0, 3.0, 4.0))
+        bm.normal_update()
+        normal = common._shell_components(bm)
+        common._SHELL_BOUNDS_VERTEX_CACHE_LIMIT = 2
+        overflow = common._shell_components(bm)
+        ctx.check("顶点缓存装不下立方体时仍完整分析同一个壳", overflow == normal)
+        ctx.check("回退后包围盒仍包含超出缓存的顶点",
+                  len(overflow) == 1 and overflow[0]["bounds"] == [[1.0, 2.0, 3.0], [3.0, 4.0, 5.0]],
+                  [shell["bounds"] for shell in overflow])
+    finally:
+        common._SHELL_BOUNDS_VERTEX_CACHE_LIMIT = limit
+        bm.free()
+
+
 def test_shell_face_cap(ctx):
     """安全阀：超过逐壳分析面数上限时降级为 unknown（未分析 ≠ 通过），且 env 可调。"""
     import os

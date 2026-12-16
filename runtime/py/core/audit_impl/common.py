@@ -199,40 +199,62 @@ def _shell_max_faces():
         return SHELL_MAX_FACES
 
 
+# Bounds are still measured after this per-shell scratch cache is full.
+_SHELL_BOUNDS_VERTEX_CACHE_LIMIT = 65_536
+
+
 def _shell_components(bm):
-    """按边连通拆壳，逐壳算有符号体积/闭合性/绕向一致性/AABB（热路径：一趟走完，不建中间 set）。"""
+    """按边连通拆壳，并保留面顺序用于有符号体积求和。"""
     pending = set(bm.faces)
     shells = []
     while pending:
         seed = pending.pop()
         faces, stack = [seed], [seed]
+        closed = consistent = True
         while stack:
             for edge in stack.pop().edges:
-                for face in edge.link_faces:
+                linked_faces = edge.link_faces
+                # 已经读取邻面来遍历；这里同时判断拓扑，不再逐面走第二次边。
+                if len(linked_faces) != 2:
+                    closed = False
+                elif not edge.is_contiguous:
+                    consistent = False
+                for face in linked_faces:
                     if face in pending:
                         pending.remove(face)
                         faces.append(face)
                         stack.append(face)
         origin = faces[0].verts[0].co
         vol = 0.0
-        closed = True
-        consistent = True
-        lo = [float("inf")] * 3
-        hi = [float("-inf")] * 3
+        min_x = min_y = min_z = float("inf")
+        max_x = max_y = max_z = float("-inf")
+        seen_verts = set()
         for f in faces:
             vol += (f.calc_area() / 3.0) * f.normal.dot(f.calc_center_median() - origin)
-            for e in f.edges:
-                if len(e.link_faces) != 2:
-                    closed = False
-                elif not e.is_contiguous:
-                    consistent = False
             for v in f.verts:
-                co = v.co
-                for k in range(3):
-                    if co[k] < lo[k]:
-                        lo[k] = co[k]
-                    if co[k] > hi[k]:
-                        hi[k] = co[k]
+                if seen_verts is not None:
+                    if v in seen_verts:
+                        continue
+                    if len(seen_verts) >= _SHELL_BOUNDS_VERTEX_CACHE_LIMIT:
+                        # Further vertices still contribute to the bounds. Only
+                        # stop remembering which vertices we've already measured.
+                        seen_verts = None
+                    else:
+                        seen_verts.add(v)
+                x, y, z = v.co
+                if x < min_x:
+                    min_x = x
+                if y < min_y:
+                    min_y = y
+                if z < min_z:
+                    min_z = z
+                if x > max_x:
+                    max_x = x
+                if y > max_y:
+                    max_y = y
+                if z > max_z:
+                    max_z = z
+        lo, hi = [min_x, min_y, min_z], [max_x, max_y, max_z]
         eps = max(max(hi[i] - lo[i] for i in range(3)) ** 3 * 1e-12, 1e-30)
         shells.append(dict(faces=len(faces), signed_volume=vol, closed=closed,
                            winding_consistent=bool(closed and consistent), bounds=[lo, hi], eps=eps,
