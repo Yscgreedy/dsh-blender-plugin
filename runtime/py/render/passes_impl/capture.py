@@ -27,6 +27,8 @@ RAW_DIR = "raw"
 CAPTURE_FILE = "capture.json"
 SUMMARY_FILE = "passes-manifest.json"
 MAX_PASS_INDEX = 32767
+# Fixed no-hit marker from Cycles/Workbench, not a scene-space distance.
+DEPTH_NO_HIT = np.float32(1e10)
 
 # pass 名 → ViewLayer 开关属性（与 Blender RNA 同名）。
 PASS_ATTRS = {
@@ -132,10 +134,28 @@ def _channel_pixels(pixels):
     return arr[::-1]  # Blender pixels 自下而上 → 数组从上到下
 
 
-def to_depth_array(pixels):
-    """原始 RGBA/灰度像素 → depth float32 2D（取第 0 通道）。"""
+def _depth_scale(value):
+    try:
+        scale = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("depth 缺有效场景单位比例；请重新武装并渲染") from None
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("depth 场景单位比例必须为有限正数")
+    return scale
+
+
+def to_depth_array(pixels, meters_per_unit=1.0):
+    """原始 RGBA/灰度像素 → 以米计的 float32 深度，保留固定背景标记。"""
+    scale = _depth_scale(meters_per_unit)
     arr = _channel_pixels(pixels)
-    return np.ascontiguousarray(arr[:, :, 0], dtype=np.float32)
+    depth = np.array(arr[:, :, 0], dtype=np.float32, order="C", copy=True)
+    if scale != 1.0:
+        # EEVEE can encode a miss as the far-clip distance, which is a length
+        # and scales normally. Fixed no-hit markers and non-finite values do not.
+        hit = np.isfinite(depth) & (depth != DEPTH_NO_HIT)
+        with np.errstate(over="raise", invalid="raise"):
+            np.multiply(depth, scale, out=depth, where=hit)
+    return depth
 
 
 def to_normal_array(pixels):
@@ -449,7 +469,15 @@ def _arm_capture(spec, plan):
         meta["index_map"] = mapping
         if "object_index" in requested and not mapping:
             meta["errors"]["object_index"] = "场景没有可见可渲染对象，无法建立 object_index_map"
-        comp = _build_compositor(bpy, scene, vl, requested, raw_dir)
+        if "depth" in requested:
+            try:
+                # Snapshot the rendered scene's BU-to-meter factor. Collection
+                # must not depend on the live context's units after the render.
+                meta["depth_meters_per_unit"] = _depth_scale(scene.unit_settings.scale_length)
+            except (AttributeError, ValueError) as exc:
+                meta["errors"]["depth"] = str(exc)
+        eligible = [name for name in requested if name != "depth" or "depth" not in meta["errors"]]
+        comp = _build_compositor(bpy, scene, vl, eligible, raw_dir)
         for name in requested:
             if name == "object_index" and not mapping:
                 meta["armed"][name] = False
@@ -509,7 +537,7 @@ def _finalize_one(manifest, name, frame, meta, outdir):
     try:
         pixels = _image_pixels(raw)
         if name == "depth":
-            arr = to_depth_array(pixels)
+            arr = to_depth_array(pixels, meta.get("depth_meters_per_unit"))
             value_range = finite_range(arr)
             manifest.save_pass(name, arr, outdir, frame, value_range=value_range, dtype="float32")
         elif name == "normal":

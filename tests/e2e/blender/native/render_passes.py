@@ -112,3 +112,59 @@ def test_render_passes_missing_raw_degrades(ctx):
     ctx.require("未渲染 → 每个 pass 都 skipped 且无 manifest",
                 statuses == {"depth": "skipped", "object_index": "skipped"}
                 and all(entry.get("manifest") is None for entry in entries), {"statuses": statuses, "entries": entries})
+
+
+def _check_depth_in_meters(ctx, scale):
+    capture = _load_capture(ctx)
+    outdir = ctx.test_dir / "depth"
+    outdir.mkdir(parents=True)
+    bpy.ops.mesh.primitive_plane_add(size=2.0)
+    bpy.ops.object.camera_add(location=(0.0, 0.0, 5.0), rotation=(0.0, 0.0, 0.0))
+    camera = bpy.context.object
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 4.0  # Foreground in the center, uncovered background in each corner.
+    camera.data.clip_end = 23.0
+    scene = bpy.context.scene
+    scene.camera = camera
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = scale
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x = 32
+    scene.render.resolution_y = 32
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = str(outdir / "beauty_")
+    scene.frame_start = 1
+    scene.frame_end = 1
+    scene.frame_set(1)
+    payload = {"passes": ["depth"], "outdir": str(outdir), "frame": 1}
+    plan = capture.prepare_passes(payload)
+    ctx.require("depth pass armed", plan.get("ok") is True and plan["capture"]["armed"]["depth"], plan)
+    expected = 5.0 * scene.unit_settings.scale_length
+    bpy.ops.render.render(animation=True)
+    # Collection must use the rendered scene's recorded scale even if the live context was changed.
+    scene.unit_settings.scale_length = 2.0
+    result = capture.run_passes(payload)
+    entry = result["passes"][0]
+    ctx.require("depth pass collected successfully", entry["status"] == "ok", entry)
+    metadata = entry["manifest"]
+    depth = np.load(metadata["path"])
+    ctx.require("depth NPY uses float32 meters",
+                metadata["unit"] == "meter" and depth.dtype == np.float32 and depth.shape == (32, 32), metadata)
+    ctx.require("center is physical depth", bool(np.isclose(depth[16, 16], expected, rtol=1e-6, atol=0.0)),
+                {"expected": expected, "found": float(depth[16, 16])})
+    ctx.require("background marker stays 1e10", float(depth[0, 0]) == 1e10, float(depth[0, 0]))
+    low, high = metadata["value_range"]
+    ctx.require("value_range tracks converted data and retains the background marker",
+                bool(np.isclose(low, expected, rtol=1e-6, atol=0.0)) and high == 1e10, metadata)
+
+
+def test_render_depth_default_meter_scale(ctx):
+    _check_depth_in_meters(ctx, 1.0)
+
+
+def test_render_depth_millimeter_scale(ctx):
+    _check_depth_in_meters(ctx, 0.001)

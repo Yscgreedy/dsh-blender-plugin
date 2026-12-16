@@ -13,6 +13,7 @@ import os
 import types
 
 import numpy as np
+import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 PASSES_DIR = os.path.join(ROOT, "runtime", "py", "render", "passes_impl")
@@ -104,6 +105,26 @@ def test_raw_pixel_converters_flip_to_top_down_and_keep_contract_dtype():
     oi = CAPTURE.to_object_index_array(index)
     assert oi.dtype == np.uint32 and oi.shape == (2, 2)
     assert oi.tolist() == [[1, 3], [0, 2]]
+
+
+def test_depth_scales_ordinary_distances_but_not_fixed_no_hit_markers():
+    raw = np.array([[5.0, 23.0, 1e10, np.inf, np.nan]], dtype=np.float32)
+    converted = CAPTURE.to_depth_array(raw, 0.001)
+    assert converted.dtype == np.float32 and converted.flags.c_contiguous
+    np.testing.assert_allclose(converted[0, :3], [0.005, 0.023, 1e10], rtol=1e-6)
+    assert np.isposinf(converted[0, 3]) and np.isnan(converted[0, 4])
+    assert raw[0, 0] == 5.0
+
+
+@pytest.mark.parametrize("scale", [None, 0, -1, float("inf"), float("nan")])
+def test_invalid_depth_scale_is_not_silently_assumed_to_be_meters(scale):
+    with pytest.raises(ValueError, match="depth"):
+        CAPTURE.to_depth_array(np.ones((1, 1), dtype=np.float32), scale)
+
+
+def test_overflow_cannot_emit_depth_as_if_it_were_a_background_pixel():
+    with pytest.raises(FloatingPointError):
+        CAPTURE.to_depth_array(np.array([[np.finfo(np.float32).max]], dtype=np.float32), 2.0)
 
 
 def test_finite_range_returns_finite_bounds_and_rejects_non_finite_arrays():
@@ -283,6 +304,7 @@ def _fake_bpy(five_x=False, objects=None):
     scene = types.SimpleNamespace(
         objects=obs,
         render=types.SimpleNamespace(engine="CYCLES", use_compositing=False),
+        unit_settings=types.SimpleNamespace(scale_length=1.0),
         node_tree=tree,
         use_nodes=False,
         frame_current=1,
@@ -416,6 +438,36 @@ def test_run_passes_reports_missing_raw_file_as_skipped_not_ok(tmp_path):
     assert statuses == {"depth": "ok", "normal": "skipped"}
     assert out["passes"][1]["manifest"] is None
     assert "normal" in out["passes"][1]["reason"]
+
+
+def test_malformed_capture_scale_degrades_only_depth(monkeypatch, tmp_path):
+    bpy, scene, _vl, _tree = _fake_bpy()
+    monkeypatch.setattr(CAPTURE, "_bpy", lambda: bpy)
+    scene.unit_settings.scale_length = 0.0
+    spec = {"passes": ["depth", "normal"], "outdir": str(tmp_path), "frame": 1}
+    plan = CAPTURE.prepare_passes(spec)
+    assert plan["capture"]["armed"] == {"depth": False, "normal": True}
+    (tmp_path / "passes" / "raw" / "normal_0001.exr").write_bytes(b"fake")
+    result = CAPTURE.run_passes(spec)
+    assert [(row["name"], row["status"]) for row in result["passes"]] == [
+        ("depth", "skipped"), ("normal", "ok")
+    ]
+    assert "比例" in result["passes"][0]["reason"]
+
+
+def test_old_raw_depth_with_missing_scale_cannot_be_labeled_meters(monkeypatch, tmp_path):
+    bpy, _scene, _vl, _tree = _fake_bpy()
+    monkeypatch.setattr(CAPTURE, "_bpy", lambda: bpy)
+    spec = {"passes": ["depth"], "outdir": str(tmp_path), "frame": 1}
+    assert CAPTURE.prepare_passes(spec)["ok"]
+    path = tmp_path / "passes" / "capture.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    assert meta.pop("depth_meters_per_unit") == 1.0
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    (tmp_path / "passes" / "raw" / "depth_0001.exr").write_bytes(b"fake")
+    entry = CAPTURE.run_passes(spec)["passes"][0]
+    assert entry["status"] == "skipped" and entry["manifest"] is None
+    assert "重新" in entry["reason"]
 
 
 def test_missing_capture_state_leaves_every_pass_skipped(tmp_path):
