@@ -8,6 +8,7 @@ For installation and usage, start with the [English README](../README.md) or [�
 | 要确认的事 | 入口 |
 |---|---|
 | 当前运行路径、模块边界和职责 | [当前架构](architecture.md)、[贡献与验收指南](../CONTRIBUTING.md) |
+| 宿主场景提及与选中查询 | [现行查询入口](宿主集成-接口契约-v2.3增补.md#现行接口)指向实现；[v2.3 推送设计与验收](宿主集成-接口契约-v2.3增补.md)仅是冻结快照 |
 | 当前能力、工具和命令计数 | [生成的 capability lock](../tests/fixtures/capability.lock.json)；不要把历史数值抄成第二份现行口径 |
 | 架构决策和原始测量 | [架构演进账本](../ARCHITECTURE.md)、[公理化设计审计](../AXIOMATIC-AUDIT.md)（含修复前基线） |
 | 审计提出的候选工作 | [待办收益审计](待办收益审计-2026-11-30.md)、[Wave 3 决策备忘](Wave3-剩余三项-决策备忘.md)，以及下方复核示例 |

@@ -59,7 +59,7 @@
 3. `blender_inspect(command="get_addon_info")` → `addon_version=[2,0,0]`、`protocol=12`；
    GUI 路线 `curl http://127.0.0.1:39877/doctor` → `kind=ok`（纯无头路线用 `blender_job(action="submit", kind="headless", …)` + `wait`/`collect` 取产物自证）；
    `blender_op(op="catalog")` → **39 family / 283 op**。
-4. 选中入口：Blender 原生选中 → `N` →「Selection → DSH」→ 发送（多选 / 集合）；编辑模式选点/面、姿态选骨骼也会一起发。
+4. 旧版曾从 Blender 面板推送选中；这个通道后来移除了。升级后请用[现行只读查询或手动 `@` 提及](docs/宿主集成-接口契约-v2.3增补.md#现行接口)。
 5. 新能力（交互式无头、`img_*`、`asm_*`、`blockout`、`visualreport`、`shapesolve`、`eval_run`、强制门等）用
    `blender_op(op="catalog")` 查骨架；除 v3.0 明确移除的 Premium/Tripo 通道外，旧 op 不删除、只增不改。
 
@@ -106,7 +106,7 @@
 
 ## 1. Blender 侧 addon：必须换成 `DSH Blender Bridge` v2.0.0（Blender 4.2 extension）
 
-v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N 面板入口，旧 addon 没有。
+随包 addon 提供场景选中、集合和活动状态的[现行只读查询](docs/宿主集成-接口契约-v2.3增补.md#现行接口)，不再提供旧选中推送。
 3.1 addon 主动连接 Gateway，不再监听 `127.0.0.1:9876`；旧 `MCP for Blender` 仍可能占用该端口，两者不要同时启用。
 
 1. `Edit ▸ Preferences ▸ Add-ons` → 停用旧条目（`MCP for Blender` / `blender_mcp` / `blender_mcp_addon`）。
@@ -119,9 +119,9 @@ v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N
 
 ## 2. DSH 侧：升级插件后必须重启 DSH
 
-- 客户端半边（`@` 提及 + 原生选中桥）是启动时装载的；不重启会继续跑旧 bundle（里面还有已删除的面板）。
+- 客户端半边在启动时装载；重启才会载入新 bundle。
 - 旧「Blender 视口」tab、点击进消息、模型点选工具在 v2.3 全部消失，这是**预期行为**。
-- 选中入口改为：Blender 原生选中 → `N` →「Selection → DSH」→ 发送（多选 / 集合两种模式）。
+- 旧选中推送已经移除；仍可在对话中手动 `@` 提及场景项目，或由模型用[现行只读命令](docs/宿主集成-接口契约-v2.3增补.md#现行接口)查选中。
 - v2.6 升级后同样需要**重启 DSH**；只改后端时重启宿主即可（Gateway 生命周期由宿主管理，没有模型侧 restart 工具）。
 
 ## 2.1 v3.2 行为变化（升级即生效，无需迁移动作）
@@ -197,8 +197,8 @@ v2.3 的原生选中 / 集合 / activity 依赖本仓 addon 的 5 条命令与 N
 ## 5. 历史接口契约
 
 `docs/宿主集成-接口契约.md`、`宿主集成-接口契约-v2.1增补.md`、`v2.2增补.md` 与 TUI 适配文档已删除；
-当前唯一真源是 [`docs/宿主集成-接口契约-v2.3增补.md`](docs/宿主集成-接口契约-v2.3增补.md) —— 该文件顶部有 **v2.6 兼容声明**
-（v2.3 契约仍适用；addon v1.10 / protocol 11；新增 P0–P2 op 见 catalog）。
+[v2.3 宿主集成契约](docs/宿主集成-接口契约-v2.3增补.md)保留旧选中推送设计与验收，仅供历史查证。
+当前集成请从[现行接口](docs/宿主集成-接口契约-v2.3增补.md#现行接口)或[维护者文档入口](docs/README.md)查支持的查询与实现；不要迁移到旧推送路由。
 
 ## 6. addon v1.10 / v1.11 / v2.6 追加（无需迁移动作）
 
