@@ -9,7 +9,9 @@
 
 | 本文档的断言 | 现状 |
 |---|---|
-| 「ownership 每 120 秒无心跳即过期」 | 主 agent **30 min**（`OWNER_TTL_MS = 1_800_000`），subagent **30 s**（`OWNER_STALE_SUBAGENT_MS = 30_000`）；心跳仍是 30 s（`OWNER_HEARTBEAT_MS`）——`runtime/core/sessions/types.ts` |
+| 「ownership 每 120 秒无心跳即过期」 | 主 agent **30 min**（`OWNER_TTL_MS = 1_800_000`），subagent **30 s**（`OWNER_STALE_SUBAGENT_MS = 30_000`），subagent 自己启动的 virtual-gui **5 min**；无后台心跳定时器，也无 `OWNER_HEARTBEAT_MS` 常量——心跳由 attach/claim/heartbeat、会话视图与写授权调用续期。见 `docs/多代理并行分工协议.md` §0.1 与 `runtime/core/sessions/types.ts` |
+| 「另一 DSH 会话必须被拒绝并回 `session_in_use`」 | 现状：**同机**其他 DSH 会话可 attach 成只读 viewer（`is_mine=false`，写入仍需 owner grant）；仅其他主机调用方回 `session_in_use`。这是显式本地信任策略，见 `docs/多代理并行分工协议.md` §0.1 |
+| 「多实例时未指定 instanceId 必须报歧义」 | 现状：隐式解析优先命中唯一的本调用方关联会话（owner / 家族 / 已登记 presence）；无关联时只有恰好一个 ready 实例才回退 unowned 或同机可读会话；候选不唯一或多个 ready 实例无关联返回 `session_ambiguity`（歧义）。见 `docs/多代理并行分工协议.md` §0.1 |
 | 用 `run` 表示作业入口 | `blender_job`（`run` 是 3.1 期的旧名；`action=submit|status|wait|collect|cancel|list|perf|tune`） |
 | `py` / `see` / `op` / `session` 作为工具名 | 公开名是 `blender_py` / `blender_see` / `blender_op` / `blender_session` |
 | `py` 的 `wait_ms` 上限 5 s | **仍成立**（`PY_WAIT_MAX_MS = 5_000`） |

@@ -19,12 +19,12 @@ import { touchAgent } from './presence.js'
 import {
   callerKey,
   fail,
-  inOwnerFamily,
   isMain,
   ownerMatches,
   ownerStale,
   sameHost,
   sessionView,
+  viewerEligible,
 } from './types.js'
 import type {
   CallerIdentity,
@@ -374,7 +374,7 @@ export class SessionLifecycle {
         {},
       )
     if (session.owner && !ownerMatches(session.owner, c)) {
-      if (inOwnerFamily(session.owner, c) || sameHost(session.owner, c)) {
+      if (viewerEligible(session.owner, c)) {
         touchAgent(session, c)
         return { ok: true, session: sessionView(session, c), viewer: true }
       }

@@ -13,9 +13,13 @@ import type { DisplayInstance, DisplayProvider } from '../../display/types.js'
  * Main-agent ownership TTL. A main agent that attaches then waits for a subagent round lost
  * ownership at the old 120 s (status said owner=null while grants still said session_in_use),
  * so it gets 30 min; subagents keep their 30 s window and a same-host main can force-release.
+ *
+ * Ownership is renewed by calls that reach the session (attach/claim/heartbeat, session views,
+ * authorized writes). There is deliberately no Gateway-side heartbeat timer: renewing on a
+ * timer would keep a dead caller's ownership alive forever. The TTL windows are measured
+ * against the last such call.
  */
 export const OWNER_TTL_MS = 1_800_000
-export const OWNER_HEARTBEAT_MS = 30_000
 /**
  * A subagent owner is reclaimed much faster than a main agent: it is short-lived and calls tools
  * continuously, so 30 s of silence means it is gone. One that crashed mid-probe otherwise kept
@@ -388,6 +392,16 @@ export function inOwnerFamily(owner: Owner | null, c: CallerIdentity): boolean {
 /** Reads are cross-visible on the same machine (attributed with owner/is_mine). */
 export function readableBy(owner: Owner | null, c: CallerIdentity): boolean {
   return sameHost(owner, c)
+}
+
+/**
+ * Explicit viewer policy: a live owner may share the session read-only with
+ * same-host callers (and the owner's own family). This is a deliberate local
+ * trust boundary, not a fallback for a failed ownership claim. It grants read
+ * and presence only; writes still require ownership or a covering grant.
+ */
+export function viewerEligible(owner: Owner | null, c: CallerIdentity): boolean {
+  return inOwnerFamily(owner, c) || sameHost(owner, c)
 }
 
 /**

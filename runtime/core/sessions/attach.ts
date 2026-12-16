@@ -1,6 +1,6 @@
 import { touchAgent } from './presence.js'
 import type { CallerIdentity, InstanceRef, SessionRecord, SessionResult } from './types.js'
-import { fail, inOwnerFamily, ownerMatches, ownerOf, ownerStale, sameHost } from './types.js'
+import { fail, ownerMatches, ownerOf, ownerStale, sameHost, viewerEligible } from './types.js'
 
 /**
  * Take ownership of a session that has none, or refresh the heartbeat when the
@@ -72,7 +72,7 @@ export function claimExisting(
     if (!ownerStale(session.owner)) {
       // Field retest: role/parent headers are unreliable; any same-host non-owner may
       // attach as a read-only viewer. Writes still need a covering grant.
-      if (inOwnerFamily(session.owner, c) || sameHost(session.owner, c)) {
+      if (viewerEligible(session.owner, c)) {
         // Subagent of the owner: attach as a viewer. Presence becomes visible to
         // the main agent, but ownership never moves (writes still need a grant).
         touchAgent(session, c)
