@@ -1,5 +1,7 @@
 # AXIOMATIC-AUDIT.md — 第二版公理化设计审计：解耦是否反噬
 
+> **读法**：正文是冻结审计，页首的时效性校正也是当时的补注。查现行架构、生成的能力计数或后续工作，先看 [维护者文档入口](docs/README.md)。
+
 > **状态**：本报告的 P0 反噬已落地**五批**（[CHANGELOG](CHANGELOG.md) 的 `2026-11-30 公理化审计修复第一～五批`；前两批 7 个提交：`8d076be` / `052d580` / `f6c74a2` / `45eb2bc` / `9fe1180` / `13d9924` + 薄路由 port，另见 [ARCHITECTURE §7.12–7.13](ARCHITECTURE.md)）。**D1 值级最深 18 → 14（宿主 15 → 12）；同一张图把 `import type` 也算成边（raw 口径）则是 18 → 21 跳——链上 6 跳是 type-only 边，撑深的那跳是 `runtime/gateway/lifecycle.ts` 第 4 行的 `import type { GatewayApp }`（从该文件起算为 20 跳）。D2 路由平均类型闭包 169 → 18.3（-89%）、D3 barrel 32 → 25、D4 注入宽度 40 → 6**。报告正文保留**修复前**的度量作为基线。
 >
 > **对象**：dsh-blender-plugin @ `67a2c95`（2026-11-30）。上一版审计见 [ARCHITECTURE.md](ARCHITECTURE.md)（基线 `5476cb3`，2026-11-28），本报告**不复述**它，只做三件事：复算它、反驳它、补它没问的那个问题。
