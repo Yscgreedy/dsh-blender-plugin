@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from pathlib import Path
 
 import bpy
 import numpy as np
@@ -168,3 +169,131 @@ def test_render_depth_default_meter_scale(ctx):
 
 def test_render_depth_millimeter_scale(ctx):
     _check_depth_in_meters(ctx, 0.001)
+
+
+def _arm_rerun(ctx, spec, outdir, scale=1.0):
+    # Like separate queue jobs, start from a reopened scene with no DSH-created nodes.
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _build_scene(outdir)
+    scene = bpy.context.scene
+    scene.unit_settings.scale_length = scale
+    if "frames" in spec:
+        scene.frame_start, scene.frame_end = spec["frames"]
+    capture = _load_capture(ctx)
+    plan = capture.prepare_passes(spec)
+    ctx.require("real compositor requested outputs armed",
+                plan.get("ok") is True and all(plan["capture"]["armed"].values()), plan)
+    return capture
+
+
+def _check_pass_receipt(ctx, result, expected):
+    entries = {entry["name"]: entry for entry in result["passes"]}
+    statuses = {name: entry["status"] for name, entry in entries.items()}
+    ctx.require("receipt describes only this capture", statuses == expected, entries)
+    ctx.require("missing pass has no attachment", all(
+        entry["manifest"] is None and entry["reason"] for entry in entries.values() if entry["status"] != "ok"
+    ), entries)
+    with open(result["summary"], encoding="utf-8") as fh:
+        actual = json.load(fh)
+    ctx.require("persisted summary matches receipt", actual["passes"] == result["passes"], actual)
+    latest = Path(result["outdir"]).parent / "passes-manifest.json"
+    if Path(result["summary"]) != latest:
+        ctx.require("latest summary is only a copy of the current capture summary",
+                    latest.read_bytes() == Path(result["summary"]).read_bytes(), latest)
+    return entries
+
+
+def _run_rerun(ctx, spec, outdir, scale=1.0, skip_normal=False):
+    _arm_rerun(ctx, spec, outdir, scale)
+    if skip_normal:
+        scene = bpy.context.scene
+        five_x = bpy.app.version[0] >= 5
+        tree = scene.compositing_node_group if five_x else scene.node_tree
+        nodes = [n for n in tree.nodes if n.bl_idname == "CompositorNodeOutputFile"
+                 and (n.file_name if five_x else n.file_slots[0].path).startswith("normal_")]
+        ctx.require("remove only the armed normal output before real render", len(nodes) == 1, len(nodes))
+        tree.nodes.remove(nodes[0])
+    bpy.ops.render.render(animation=True)
+    # The actual queue executes the pre/post snippets in separate module namespaces.
+    return _load_capture(ctx).run_passes(spec)
+
+
+def test_render_passes_reused_directory_missing_and_then_successful(ctx):
+    outdir = ctx.test_dir / "shared"
+    outdir.mkdir()
+    spec = {"passes": ["depth"], "outdir": str(outdir), "frame": 1}
+    first = _run_rerun(ctx, spec, outdir)
+    depth = _check_pass_receipt(ctx, first, {"depth": "ok"})["depth"]["manifest"]
+    original = Path(depth["path"]).read_bytes()
+    note = outdir / "passes" / "user-note.txt"
+    note.write_text("keep me", encoding="utf-8")
+
+    _arm_rerun(ctx, spec, outdir)
+    missing = _load_capture(ctx).run_passes(spec)
+    _check_pass_receipt(ctx, missing, {"depth": "skipped"})
+    ctx.require("prior pixels and user files remain intact after a missing frame",
+                Path(depth["path"]).read_bytes() == original and note.read_text(encoding="utf-8") == "keep me")
+
+    second = _run_rerun(ctx, spec, outdir, scale=0.01)
+    rerun = _check_pass_receipt(ctx, second, {"depth": "ok"})["depth"]["manifest"]
+    ctx.require("successful same-dir rerun has fresh pixels without rewriting history",
+                rerun["path"] != depth["path"] and Path(depth["path"]).read_bytes() == original
+                and np.isclose(rerun["value_range"][0], depth["value_range"][0] * 0.01, rtol=1e-5),
+                {"first": depth, "current": rerun})
+    ctx.require("history summaries remain available", first["summary"] != second["summary"]
+                and json.loads(Path(first["summary"]).read_text(encoding="utf-8"))["passes"] == first["passes"])
+
+
+def test_render_passes_reused_directory_true_partial(ctx):
+    outdir = ctx.test_dir / "shared"
+    outdir.mkdir()
+    spec = {"passes": ["depth", "normal"], "outdir": str(outdir), "frame": 1}
+    first = _run_rerun(ctx, spec, outdir)
+    previous = _check_pass_receipt(ctx, first, {"depth": "ok", "normal": "ok"})
+    old_normal = Path(previous["normal"]["manifest"]["path"])
+    original = old_normal.read_bytes()
+    rerun = _run_rerun(ctx, spec, outdir, scale=0.01, skip_normal=True)
+    current = _check_pass_receipt(ctx, rerun, {"depth": "ok", "normal": "skipped"})
+    ctx.require("rendition really wrote fresh depth but left prior normal intact",
+                np.isclose(current["depth"]["manifest"]["value_range"][0],
+                           previous["depth"]["manifest"]["value_range"][0] * 0.01, rtol=1e-5)
+                and old_normal.read_bytes() == original)
+
+
+def test_render_passes_ignored_abandoned_raw(ctx):
+    outdir = ctx.test_dir / "shared"
+    outdir.mkdir()
+    spec = {"passes": ["depth"], "outdir": str(outdir), "frame": 1}
+    _arm_rerun(ctx, spec, outdir)
+    bpy.ops.render.render(animation=True)
+    # Simulate a previous job that ended between rendering and finalization.
+    abandoned = next((outdir / "passes").rglob("depth*.exr"))
+    original = abandoned.read_bytes()
+    _arm_rerun(ctx, spec, outdir)
+    _check_pass_receipt(ctx, _load_capture(ctx).run_passes(spec), {"depth": "skipped"})
+    ctx.require("the abandoned capture's EXR was not consumed or removed",
+                abandoned.read_bytes() == original)
+
+
+def test_render_passes_reused_directory_missing_later_frame(ctx):
+    outdir = ctx.test_dir / "shared"
+    outdir.mkdir()
+    spec = {"passes": ["depth"], "outdir": str(outdir), "frames": [1, 2]}
+    first = _run_rerun(ctx, spec, outdir)
+    _check_pass_receipt(ctx, first, {"depth": "ok"})
+    first_dir = Path(first["summary"]).parent
+    first_frame = first_dir / "depth_0001.npy"
+    second_frame = first_dir / "depth_0002.npy"
+    ctx.require("two original frames emitted", first_frame.is_file() and second_frame.is_file())
+    earlier = second_frame.read_bytes()
+
+    _arm_rerun(ctx, spec, outdir)
+    # The prelude still promised frames 1 and 2, but Blender actually writes only frame 1.
+    bpy.context.scene.frame_end = 1
+    bpy.ops.render.render(animation=True)
+    partial = _load_capture(ctx).run_passes(spec)
+    row = _check_pass_receipt(ctx, partial, {"depth": "skipped"})["depth"]
+    current_dir = Path(partial["summary"]).parent
+    ctx.require("the missing later frame is identified and cannot borrow previous pixels",
+                "frame=2" in row["reason"] and (current_dir / "depth_0001.npy").is_file()
+                and not (current_dir / "depth_0002.npy").exists() and second_frame.read_bytes() == earlier, row)

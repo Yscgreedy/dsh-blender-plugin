@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -338,14 +339,15 @@ def test_prepare_passes_arms_view_layer_passes_and_writes_capture_state(tmp_path
     assert [(ob.name, ob.pass_index) for ob in scene.objects if ob.pass_index] == [
         ("Sphere", 2), ("Cube", 1)
     ]
-    state_path = os.path.join(tmp_path, "passes", "capture.json")
+    directory = Path(out["plan"]).parent
+    state_path = directory / "capture.json"
     assert os.path.isfile(state_path)
     with open(state_path, encoding="utf-8") as fh:
         state = json.load(fh)
     assert state["ok"] is True
     assert state["index_map"] == {"1": "Cube", "2": "Sphere"}
     assert set(state["armed"]) == {"depth", "normal", "object_index"}
-    assert os.path.isfile(os.path.join(tmp_path, "passes", "object_index_map.json"))
+    assert (directory / "object_index_map.json").is_file()
     # 4.x 路径：每个 pass 一个 File Output 节点，槽路径带 pass 前缀。
     outputs = [n for kind, n in tree.created if kind == "CompositorNodeOutputFile"]
     assert len(outputs) == 3
@@ -378,11 +380,10 @@ def test_run_passes_saves_npy_and_summary_without_pixel_arrays(tmp_path):
     bpy, scene, vl, tree = _fake_bpy()
     CAPTURE._bpy = lambda: bpy
     try:
-        CAPTURE.prepare_passes(
+        plan = CAPTURE.prepare_passes(
             {"passes": ["depth", "normal", "object_index"], "outdir": str(tmp_path), "frame": 1}
         )
-        raw = os.path.join(tmp_path, "passes", "raw")
-        os.makedirs(raw, exist_ok=True)
+        raw = Path(plan["plan"]).parent / "raw"
         for name in ("depth_0001.exr", "normal_0001.exr", "object_index_0001.exr"):
             with open(os.path.join(raw, name), "wb") as fh:
                 fh.write(b"fake")
@@ -416,17 +417,19 @@ def test_run_passes_saves_npy_and_summary_without_pixel_arrays(tmp_path):
         summary = json.load(fh)
     assert [e["name"] for e in summary["passes"]] == ["depth", "normal", "object_index"]
     assert summary["manifest_fields"][0] == "path"
+    assert summary["passes"] == out["passes"]
+    assert Path(out["summary"]) == Path(plan["plan"]).parent / "passes-manifest.json"
+    assert Path(out["summary"]).read_bytes() == Path(summary_path).read_bytes()
 
 
 def test_run_passes_reports_missing_raw_file_as_skipped_not_ok(tmp_path):
     bpy, scene, vl, tree = _fake_bpy()
     CAPTURE._bpy = lambda: bpy
     try:
-        CAPTURE.prepare_passes(
+        plan = CAPTURE.prepare_passes(
             {"passes": ["depth", "normal"], "outdir": str(tmp_path), "frame": 1}
         )
-        raw = os.path.join(tmp_path, "passes", "raw")
-        os.makedirs(raw, exist_ok=True)
+        raw = Path(plan["plan"]).parent / "raw"
         with open(os.path.join(raw, "depth_0001.exr"), "wb") as fh:
             fh.write(b"fake")
         out = CAPTURE.run_passes(
@@ -447,7 +450,7 @@ def test_malformed_capture_scale_degrades_only_depth(monkeypatch, tmp_path):
     spec = {"passes": ["depth", "normal"], "outdir": str(tmp_path), "frame": 1}
     plan = CAPTURE.prepare_passes(spec)
     assert plan["capture"]["armed"] == {"depth": False, "normal": True}
-    (tmp_path / "passes" / "raw" / "normal_0001.exr").write_bytes(b"fake")
+    (Path(plan["plan"]).parent / "raw" / "normal_0001.exr").write_bytes(b"fake")
     result = CAPTURE.run_passes(spec)
     assert [(row["name"], row["status"]) for row in result["passes"]] == [
         ("depth", "skipped"), ("normal", "ok")
@@ -455,36 +458,48 @@ def test_malformed_capture_scale_degrades_only_depth(monkeypatch, tmp_path):
     assert "比例" in result["passes"][0]["reason"]
 
 
-def test_old_raw_depth_with_missing_scale_cannot_be_labeled_meters(monkeypatch, tmp_path):
+def test_raw_depth_with_missing_scale_cannot_be_labeled_meters(monkeypatch, tmp_path):
     bpy, _scene, _vl, _tree = _fake_bpy()
     monkeypatch.setattr(CAPTURE, "_bpy", lambda: bpy)
     spec = {"passes": ["depth"], "outdir": str(tmp_path), "frame": 1}
-    assert CAPTURE.prepare_passes(spec)["ok"]
-    path = tmp_path / "passes" / "capture.json"
+    plan = CAPTURE.prepare_passes(spec)
+    assert plan["ok"]
+    path = Path(plan["plan"]).parent / "capture.json"
     meta = json.loads(path.read_text(encoding="utf-8"))
     assert meta.pop("depth_meters_per_unit") == 1.0
     path.write_text(json.dumps(meta), encoding="utf-8")
-    (tmp_path / "passes" / "raw" / "depth_0001.exr").write_bytes(b"fake")
+    (path.parent / "raw" / "depth_0001.exr").write_bytes(b"fake")
     entry = CAPTURE.run_passes(spec)["passes"][0]
     assert entry["status"] == "skipped" and entry["manifest"] is None
     assert "重新" in entry["reason"]
 
 
-def test_missing_capture_state_leaves_every_pass_skipped(tmp_path):
-    out = CAPTURE.run_passes({"passes": ["depth"], "outdir": str(tmp_path), "frame": 1})
+@pytest.mark.parametrize("with_broken_capture", [False, True])
+def test_missing_or_bad_capture_never_falls_back_to_legacy_sidecar(monkeypatch, tmp_path, with_broken_capture):
+    bpy, _scene, _vl, _tree = _fake_bpy()
+    monkeypatch.setattr(CAPTURE, "_bpy", lambda: bpy)
+    manifest = CAPTURE._manifest()
+    prior = manifest.save_pass("depth", np.ones((2, 2), dtype=np.float32), str(tmp_path), 1, value_range=[1, 1])
+    old_pixels = Path(prior["path"]).read_bytes()
+    spec = {"passes": ["depth"], "outdir": str(tmp_path), "frame": 1}
+    if with_broken_capture:
+        plan = CAPTURE.prepare_passes(spec)
+        (Path(plan["plan"]).parent / "capture.json").write_text("not valid JSON", encoding="utf-8")
+    out = CAPTURE.run_passes(spec)
+    assert out["capture"]["ok"] is False
     assert out["passes"][0]["status"] == "skipped"
     assert out["passes"][0]["manifest"] is None
+    assert Path(prior["path"]).read_bytes() == old_pixels
 
 
 def test_object_index_without_visible_objects_is_skipped_not_ok(tmp_path):
     bpy, scene, vl, tree = _fake_bpy(objects=[_Obj("Hidden", hide_render=True)])
     CAPTURE._bpy = lambda: bpy
     try:
-        CAPTURE.prepare_passes(
+        plan = CAPTURE.prepare_passes(
             {"passes": ["object_index"], "outdir": str(tmp_path), "frame": 1}
         )
-        raw = os.path.join(tmp_path, "passes", "raw")
-        os.makedirs(raw, exist_ok=True)
+        raw = Path(plan["plan"]).parent / "raw"
         with open(os.path.join(raw, "object_index_0001.exr"), "wb") as fh:
             fh.write(b"fake")
         out = CAPTURE.run_passes(

@@ -8,9 +8,9 @@
     base_path/file_slots，5.x 用 directory/file_name/file_output_items）；
   · 渲染后（PASSES 尾段）：按帧读回原始 EXR，翻成从上到下的 numpy 数组，depth=float32 2D、
     normal=float32 (h,w,3)、object_index=uint32 2D；通过 manifest.save_pass 落 .npy + sidecar，
-    汇总写 passes-manifest.json，最后交给 manifest.run_passes 折成 PASSES 回执（**不含像素数组**）；
+    只用本次捕获结果生成 passes-manifest.json 与 PASSES 回执（**不含像素数组**）；
   · 诚实三态：缺标志 / 缺 socket / 渲染未产出原始文件 / 缺对象映射 → 不写 manifest，
-    collect 报 skipped/error，JS 侧判 degraded。这里绝不自称通过，也不编造空映射或默认值。
+    该通道报 skipped/error，JS 侧判 degraded。历史产物不能代替本次捕获。
 
 位置：passes_impl 子包，不登记 modules.json。顶层只 import numpy/标准库（无 bpy）：
 队列渲染作业按 __file__ 定位 exec，纯函数可直接单测。
@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import types
 
 import numpy as np
@@ -45,6 +46,13 @@ PASS_SOCKETS = {
 # 不参与 Object Index 像素的非几何对象（相机/灯光/空物体等没有可索引表面）。
 NON_RENDERABLE_TYPES = frozenset(("CAMERA", "LIGHT", "EMPTY", "SPEAKER", "LIGHT_PROBE"))
 _MANIFEST_MODULE = "dsh_render_passes_manifest"
+
+# Blender executes the queue's two --python-expr snippets in separate globals,
+# but the same Python process. Do not use an on-disk "latest" pointer as input.
+_STATE_MODULE = "dsh_render_passes_capture_state"
+_ACTIVE_CAPTURES = sys.modules.setdefault(_STATE_MODULE, types.ModuleType(_STATE_MODULE)).__dict__.setdefault(
+    "active", {}
+)
 
 
 def _manifest():
@@ -185,24 +193,19 @@ def finite_range(array):
     return [float(finite.min()), float(finite.max())]
 
 
-def capture_path(outdir):
-    return os.path.join(_manifest().pass_dir(outdir), CAPTURE_FILE)
+def _capture_key(outdir):
+    return os.path.normcase(os.path.realpath(_manifest().pass_dir(outdir)))
 
 
-def raw_dir_of(outdir):
-    return os.path.join(_manifest().pass_dir(outdir), RAW_DIR)
-
-
-def read_capture_meta(outdir):
-    path = capture_path(outdir)
-    if not os.path.exists(path):
-        return None
+def _read_capture_meta(directory):
+    if directory is None:
+        return {}
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(os.path.join(directory, CAPTURE_FILE), encoding="utf-8") as fh:
             data = json.load(fh)
-    except Exception:  # noqa: BLE001 —— 坏 capture.json 等于没武装，交给 collect 报缺
-        return None
-    return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 # ------------------------------------------------------------------ 薄 bpy 包装
@@ -433,17 +436,17 @@ def _assign_pass_indices(objects, mapping):
     return assigned
 
 
-def _arm_capture(spec, plan):
+def _arm_capture(spec, plan, directory):
     manifest = _manifest()
     outdir = spec.get("outdir")
     requested = [str(name) for name in (plan.get("passes") or [])]
     frames = manifest._frames_of(spec)
-    raw_dir = raw_dir_of(outdir)
+    raw_dir = os.path.join(directory, RAW_DIR)
     meta = {
         "ok": False,
         "passes": requested,
         "frames": [frames[0], frames[-1]],
-        "outdir": manifest.pass_dir(outdir),
+        "outdir": directory,
         "raw_dir": raw_dir,
         "index_map": None,
         "armed": {name: False for name in requested},
@@ -465,7 +468,7 @@ def _arm_capture(spec, plan):
         mapping = assign_index_map(names)
         _assign_pass_indices(objects, mapping)
         if mapping:
-            manifest.save_index_map(mapping, outdir)
+            manifest.save_index_map(mapping, outdir, directory=directory)
         meta["index_map"] = mapping
         if "object_index" in requested and not mapping:
             meta["errors"]["object_index"] = "场景没有可见可渲染对象，无法建立 object_index_map"
@@ -490,7 +493,7 @@ def _arm_capture(spec, plan):
         meta["ok"] = False
         meta["error"] = "%s: %s" % (type(exc).__name__, str(exc)[:300])
     try:
-        manifest._write_json(capture_path(outdir), meta)
+        manifest._write_json(os.path.join(directory, CAPTURE_FILE), meta)
     except Exception as exc:  # noqa: BLE001
         meta["ok"] = False
         meta["error"] = "写 capture.json 失败：%s: %s" % (type(exc).__name__, str(exc)[:200])
@@ -522,63 +525,54 @@ def _image_pixels(path):
             pass
 
 
-def _finalize_one(manifest, name, frame, meta, outdir):
-    """把某 pass 某帧的原始 EXR 落成契约产物；返回 None=成功，否则返回可读失败原因。"""
-    if name not in manifest.PASS_NAMES:
-        return None  # 未知 pass 由 manifest.collect 统一报 error
-    armed = meta.get("armed") or {}
-    errors = meta.get("errors") or {}
-    if not armed.get(name):
-        return str(errors.get(name) or "渲染前没有武装该 pass（采集未就绪）")
-    raw_dir = meta.get("raw_dir") or raw_dir_of(outdir)
+def _finalize_one(manifest, name, frame, meta, directory):
+    """把本次捕获的单帧 EXR 落盘；返回 manifest，或可读的缺失/失败原因。"""
+    if not meta.get("ok"):
+        return None, str(meta.get("error") or "本次没有可用的 pass 采集记录，请重新渲染")
+    if not (meta.get("armed") or {}).get(name):
+        errors = meta.get("errors") or {}
+        return None, str(errors.get(name) or "渲染前没有武装该 pass（采集未就绪）")
+    raw_dir = os.path.join(directory, RAW_DIR)
     raw = find_raw_file(raw_dir, name, frame)
     if not raw:
-        return "渲染没有写出 %s 的原始 pass 文件（frame=%s，目录 %s）" % (name, frame, raw_dir)
+        return None, "渲染没有写出 %s 的原始 pass 文件（frame=%s，目录 %s）" % (name, frame, raw_dir)
+    mapping = None
     try:
         pixels = _image_pixels(raw)
         if name == "depth":
             arr = to_depth_array(pixels, meta.get("depth_meters_per_unit"))
-            value_range = finite_range(arr)
-            manifest.save_pass(name, arr, outdir, frame, value_range=value_range, dtype="float32")
         elif name == "normal":
             arr = to_normal_array(pixels)
-            value_range = finite_range(arr)
-            manifest.save_pass(name, arr, outdir, frame, value_range=value_range, dtype="float32")
-        elif name == "object_index":
-            mapping = meta.get("index_map") or manifest._read_index_map(manifest.pass_dir(outdir))
+        else:  # object_index
+            mapping = meta.get("index_map")
             if not mapping:
-                return "object_index 缺 object_index_map（无法把整数像素还原成对象名）"
+                return None, "object_index 缺 object_index_map（无法把整数像素还原成对象名）"
             arr = to_object_index_array(pixels)
-            value_range = finite_range(arr)
-            manifest.save_pass(name, arr, outdir, frame, value_range=value_range,
-                               dtype="uint32", object_index_map=mapping)
-        else:
-            return None
+        saved = manifest.save_pass(name, arr, None, frame, value_range=finite_range(arr),
+                                   object_index_map=mapping, directory=directory)
     except Exception as exc:  # noqa: BLE001 —— 单个坏 pass 不能带走整份回执
-        return "%s: %s" % (type(exc).__name__, str(exc)[:200])
+        return None, "%s: %s" % (type(exc).__name__, str(exc)[:200])
     try:
-        os.remove(raw)
+        os.remove(raw)  # Only remove an EXR from this capture's own directory.
     except OSError:
         pass
-    return None
+    return saved, None
 
 
-def _enrich_reasons(result, diagnostics, meta):
-    errors = meta.get("errors") or {}
-    for entry in result.get("passes") or []:
-        name = str(entry.get("name"))
-        notes = list(diagnostics.get(name) or [])
-        if not notes and name in errors:
-            notes.append(str(errors[name]))
-        if not notes:
-            continue
-        existing = entry.get("reason")
-        extra = "；".join(notes)
-        entry["reason"] = ((str(existing) + "；" + extra).strip("；") if existing else extra)
-    return result
+def _finalize_pass(manifest, name, frames, meta, directory):
+    if name not in manifest.PASS_NAMES:
+        return manifest._entry(name, "error", reason="未知的 pass（允许：%s）" % ", ".join(manifest.PASS_NAMES))
+    problems = []
+    for frame in frames:
+        saved, problem = _finalize_one(manifest, name, frame, meta, directory)
+        if problem:
+            problems.append(problem)
+    if problems:
+        return manifest._entry(name, "skipped", reason="；".join(problems))
+    return manifest._entry(name, "ok", manifest=saved)
 
 
-def _write_summary(outdir, result, meta):
+def _write_summary(directory, latest_dir, result, meta):
     manifest = _manifest()
     summary = {
         "frame": result.get("frame"),
@@ -595,8 +589,14 @@ def _write_summary(outdir, result, meta):
             "error": meta.get("error"),
         },
     }
-    path = os.path.join(manifest.pass_dir(outdir), SUMMARY_FILE)
-    manifest._write_json(path, summary)
+    path = manifest._write_json(os.path.join(directory, SUMMARY_FILE), summary)
+    try:
+        # A private staging path makes the legacy latest-completion index atomic
+        # even if two Blender jobs share the same output directory.
+        index = manifest._write_json(os.path.join(directory, "latest.json"), summary)
+        os.replace(index, os.path.join(latest_dir, SUMMARY_FILE))
+    except OSError as exc:
+        result["latest_summary_error"] = str(exc)
     return path
 
 
@@ -608,10 +608,15 @@ def prepare_passes(spec=None):
     spec = spec or {}
     try:
         manifest = _manifest()
-        plan = manifest.prepare_passes(spec)
+        key = _capture_key(spec.get("outdir"))
+        _ACTIVE_CAPTURES.pop(key, None)  # A failed prepare also supersedes earlier attempts.
+        os.makedirs(key, exist_ok=True)
+        directory = tempfile.mkdtemp(prefix="capture-", dir=key)
+        _ACTIVE_CAPTURES[key] = directory
+        plan = manifest.prepare_passes(spec, directory=directory)
         if not plan.get("ok"):
             return plan
-        meta = _arm_capture(spec, plan)
+        meta = _arm_capture(spec, plan, directory)
         plan["capture"] = {
             "ok": bool(meta.get("ok")),
             "armed": meta.get("armed") or {},
@@ -631,32 +636,29 @@ def run_passes(spec=None):
     spec = spec or {}
     try:
         manifest = _manifest()
-        outdir = spec.get("outdir")
-        meta = read_capture_meta(outdir)
-        if meta is None:
-            return manifest.run_passes(spec)
+        latest_dir = _capture_key(spec.get("outdir"))
+        directory = _ACTIVE_CAPTURES.pop(latest_dir, None)
+        meta = _read_capture_meta(directory)
         requested = [str(name) for name in (spec.get("passes") or [])]
         raw_frames = meta.get("frames")
         if isinstance(raw_frames, (list, tuple)) and len(raw_frames) == 2:
-            frames = manifest._frames_of({"frames": [raw_frames[0], raw_frames[1]]})
+            frames = manifest._frames_of({"frames": raw_frames})
         else:
             frames = manifest._frames_of(spec)
-        diagnostics = {}
-        for name in requested:
-            for frame in frames:
-                problem = _finalize_one(manifest, name, frame, meta, outdir)
-                if problem:
-                    diagnostics.setdefault(name, []).append(problem)
-        effective = dict(spec)
-        effective["frames"] = [frames[0], frames[-1]]
-        if len(frames) == 1:
-            effective["frame"] = frames[0]
-        result = manifest.run_passes(effective)
-        _enrich_reasons(result, diagnostics, meta)
-        try:
-            result["summary"] = _write_summary(outdir, result, meta)
-        except Exception as exc:  # noqa: BLE001
-            result["summary_error"] = "%s: %s" % (type(exc).__name__, str(exc)[:200])
+        result = {
+            "ok": True,
+            "frame": frames[-1],
+            "passes": [_finalize_pass(manifest, name, frames, meta, directory) for name in requested],
+            "object_index_map": meta.get("index_map") or None,
+            "outdir": directory or latest_dir,
+        }
+        if len(frames) > 1:
+            result["frames"] = [frames[0], frames[-1]]
+        if directory is not None:
+            try:
+                result["summary"] = _write_summary(directory, latest_dir, result, meta)
+            except Exception as exc:  # noqa: BLE001
+                result["summary_error"] = str(exc)[:200]
         result["capture"] = {
             "ok": bool(meta.get("ok")),
             "armed": meta.get("armed") or {},

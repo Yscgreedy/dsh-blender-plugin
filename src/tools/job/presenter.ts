@@ -265,6 +265,7 @@ export function formatPasses(parsed: unknown): string[] {
     lines.push(line)
   }
   if (text(evidence.reason)) lines.push('reason   ' + text(evidence.reason))
+  if (text(receipt.summary)) lines.push('manifest ' + text(receipt.summary))
   if (text(receipt.repro)) lines.push('repro    ' + text(receipt.repro))
   return lines
 }
