@@ -78,6 +78,23 @@ def test_selection_payload_shape_caps_and_collection_summary():
         _reset_scene()
 
 
+def test_selection_dimensions_follow_current_scene_units(monkeypatch):
+    obj = _mesh("Part", dimensions=(2.0, 4.0, 6.0))
+    units = SimpleNamespace(scale_length=0.001)
+    monkeypatch.setattr(bpy.context.scene, "unit_settings", units, raising=False)
+    bpy.context.selected_objects = [obj]
+    bpy.context.active_object = obj
+    try:
+        payload = selection.build_selection_payload()
+        assert payload["selection"]["objects"][0]["dimensions_mm"] == [2.0, 4.0, 6.0]
+
+        units.scale_length = 0.01
+        query = selection.SelectionCommands().get_selection()
+        assert query["objects"][0]["dimensions_mm"] == [20.0, 40.0, 60.0]
+    finally:
+        _reset_scene()
+
+
 def test_selection_payload_caps_names_and_marks_truncation():
     objects = [_mesh(f"Obj{i:03d}") for i in range(250)]
     bpy.context.selected_objects = objects

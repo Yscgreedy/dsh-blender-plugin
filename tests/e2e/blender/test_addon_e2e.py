@@ -113,6 +113,13 @@ def test_selection_query_in_live_blender(blender_run):
     assert query["status"] == "success"
     assert query["result"]["count"] >= 1
     assert "Cube" in query["result"]["names"]
+    cube = next(obj for obj in query["result"]["objects"] if obj["name"] == "Cube")
+    assert cube["dimensions_mm"] == [2000.0, 2000.0, 2000.0]
+
+    query_millimeters = detail["selection_query_millimeters"]
+    assert query_millimeters["status"] == "success"
+    cube_mm = next(obj for obj in query_millimeters["result"]["objects"] if obj["name"] == "Cube")
+    assert cube_mm["dimensions_mm"] == [2.0, 2.0, 2.0]
 
 
 def test_pause_gate_and_unknown_command(blender_run):

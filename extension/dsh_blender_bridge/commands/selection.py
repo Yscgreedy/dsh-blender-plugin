@@ -84,15 +84,20 @@ def selection_collection_summary(selected, cap=SELECTION_COLLECTION_ROWS):
 
 
 def _scene_objects_within(selected, cap=SELECTION_PAYLOAD_OBJECTS):
-    """Type + mm dimensions for up to `cap` selected objects."""
+    """Type and physical dimensions in millimeters for up to `cap` selected objects."""
+    scene = getattr(bpy.context, "scene", None)
+    unit_settings = getattr(scene, "unit_settings", None)
+    meters_per_unit = float(getattr(unit_settings, "scale_length", 1.0) or 1.0)
+    millimeters_per_unit = meters_per_unit * 1000.0
+
     objects = []
     for obj in selected[:cap]:
         entry = {"name": obj.name, "type": getattr(obj, "type", "UNKNOWN")}
         try:
             dims = obj.dimensions
-            entry["dimensions_mm"] = [round(float(dims.x) * 1000.0, 1),
-                                      round(float(dims.y) * 1000.0, 1),
-                                      round(float(dims.z) * 1000.0, 1)]
+            entry["dimensions_mm"] = [
+                round(float(value) * millimeters_per_unit, 1) for value in (dims.x, dims.y, dims.z)
+            ]
         except Exception:
             pass
         objects.append(entry)

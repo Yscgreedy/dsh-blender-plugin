@@ -105,8 +105,18 @@ def main():
         if bpy.context.object is not None:
             bpy.context.view_layer.objects.active = bpy.context.object
         query = server.execute_command({"type": "get_selection", "params": {}})
+        units = bpy.context.scene.unit_settings
+        system, scale_length = units.system, units.scale_length
+        try:
+            units.system = "METRIC"
+            units.scale_length = 0.001
+            query_millimeters = server.execute_command({"type": "get_selection", "params": {}})
+        finally:
+            units.scale_length = scale_length
+            units.system = system
         return {
             "selection_query": query,
+            "selection_query_millimeters": query_millimeters,
         }
 
     # 6. Pause gate: writes rejected, reads still served.
