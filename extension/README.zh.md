@@ -41,7 +41,7 @@
 
 ```bash
 node scripts/build-extension.mjs          # 写 extension/dsh_blender_bridge.zip
-node scripts/build-extension.mjs --check  # 只校验现有 zip 清单与版本
+node scripts/build-extension.mjs --check  # 在内存中重建并比对现有 zip，不写入文件
 ```
 
 zip 内只有一个包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`、`LICENSE`、`NOTICE` 与全部 `.py` 模块，不含

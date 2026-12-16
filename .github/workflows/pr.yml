@@ -33,6 +33,8 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+      - name: Verify the committed Blender extension package
+        run: npm run check:extension
       - name: Install dependencies
         run: |
           npm ci --legacy-peer-deps
