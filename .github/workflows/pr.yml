@@ -313,7 +313,9 @@ jobs:
           DSH_BLENDER_EXE: ${{ github.workspace }}/.cache/blender-${{ matrix.blender }}/blender
           TMPDIR: ${{ runner.temp }}
           DSH_T11B_E2E_LOG_DIR: e2e-logs
-        run: npm run test:e2e
+        run: |
+          npm run test:e2e
+          node tests/e2e/queue_headless_exit.mjs
       - name: Upload E2E logs on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

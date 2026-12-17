@@ -351,6 +351,8 @@ export function buildJobArgs(job: JobRecord, tempDir: string): BuiltJobArgs {
     localOp === null ? params : withPreloads(params, localOp.preloads),
     env,
   )
+  // Match render: Blender otherwise prints uncaught Python errors but exits successfully.
+  if (script || scriptFile) args.push('--python-exit-code', '1')
   if (script) {
     const scriptPath = path.join(tempDir, 'job.py')
     const body = prelude.code ? prelude.code + '\n' + script : script

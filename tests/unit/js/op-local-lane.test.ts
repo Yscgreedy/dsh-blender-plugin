@@ -402,6 +402,12 @@ describe('本地车道：op 名 → preload 模块 + Python API 调用', () => {
         }),
         dir,
       )
+      const python = built.args.indexOf('--python')
+      expect(built.args.slice(python - 2, python + 1)).toEqual([
+        '--python-exit-code',
+        '1',
+        '--python',
+      ])
       const pythons = built.args.filter((a, i) => built.args[i - 1] === '--python')
       expect(pythons).toHaveLength(1)
       const body = fs.readFileSync(pythons[0], 'utf8')
