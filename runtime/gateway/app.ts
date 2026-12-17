@@ -21,8 +21,6 @@ import { createSessionEventDispatch } from '../http/trace-session-events.js'
 import { buildAddonEvent, buildJobTransitionEvent, shouldKeepRecord } from '../http/trace-v2.js'
 import { isRecord } from '../foundation/json.js'
 import {
-  defaultTraceConfigFile,
-  defaultTraceDir,
   readTraceConfig,
   resolveTracePolicy,
   toLegacyTraceMode,
@@ -36,6 +34,7 @@ import type {
 } from '../core/sessions/trace-policy.js'
 import type { TraceDispatchTarget, TraceRecorder, TraceSink } from '../http/trace.js'
 import type { SessionTreeTracker } from '../http/trace-tree.js'
+import { traceStorage } from '../http/routes/session/app-trace.js'
 import { createRoutes, CONTRACT_ROUTES } from '../http/routes/index.js'
 import { AddonGateway, GatewayAddonClient, GATEWAY_DEFAULT_PORT } from '../transport/addon-ws.js'
 import type { EngineSurface } from '../core/engine/types.js'
@@ -63,8 +62,9 @@ export interface GatewayAppOptions extends AddonGatewayOptions {
  * 而 createTraceRecorder 对 off 返回 null —— 对象本身存在与否都会变。路由器只认
  * TraceSink（mode 现读、record/flush 转发），所以换 recorder 不需要重建 server。
  */
-function createTraceRuntime(opts: GatewayAppOptions) {
-  const cfgRef = { current: readTraceConfig() }
+function createTraceRuntime(opts: GatewayAppOptions, port: number) {
+  const storage = traceStorage(port)
+  const cfgRef = { current: readTraceConfig(storage.file, storage.fallbackDir) }
   const treeTracker = createSessionTreeTracker()
   const dirWriter = createTraceDirectoryWriter()
   const slot = { current: opts.trace !== undefined ? opts.trace : null }
@@ -83,7 +83,7 @@ function createTraceRuntime(opts: GatewayAppOptions) {
     void dirWriter.writeRecord({ sessionDir, fileName: 'events.jsonl' }, entry)
   }
 
-  return { cfgRef, treeTracker, dirWriter, slot, emitSessionEvent }
+  return { cfgRef, treeTracker, dirWriter, slot, emitSessionEvent, storage }
 }
 
 function installTrace(
@@ -97,7 +97,7 @@ function installTrace(
   const sessionEvents = createSessionEventDispatch({
     write: (target, entry) => dirWriter.writeRecord(target, entry),
   })
-  E.traceControl = makeTraceControl(slot, cfgRef, CFG.workDirWsl, treeTracker)
+  E.traceControl = makeTraceControl(slot, cfgRef, CFG.workDirWsl, treeTracker, rt.storage)
   if (opts.trace !== undefined) {
     return {
       get mode() {
@@ -263,9 +263,8 @@ function makeTraceControl(
   cfgRef: { current: TraceConfigFile },
   workDir: string,
   treeTracker: SessionTreeTracker,
+  { file: configFile, fallbackDir }: ReturnType<typeof traceStorage>,
 ) {
-  const configFile = defaultTraceConfigFile()
-  const fallbackDir = defaultTraceDir()
   const enrichCtx = (ctx: TraceResolveContext = {}): TraceResolveContext => {
     const rawSess = ctx.rootSessionId ? String(ctx.rootSessionId).trim() : ''
     const rootSessionId = rawSess ? treeTracker.rootSessionFor(rawSess) : null
@@ -375,7 +374,7 @@ export function createGatewayApp(opts: GatewayAppOptions = {}): GatewayApp {
   const host = opts.host ?? HOST
   const registryRef: { current: SessionRegistry | null } = { current: null }
   const jobQueueRef: { current: JobQueue | null } = { current: null }
-  const traceRt = createTraceRuntime(opts)
+  const traceRt = createTraceRuntime(opts, port)
   const addonGateway = new AddonGateway({
     ...opts,
     onEvent: addonEventSink(opts, registryRef, traceRt),

@@ -8,6 +8,7 @@ import {
   noteGatewayRestartSuccess,
   resetGatewayRestartBudget,
 } from '../../../src/host/backend/restart.js'
+import * as backend from '../../../src/host/backend/index.js'
 import { startGatewayWatchdog } from '../../../src/host/backend/watchdog'
 import {
   publishPresence,
@@ -65,6 +66,7 @@ describe('shared Gateway watchdog', () => {
 
   afterEach(() => {
     while (disposers.length) disposers.pop()?.()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -76,6 +78,19 @@ describe('shared Gateway watchdog', () => {
     stop()
     stop()
     expect(clearSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('only touches the child handle when port-level recovery is disabled', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(backend, 'probe').mockResolvedValue(false)
+    vi.spyOn(backend, 'ensureBackend').mockResolvedValue(false)
+    const held = vi.spyOn(backend, 'killChildHandle').mockReturnValue(false)
+    const byPort = vi.spyOn(backend, 'killBackendByCmd').mockReturnValue([])
+    disposers.push(startGatewayWatchdog(39888, { intervalMs: 100, ownChildOnly: true }))
+    await vi.advanceTimersByTimeAsync(201)
+    expect(held).toHaveBeenCalledOnce()
+    expect(byPort).not.toHaveBeenCalled()
+    resetGatewayRestartBudget()
   })
 
   it('unrefs the interval only when asked, so one-shot CLIs can exit', async () => {

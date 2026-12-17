@@ -3,7 +3,9 @@ import presenter from '../../src/client/panel-model.js'
 
 const root = document.getElementById('root')
 const app = new App({ name: 'Blender 会话', version: __PLUGIN_VERSION__ }, {})
-let polling = false
+let poll
+let saving = false
+let saveMessage = ''
 
 function esc(value) {
   return String(value ?? '—')
@@ -63,7 +65,7 @@ function requests(view, policy) {
         <span class="muted">策略：${policy ? esc(view.policyLabel) : '未知'}${view.policy.locked ? ' · 已锁定' : ''}</span>
       </div>
       ${cards}
-      <div class="muted">在原生 DSH 会话面板或现有本地人工批准流程处理；Antigravity 此处只读。</div>
+      <div class="muted">在原生 DSH 会话面板或现有本地人工批准流程处理；Antigravity 不处理人工批准。</div>
     </div>`
 }
 
@@ -103,21 +105,62 @@ function scopeLabel(scope) {
   )
 }
 
-function traceSettings(view, trace) {
+function selectTrace(scope, field, current, values, label) {
+  const options = Object.entries(values)
+    .map(
+      ([value, label]) =>
+        `<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`,
+    )
+    .join('')
+  return `<select aria-label="${label}" data-scope="${scope}" data-field="${field}">${options}</select>`
+}
+
+function traceRow(scope, label, scopeConfig, editable, available) {
+  let controls = available ? scopeLabel(scopeConfig) : '未指定'
+  if (available && editable) {
+    const levels = {
+      ...(scope === 'global' ? {} : { inherit: '继承' }),
+      off: 'off',
+      metrics: 'metrics',
+      diagnostic: 'diagnostic',
+      full: 'full',
+    }
+    const filters = {
+      ...(scope === 'global' ? {} : { inherit: '继承' }),
+      false: '全部',
+      true: '仅异常',
+    }
+    const errors = scopeConfig?.errorsOnly
+    controls =
+      selectTrace(scope, 'level', scopeConfig?.level || 'inherit', levels, label + ' Trace 级别') +
+      selectTrace(
+        scope,
+        'errorsOnly',
+        errors == null ? 'inherit' : String(errors),
+        filters,
+        label + ' Trace 过滤',
+      )
+  }
+  return `<tr><th>${label}</th><td>${controls}</td></tr>`
+}
+
+function traceSettings(view, trace, desktopTrace) {
   if (!trace) return '<div class="card">Trace 状态不可用</div>'
   const { config, effectiveLabel, wired } = view.trace
+  const editable = wired && desktopTrace === 'editable'
   return `<div class="card">
     <div class="row">
-      <div class="title">Trace · 只读</div>
+      <div class="title">Trace · ${editable ? '可编辑' : '只读'}</div>
       <span class="badge">${wired ? esc(effectiveLabel) : '控制器未接入'}</span>
     </div>
-    <table>
-      <tbody>
-        <tr><th>本会话</th><td>${scopeLabel(config.session)}</td></tr>
-        <tr><th>本工作区</th><td>${trace.hasWorkspace ? scopeLabel(config.workspace) : '未指定'}</td></tr>
-        <tr><th>全局</th><td>${scopeLabel(config.global)}</td></tr>
-      </tbody>
-    </table>
+    <table><tbody>
+      ${traceRow('session', '本会话', config.session, editable, true)}
+      ${traceRow('workspace', '本工作区', config.workspace, editable, trace.hasWorkspace)}
+      ${traceRow('global', '全局', config.global, editable, true)}
+    </tbody></table>
+    ${editable ? '<div class="muted">更改立即生效；全局设置影响此 Gateway。</div>' : ''}
+    ${desktopTrace === 'other-gateway' ? '<div class="muted">当前 Gateway 未授权此 Desktop 进程编辑。</div>' : ''}
+    <div class="muted" role="status">${esc(saveMessage)}</div>
   </div>`
 }
 
@@ -129,21 +172,51 @@ function render(state) {
     (view
       ? requests(view, panel.policy) +
         sessions(view, panel.resources) +
-        traceSettings(view, panel.trace)
+        traceSettings(view, panel.trace, state.desktopTrace)
       : '<div class="banner-err">暂时无法读取会话状态，待批准数量未知。</div>')
   document.getElementById('btn-refresh').addEventListener('click', refreshState)
 }
 
-async function refreshState() {
-  if (polling) return
-  polling = true
+root.addEventListener('change', async (event) => {
+  const control = event.target
+  const { scope, field } = control.dataset || {}
+  if (!scope || saving) return
+  saving = true
+  for (const select of root.querySelectorAll('select[data-scope]')) select.disabled = true
+  try {
+    const value =
+      field === 'level'
+        ? control.value
+        : control.value === 'inherit'
+          ? null
+          : control.value === 'true'
+    const result = await app.callServerTool({
+      name: 'blender_panel_trace_configure',
+      arguments: { scope, [field]: value },
+    })
+    saveMessage = result?.content?.[0]?.text || '没有收到 Trace 配置回执。'
+  } catch {
+    saveMessage = '未能确认 Trace 设置是否更新。'
+  } finally {
+    await poll
+    saving = false
+    void refreshState()
+  }
+})
+
+function refreshState() {
+  if (poll || saving) return
+  poll = readState().finally(() => {
+    poll = undefined
+  })
+}
+
+async function readState() {
   try {
     const result = await app.callServerTool({ name: 'blender_panel_state', arguments: {} })
-    render(result?.isError ? null : result?.structuredContent)
+    if (!saving) render(result?.isError ? null : result?.structuredContent)
   } catch {
-    render(null)
-  } finally {
-    polling = false
+    if (!saving) render(null)
   }
 }
 
@@ -159,7 +232,9 @@ async function boot() {
   await app.connect()
   applyContext(app.getHostContext())
   void refreshState()
-  setInterval(refreshState, 3000)
+  setInterval(() => {
+    if (!document.activeElement?.matches('select[data-scope]')) void refreshState()
+  }, 3000)
 }
 
 void boot().catch(() => render(null))

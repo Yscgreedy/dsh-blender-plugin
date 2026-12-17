@@ -2,6 +2,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { HttpRouteDeps } from '../deps.js'
 import { currentCaller } from '../../caller.js'
+import { appTraceConfig } from './app-trace.js'
 import { dispatchSessionAction } from './api.js'
 import type { SessionControl } from './api.js'
 import { buildReloadReport, drainGateway } from './control.js'
@@ -180,6 +181,11 @@ export function createLeaseHandler(E: HttpRouteDeps) {
     }
     const get = req.method === 'GET' || req.method === 'HEAD'
     const payload = await leasePayload(E, req)
+    const appConfig = appTraceConfig(req, payload, control.trace)
+    if (appConfig) {
+      E.json(res, appConfig.status, appConfig.body)
+      return
+    }
     const action = typeof payload.action === 'string' ? payload.action : ''
     if (action) {
       if (get && !CONSENT_HTTP_ACTIONS.has(action)) return void refuseGet(E, res, payload)

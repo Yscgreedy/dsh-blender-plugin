@@ -30,6 +30,7 @@ export interface GatewayBootstrapOptions {
 export interface GatewayWatchdogOptions {
   intervalMs?: number
   unrefTimer?: boolean
+  ownChildOnly?: boolean
 }
 
 export interface GatewayLifecycleOptions {
@@ -38,6 +39,7 @@ export interface GatewayLifecycleOptions {
   consentMode?: string
   refreshManifest?: boolean
   unrefTimer?: boolean
+  ownChildOnly?: boolean
 }
 
 async function killStaleBackend(port: number): Promise<void> {
@@ -95,7 +97,8 @@ export function startGatewayWatchdog(port: number, opts: GatewayWatchdogOptions 
         probeMisses += 1
         if (probeMisses >= 2) {
           probeMisses = 0
-          await killStaleBackend(port)
+          if (opts.ownChildOnly) killChildHandle()
+          else await killStaleBackend(port)
         }
         if (!canRestartGateway()) return
         if (await ensureBackend(port)) noteGatewayRestartSuccess()
@@ -118,7 +121,10 @@ export function createGatewayLifecycle(opts: GatewayLifecycleOptions): { stop():
     autoStart: opts.autoStart ?? true,
     refreshManifest: opts.refreshManifest ?? true,
   })
-  const stopWatchdog = startGatewayWatchdog(opts.port, { unrefTimer: opts.unrefTimer ?? true })
+  const stopWatchdog = startGatewayWatchdog(opts.port, {
+    unrefTimer: opts.unrefTimer ?? true,
+    ownChildOnly: opts.ownChildOnly,
+  })
   let stopped = false
   return {
     stop() {

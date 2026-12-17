@@ -13,6 +13,8 @@ import { startFakeBackend } from '../tests/helpers/fake-backend.mjs'
 import './panel/panel.test.mjs'
 
 const entry = fileURLToPath(new URL('./mcp-server.mjs', import.meta.url))
+const traceTool = 'blender_panel_trace_configure'
+const desktopConfig = '--profile=antigravity-desktop-config'
 const panelUri = 'ui://dsh-blender/panel.html'
 const appCapabilities = {
   extensions: {
@@ -47,11 +49,12 @@ async function connect(t, args, capabilities, env = {}) {
   return { client, gateway, pid: transport.pid }
 }
 
-async function verifyReadOnlyPanelBoundary(client, gateway) {
+async function verifyReadOnlyPanelBoundary(client, gateway, editTrace = false) {
   for (const [name, args] of [
     ['blender_panel_decide', { action: 'consent_deny', requestId: 'fixture' }],
     ['blender_panel_policy', { mode: 'deny' }],
     ['blender_panel_trace', { level: 'off', scope: 'session' }],
+    ...(!editTrace ? [[traceTool, { scope: 'session', level: 'off' }]] : []),
     ['blender_panel_lock', { scopes: 'exclusive' }],
     ['blender_panel_unlock', { scopes: 'exclusive' }],
   ]) {
@@ -237,4 +240,41 @@ test('an unknown profile never falls back to the panel', () => {
   })
   assert.equal(child.status, 2)
   assert.match(child.stderr, /profile/)
+})
+
+test('Desktop opt-in without the actual Apps negotiation cannot edit Trace', async (t) => {
+  const { client, gateway } = await connect(t, [desktopConfig], {
+    extensions: { 'io.modelcontextprotocol/ui': {} },
+  })
+  await verifyReadOnlyPanelBoundary(client, gateway)
+  assert.ok(!(await client.listTools()).tools.some(({ name }) => name === traceTool))
+})
+
+test('negotiated Desktop opt-in offers only Trace controls and trusts the owned Gateway', async (t) => {
+  const { client, gateway } = await connect(t, [desktopConfig], appCapabilities)
+  await verifyReadOnlyPanelBoundary(client, gateway, true)
+  const tool = (await client.listTools()).tools.find(({ name }) => name === traceTool)
+  assert.deepEqual(tool._meta.ui.visibility, ['app'])
+  const callTrace = (args) => client.callTool({ name: traceTool, arguments: args })
+  for (const target of ['target', 'dir', 'action', 'workspace', 'mode']) {
+    assert.equal(
+      (await callTrace({ scope: 'session', level: 'metrics', [target]: 'untrusted' })).isError,
+      true,
+    )
+  }
+  assert.equal(gateway.requests.length, 0)
+
+  gateway.setHandler('POST /lease', (_, req) => {
+    assert.match(req.headers['x-dsh-app-trace-key'], /^[a-f0-9]{64}$/)
+    assert.equal(req.headers['x-dsh-session-id'], 'app-session')
+    return { status: 403, body: JSON.stringify({ ok: false }) }
+  })
+  const result = await callTrace({ scope: 'session', level: 'metrics' })
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /当前 Gateway 不属于/)
+  assert.deepEqual(gateway.requests[0].body, {
+    action: 'mcp_app_trace_set',
+    scope: 'session',
+    level: 'metrics',
+  })
 })

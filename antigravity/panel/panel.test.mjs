@@ -157,7 +157,9 @@ async function openApp(t, state) {
             hostCapabilities: { serverTools: {} },
             hostContext: {},
           }
-        : state
+        : params?.name === 'blender_panel_trace_configure'
+          ? { content: [{ type: 'text', text: 'Trace 配置已更新。' }] }
+          : state
     queueMicrotask(() =>
       window.dispatchEvent(
         new window.MessageEvent('message', {
@@ -174,3 +176,22 @@ async function openApp(t, state) {
   await new Promise((resolve) => setImmediate(resolve))
   return { window, calls }
 }
+
+test('editable App renders scoped selectors and sends only the selected field', async (t) => {
+  const gateway = await startFakeBackend()
+  t.after(() => gateway.close())
+  gateway.setHandler('GET /lease', () => json(consentBook()))
+  const state = await callPanelTool(gateway.port, 'blender_panel_state', {}, caller)
+  state.structuredContent.desktopTrace = 'editable'
+  const { window, calls } = await openApp(t, state)
+  const select = window.document.querySelector('select[data-scope="session"][data-field="level"]')
+  assert.equal(select.value, 'inherit')
+  select.value = 'metrics'
+  select.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].params)), {
+    name: 'blender_panel_trace_configure',
+    arguments: { scope: 'session', level: 'metrics' },
+  })
+  assert.match(window.document.body.textContent, /Trace 配置已更新/)
+})
