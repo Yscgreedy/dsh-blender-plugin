@@ -3,7 +3,7 @@
  * E2E: real Blender through the job queue (6.13/6.14 render camera animation part).
  *
  * Not part of unit/integration: every job below starts a real Blender process.
- * Run with DSH_BLENDER_EXE pointing at Blender 4.2.x. Without a discoverable
+ * Run with DSH_BLENDER_EXE pointing at a supported Blender binary. Without a discoverable
  * Blender the script prints SKIP and exits 0, so a machine without Blender does
  * not report a false product failure.
  */
@@ -31,6 +31,12 @@ if (!exe || !existsSync(exe)) {
   console.log('SKIP queue Blender E2E: no DSH_BLENDER_EXE / discovered blender executable')
   process.exit(0)
 }
+
+const selectedVersion = execFileSync(exe, ['--version'], { encoding: 'utf8' }).match(
+  /^Blender (\d+\.\d+\.\d+)/m,
+)?.[1]
+if (!selectedVersion)
+  throw new Error('Could not read the version of the selected Blender executable')
 
 const caller = { hostId: 'e2e', dshSessionId: 'e2e', agentId: 'e2e-main', role: 'main' }
 const queue = new JobQueue({
@@ -101,7 +107,8 @@ const headlessState = queue.status(headless.id)
 check(
   'headless returns the HEADLESS json result',
   headlessState.state === 'completed' &&
-    String(headlessState.result?.parsed?.version || '').startsWith('4.2.'),
+    String(headlessState.result?.parsed?.version || '').match(/^(\d+\.\d+\.\d+)/)?.[1] ===
+      selectedVersion,
   JSON.stringify(headlessState.result?.parsed || null),
 )
 
