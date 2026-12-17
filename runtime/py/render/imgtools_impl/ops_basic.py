@@ -172,15 +172,44 @@ def img_annotate(path, lines=None, boxes=None, crosses=None, grid=None, out=None
                "note": "图上看颜色、数字看 legend；比例线建议按参考图的已知尺寸放置"})
 
 
-def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False):
+def _diff_hotspot(exclusive, box, path, shape, side):
+    h, w = exclusive.shape
+    rows, cols = np.arange(0, h, 160), np.arange(0, w, 160)
+    counts = np.add.reduceat(np.add.reduceat(exclusive, rows, axis=0), cols, axis=1)
+    row, col = np.unravel_index(counts.argmax(), counts.shape)
+    y0, x0 = int(rows[row]), int(cols[col])
+    ys, xs = np.nonzero(exclusive[y0:y0 + 160, x0:x0 + 160])
+    if not len(xs):
+        return None
+    center = int(np.argmin((xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2))
+    x = int(xs[center]) + x0 + box[0]
+    y = int(ys[center]) + y0 + box[1]
+    height, width = shape[:2]
+    crop_w, crop_h = min(320, width), min(320, height)
+    crop_x = min(max(0, x - crop_w // 2), width - crop_w)
+    crop_y = min(max(0, y - crop_h // 2), height - crop_h)
+    return {"side": side, "point_px": [x, y], "tile_exclusive_px": len(xs),
+            "next": {"op": "img_crop", "args": {"path": path, "x": crop_x, "y": crop_y,
+                     "w": crop_w, "h": crop_h, "scale": 1.0}}}
+
+
+def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou=None):
     """两张图的轮廓差分：IoU + 各自独有像素 + 剖面差 + 红蓝叠加图（模型对"哪里多/少"远比"像不像"敏感）。"""
+    if min_iou is not None and (type(min_iou) not in (int, float) or not 0 <= min_iou <= 1):
+        raise ValueError("min_iou must be a number in [0, 1]")
     aa, pa = _load(a)
     ab, pb = _load(b)
     ma = _mask_of(aa, invert=invert_a)
     mb = _mask_of(ab, invert=invert_b)
+    unresolved = []
+    if min_iou is not None:
+        unresolved = [side for side, mask in (("a", ma), ("b", mb))
+                      if not np.any(mask) or np.all(mask)]
+    box_a = box_b = (0, 0)
     if align:
         ba, bb2 = _bbox(ma), _bbox(mb)
         if ba and bb2:
+            box_a, box_b = ba, bb2
             ma = ma[ba[1]:ba[1] + ba[3], ba[0]:ba[0] + ba[2]]
             mb = mb[bb2[1]:bb2[1] + bb2[3], bb2[0]:bb2[0] + bb2[2]]
     H = max(ma.shape[0], mb.shape[0]); W = max(ma.shape[1], mb.shape[1])
@@ -200,7 +229,7 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False):
     over[:, :, 2] = np.where(A & B, 0.30, 0.0) + np.where(B & ~A, 1.0, 0.0)
     outp = out or (os.path.splitext(pa)[0] + "_vs_" + os.path.splitext(os.path.basename(pb))[0] + "_diff.png")
     saved = _save(over, outp)
-    return _j({"ok": True, "a": pa, "b": pb, "aligned_bbox": bool(align), "size": [W, H],
+    result = {"ok": True, "a": pa, "b": pb, "aligned_bbox": bool(align), "size": [W, H],
                "iou": (round(float(iou), 4) if iou is not None else None),
                "intersection_px": inter, "union_px": union, "a_only_px": a_only, "b_only_px": b_only,
                "worst_columns": [{"x": int(i), "delta": round(float(col_a[i] - col_b[i]), 4)}
@@ -209,7 +238,26 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False):
                               for i in np.argsort(-np.abs(row_a - row_b))[:5]],
                "out": saved,
                "legend": {"white/gray": "重合", "red": "A 独有（多了）", "blue": "B 独有（少了）"},
-               "note": "IoU 与像素数都是数字判据；叠加图给「哪里不一样」；对齐是按各自轮廓 bbox 归一"})
+               "note": "IoU 与像素数都是数字判据；叠加图给「哪里不一样」；对齐是按各自轮廓 bbox 归一"}
+    if min_iou is not None:
+        measured_iou = None if unresolved else iou
+        verdict = "degraded" if measured_iou is None else ("pass" if measured_iou >= min_iou else "fail")
+        hotspots = []
+        if verdict == "fail":
+            for side, count, exclusive, box, path, image in (
+                ("a", a_only, A & ~B, box_a, pa, aa),
+                ("b", b_only, B & ~A, box_b, pb, ab),
+            ):
+                if count:
+                    hotspot = _diff_hotspot(exclusive, box, path, image.shape, side)
+                    if hotspot is not None:
+                        hotspots.append(hotspot)
+        result.update(verdict=verdict, min_iou=min_iou, measured_iou=measured_iou, hotspots=hotspots)
+        if unresolved:
+            result.update(verdict_reason="unresolved_silhouette", unresolved_silhouettes=unresolved)
+        elif measured_iou is None:
+            result["verdict_reason"] = "empty_foreground_union"
+    return _j(result)
 
 def img_rectify(path=None, quad=None, out=None, out_w=None, out_h=None, aspect=None,
                 known_w_mm=None, invert=False, threshold=None):

@@ -255,7 +255,7 @@ def img_help():
             "img_scan": "只读：轮廓 bbox / 长宽比 / 填充率 / 主轴角 / 主要直线角度 / ROI 前景率 / 指定点取色",
             "img_crop": "ROI 裁剪 + 上采样落盘（一次只看一块，尽量占满视觉输入）",
             "img_annotate": "把线/框/十字/网格画回图（颜色看图、数字看 legend）",
-            "img_diff": "两张图轮廓差分：IoU + a_only/b_only + 剖面差 + 红蓝叠加图",
+            "img_diff": "两张图轮廓差分：IoU + a_only/b_only + 剖面差 + 红蓝叠加图；可选 min_iou，无法分出前景时标 degraded，失败时最多给两处原图 ROI 和 scale=1 的 img_crop 参数",
             "img_digest": "v2 主力：一次给轮廓/对称/直线/Hough/孔圆/比例尺/可读性 + 原生裁剪 + 标注总图 + verdict（ready_for_spec|needs_scale|needs_views|unreadable|degraded）；无 known_len 时 mm 全 null",
             "img_probe": "v2 按需量测（读缓存快）：scan_y/scan_x 亚像素边缘与多段、circle/holes 圆孔、distance 两点距离、profile 剖面",
             "img_measure": "v2：像素→mm 并和期望值比，回 rows[{key,value_mm,expect_mm,delta_mm,delta_pct,verdict}]",
