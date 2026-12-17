@@ -25,6 +25,17 @@ in a fixture, and assertions are explicit (no retrying to hide flakes).
 
 Run: `npm run test:integration`.
 
+## Release artifact parity
+
+Run `npm run build`, then `npm run test:release-parity`. The release gate imports the emitted
+JavaScript in a separate plain Node process and compares the facade, catalogs, routes and
+representative tool responses with current TypeScript source and the checked-in release contracts.
+It neither builds nor falls back to source if an output is missing.
+
+`npm run test:parity` remains the historical TypeScript-migration diagnostic against its
+pre-TypeScript Git baseline. The v4 tool and route contracts deliberately differ from that
+baseline; the current release gate does not require the historical object.
+
 ## End-to-end
 
 `tests/e2e/blender` and `tests/e2e/gui`.

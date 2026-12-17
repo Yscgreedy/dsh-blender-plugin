@@ -154,6 +154,7 @@
     "build:runtime": "node scripts/build.mjs runtime",
     "typecheck:runtime": "node scripts/typecheck.mjs -p tsconfig.runtime.json",
     "test:parity": "node scripts/check-parity.mjs",
+    "test:release-parity": "vitest run --config tests/release-parity/vitest.config.ts",
     "smoke:install": "node scripts/install-smoke.mjs",
     "test:e2e": "node scripts/test.mjs e2e",
     "test:e2e:win-helper": "node tests/e2e/win_hidden_desktop.mjs",
