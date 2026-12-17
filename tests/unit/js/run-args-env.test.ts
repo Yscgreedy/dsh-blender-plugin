@@ -109,6 +109,13 @@ describe('headless 作业前导（R3）', () => {
     const scriptPath = path.join(dir, 'probe.py').split(path.sep).join('/')
     fs.writeFileSync(scriptPath, 'print("probe")\n')
     const built = buildJobArgs(record('headless', { script_file: scriptPath, preload: 'geo' }), dir)
+    const python = built.args.indexOf('--python')
+    expect(built.args.slice(python - 2, python + 1)).toEqual([
+      '--python-exit-code',
+      '1',
+      '--python',
+    ])
+    expect(python).toBeLessThan(built.args.indexOf('--'))
     const pythons = built.args.filter((a, i) => built.args[i - 1] === '--python')
     expect(pythons).toEqual([path.join(dir, 'job.py')])
     const body = fs.readFileSync(pythons[0], 'utf8')

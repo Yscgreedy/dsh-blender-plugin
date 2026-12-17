@@ -331,8 +331,6 @@ export function buildJobArgs(job: JobRecord, tempDir: string): BuiltJobArgs {
       bootstrap: false,
     }
   }
-  // 痛点2：.blend 也必须在起进程之前存在。旧行为是把相对路径原样交给 Blender，
-  // 等它报 "Cannot read file" —— 一次 1.3 s 的进程白烧，而且回执只说 Blender exit 1。
   const rawFile = asString(params.file)
   const file = rawFile ? resolveExistingInput(rawFile, jobPathBases(params), 'file') : rawFile
   const args: string[] = []
@@ -351,6 +349,8 @@ export function buildJobArgs(job: JobRecord, tempDir: string): BuiltJobArgs {
     localOp === null ? params : withPreloads(params, localOp.preloads),
     env,
   )
+  // Match render: Blender otherwise prints uncaught Python errors but exits successfully.
+  if (script || scriptFile) args.push('--python-exit-code', '1')
   if (script) {
     const scriptPath = path.join(tempDir, 'job.py')
     const body = prelude.code ? prelude.code + '\n' + script : script
