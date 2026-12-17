@@ -15,7 +15,8 @@
  *   - output image is a real PNG (magic bytes), not an empty response.
  *
  * Run with DSH_BLENDER_EXE pointing at Blender 4.2.x. Without Blender the
- * script prints SKIP and exits 0.
+ * script prints SKIP and exits 0. Set DSH_SEE_REQUIRE_DIRECT=1 to require
+ * direct offscreen capture for current and active camera, with no skip.
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -28,6 +29,7 @@ const root = path.resolve(import.meta.dirname, '..', '..')
 const workDir =
   process.env.DSH_BLENDER_WORKDIR ||
   path.join(os.tmpdir(), 'dsh-see-modes-e2e-' + String(process.pid))
+const requireDirect = process.env.DSH_SEE_REQUIRE_DIRECT === '1'
 const zip = path.join(root, 'extension', 'dsh_blender_bridge.zip')
 const userScripts = path.join(workDir, 'user_scripts')
 const userExtensions = path.join(workDir, 'user_extensions')
@@ -45,11 +47,11 @@ const { CFG } = await import('../../lib/runtime/config.js')
 const exe = process.env.DSH_BLENDER_EXE || CFG.blenderExe
 if (!exe || !existsSync(exe)) {
   console.log('SKIP see modes E2E: no DSH_BLENDER_EXE / discovered blender executable')
-  process.exit(0)
+  process.exit(requireDirect ? 1 : 0)
 }
 if (!existsSync(zip)) {
   console.log('SKIP see modes E2E: extension zip missing (run npm run build:extension)')
-  process.exit(0)
+  process.exit(requireDirect ? 1 : 0)
 }
 
 const checks = []
@@ -271,18 +273,42 @@ async function capture(body) {
   return { status: response.status, bytes, meta, error: errorBody }
 }
 
+function capturePath(meta, requestedMode) {
+  if (!meta) return 'invalid'
+  if (meta.mode === requestedMode && meta.fallback_from === null) return 'direct'
+  if (
+    meta.mode === 'render' &&
+    meta.verdict === 'degraded' &&
+    typeof meta.fallback_from === 'string' &&
+    meta.fallback_from.trim() &&
+    meta.framing_inverse === 'ok'
+  ) {
+    return 'fallback'
+  }
+  return 'invalid'
+}
+
+function acceptsCapturePath(actualPath) {
+  return actualPath === 'direct' || (!requireDirect && actualPath === 'fallback')
+}
+
 const current = await capture({ mode: 'current', width: 1024, height: 576 })
+const currentPath = capturePath(current.meta, 'current')
 check(
   'mode=current returns a PNG with the 16:9 tier',
   current.status === 200 &&
     current.bytes.subarray(0, 4).toString('hex') === '89504e47' &&
     current.meta &&
-    current.meta.mode === 'current' &&
+    acceptsCapturePath(currentPath) &&
     current.meta.width === 1024 &&
     current.meta.height === 576,
   current.meta
     ? JSON.stringify({
         mode: current.meta.mode,
+        capture_path: currentPath,
+        verdict: current.meta.verdict,
+        fallback_from: current.meta.fallback_from,
+        framing_inverse: current.meta.framing_inverse,
         width: current.meta.width,
         height: current.meta.height,
         bytes: current.bytes.length,
@@ -301,17 +327,22 @@ check(
 )
 
 const camera = await capture({ mode: 'camera', max_size: 1024 })
+const cameraPath = capturePath(camera.meta, 'camera')
 const ratio = camera.meta ? (camera.meta.width * 9) / (camera.meta.height * 16) : 0
 check(
   'mode=camera returns a PNG at the render aspect ratio',
   camera.status === 200 &&
     camera.bytes.subarray(0, 4).toString('hex') === '89504e47' &&
     camera.meta &&
-    camera.meta.mode === 'camera' &&
+    acceptsCapturePath(cameraPath) &&
     Math.abs(ratio - 1) < 0.02,
   camera.meta
     ? JSON.stringify({
         mode: camera.meta.mode,
+        capture_path: cameraPath,
+        verdict: camera.meta.verdict,
+        fallback_from: camera.meta.fallback_from,
+        framing_inverse: camera.meta.framing_inverse,
         camera: camera.meta.camera,
         frame: camera.meta.frame,
         width: camera.meta.width,
@@ -446,6 +477,8 @@ const failed = checks.filter((c) => !c.ok)
 const report = {
   ok: failed.length === 0,
   checks,
+  requireDirect,
+  capturePaths: { current: currentPath, camera: cameraPath },
   gatewayPort,
   blenderExe: exe,
   blenderPid,
