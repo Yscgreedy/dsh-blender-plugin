@@ -17,7 +17,7 @@
 | 安装包 / 模块名 | `dsh_blender_bridge.zip`（包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`） / `dsh_blender_bridge` |
 | 源码目录 | `extension/dsh_blender_bridge/`（`__init__.py` 为入口，子包 `commands/`、`recorders/`、`assets/`、`integrations/`、`ui/`） |
 | 显示名（Blender 插件列表里） | **DSH Blender Bridge** |
-| 版本 / 协议 | extension **v2.0.0 / protocol 12**；extension manifest v2.0.0 |
+| 版本 / 协议 | extension **v3.0.0 / protocol 12**；extension manifest v3.0.0 |
 | 标识前缀 | `dshbb_`（注册类 `bpy.types.dshbb_server`、5 个集成开关 `dshbb_use_*`） |
 | TCP 端口 | Gateway `127.0.0.1:39877`；addon 主动连接，不监听入站端口 |
 | 命令面 | 23 条（16 条常驻 + 7 条集成门控；其中 21 条只读、2 条内部传输；+ `ping` 共 24 条 wire 命令；命令名、参数与返回结构向后不兼容，见 MIGRATIONS） |
@@ -54,8 +54,8 @@ zip 内只有一个包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`、
 
 | 版本轴 | 当前值 | 何时 bump |
 |---|---|---|
-| extension manifest 版本（`blender_manifest.toml`） | **2.0.0** | 只有 add-on 自身变了（行为或命令面）才 bump |
-| 宿主插件版本（`package.json`、`PLUGIN_VERSION`） | **3.3.1** | 宿主侧任何东西发版（工具、后端、文档） |
+| extension manifest 版本（`blender_manifest.toml`） | **3.0.0** | 只有 add-on 自身变了（行为或命令面）才 bump |
+| 宿主插件版本（`package.json`、`PLUGIN_VERSION`） | **4.0.0** | 宿主侧任何东西发版（工具、后端、文档） |
 
 插件从 3.1.0 走到 3.3.1，add-on 一直是 2.0.0 / protocol 12 —— manifest 版本不由插件版本推导，也不随插件发版自动变。
 只在改 add-on 时 bump，并且要把所有硬编码它的地方一起改：
@@ -67,6 +67,10 @@ zip 内只有一个包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`、
 分发：本扩展**尚未上架 extensions.blender.org**。唯一受支持的渠道是本仓 GitHub Release 上的 `dsh_blender_bridge.zip` 资产（发布工作流每次构建并校验该 zip；商店上传是 opt-in，首版仍需人工提交）。
 
 ## 装法
+
+升级宿主插件 4.0.0 时，请重新安装同一 GitHub Release 的 Bridge 3.0.0 ZIP，然后重启 Blender。
+协议仍为 12，原 Bridge 2.0.0 仍可握手，但不会获得新包的修复及命令面。
+旧选择/集合推送已移除；改用只读查询或手动 `@` 引用。
 
 1. Blender → `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` → 选本目录的 `dsh_blender_bridge.zip`（Blender 扩展包，不是目录、不是单个 `.py`）。
    - 如果列表里有旧单文件扩展（模块 `dsh_blender_bridge` 的 `.py` 版本）、旧 `MCP for Blender` /
@@ -80,7 +84,7 @@ zip 内只有一个包根 `dsh_blender_bridge/`，含 `blender_manifest.toml`、
 ## 验证
 
 ```bash
-blender_inspect(command="get_addon_info")     # addon_version 应为 [2, 0, 0]，protocol_version 应为 12
+blender_inspect(command="get_addon_info")     # addon_version 应为 [3, 0, 0]，protocol_version 应为 12
 blender_inspect(command="get_activity_state") # state 可能为 idle / human / agent / both
 ```
 

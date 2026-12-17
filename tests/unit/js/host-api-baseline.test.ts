@@ -41,7 +41,7 @@ function baselineOf(entry: string, version = '0.1.7-alpha.2'): Record<string, un
     version: 1,
     package: PKG,
     hostApiVersion: version,
-    pluginVersion: '3.3.1',
+    pluginVersion: '4.0.0',
     pathSuffix: hostApiPathSuffix(entry),
     pathHash: hostApiPathHash(entry),
     platform: 'win32',

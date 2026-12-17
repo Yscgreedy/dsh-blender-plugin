@@ -3,7 +3,7 @@
 **为什么需要这一页**：直接把仓库地址丢给 AI，常见翻车姿势是 —— 跳过 docs/zh/README.md「前置条件」直接构建；自己编 `blenderExe` / 端口 / 配置项；把"命令跑完了"当成"装好了"；不跑 `doctor` 就宣布成功。
 下面这段提示词把「**先读 → 再装 → 按判据验收**」写成硬要求，复制粘贴即可。
 
-> **当前版本口径（2026-11-21）**：插件 **v3.3.1** · **7 个模型工具** · plan catalog **39 family / 283 op** ·
+> **当前版本口径（2026-11-21）**：插件 **v4.0.0** · **7 个模型工具** · plan catalog **39 family / 283 op** ·
 > Blender 侧 addon **v2.0.0**（protocol **12**）· Gateway `127.0.0.1:39877` · addon 主动连接 Gateway（无入站端口）。
 > **验收判据**：GUI 路线 = `doctor` 回 `kind=ok`；纯无头路线（不装 addon）= `blender_job(action="submit", kind="headless")` + `wait`/`collect` 拿到产物
 > （doctor 的 bpy 往返不可达属预期）。**GUI 不再是唯一门**：后台无头作业可独立建模。
@@ -18,7 +18,7 @@
 动手前的要求（必须遵守）：
 1. 先完整阅读仓库里的 docs/zh/README.md：前置条件、Quick start 的 checkout / Release tarball 安装、常见故障，以及 AGENTS.md。
 2. 逐条核对 5 条前置条件；缺哪条先告诉我，不要跳过，也不要替我决定。
-   当前版本：插件 v3.3.1 / 7 个模型工具 / plan catalog 39 family / 283 op / addon v2.0.0（protocol 12）。
+   当前版本：插件 v4.0.0 / 7 个模型工具 / plan catalog 39 family / 283 op / addon v3.0.0（protocol 12）。
    注意：npm 发布已关闭（registry 同名包是第三方 3.0.6），安装走 `git clone` → `npm ci --legacy-peer-deps && npm run build` → `npm run dsh:install`；备选是 GitHub Release 的 tarball + SHA256SUMS。不要从 registry 安装同名包（全局 npm i -g 或用 registry 名字跑 dsh plugin add 都不行）。
 3. 严格按 docs/zh/README.md「快速开始」的安装步骤执行（装随包 addon → 从 checkout / Release tarball 装进 profile → 重启 DSH → 验证）；配置项只从 docs/配置参考.md 里取，不要自己编路径 / 端口 / 配置名。
 4. 验收判据（按路线二选一，另一条不适用时说明原因）：
@@ -44,7 +44,7 @@
 按「快速开始」的步骤把这个插件装进我的 DSH profile（构建（必须）→ 配置 → 装进 profile → 起 Blender → 验证）。
 装完跑 blender_session(action="doctor")，kind=ok 才算成功；不是 kind=ok 就按「常见问题」排查，并把原始回执贴给我。
 （纯无头路线不装 addon 时，doctor 的 bpy 往返不可达属预期：改用 blender_job(action="submit", kind="headless") + wait/collect 收产物自证。）
-验收通过后，请主动告诉我当前版本（v3.3.1）的新能力：
+验收通过后，请主动告诉我当前版本（v4.0.0）的新能力：
 · GUI 会话：blender_py 在已 attach 的会话里跑 Python（持久内核）、blender_see 取帧；
   后台作业：blender_job 唯一提交面（render / headless，submit 回 jobId，wait/collect 收）；
 · 场景事务：blender_tx（checkpoint / rollback / mark / revert，破坏性一步之前先留回退点）；
@@ -76,7 +76,7 @@ blender_job(action="wait", id="<jobId>")                               # 收日�
 > 这一节是给**安装插件的 AI** 看的硬要求：验收通过后，用你自己的话（中文优先）把下面几点告诉用户，不要省略。
 > 用户装插件通常只关心"能干什么"，不会去翻 CHANGELOG —— 所以由你转达。
 
-1. **版本口径**：插件 v3.3.1、7 个模型工具、plan catalog 39 family / 283 op、addon v2.0.0（protocol 12）；
+1. **版本口径**：插件 v4.0.0、7 个模型工具、plan catalog 39 family / 283 op、addon v3.0.0（protocol 12）；
    装完/升级后必须**重启 DSH**（插件是启动时装载的模块）。
 2. **GUI 交互 + 后台作业**：`blender_py` / `blender_see` 在已 attach 的 GUI 会话里做「改一步看一眼」；
    `blender_job` 是唯一作业提交面（render / headless，submit 立即回 jobId，`wait`/`collect` 收产物与日志）。

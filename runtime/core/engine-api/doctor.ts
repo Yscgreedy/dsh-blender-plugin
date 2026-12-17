@@ -186,7 +186,7 @@ function handshakeDiagnosis(rejection: AddonHandshakeError): Record<string, unkn
       rejection.message +
       '这不是 addon 未启动，而是 addon 版本/协议不匹配。',
     fix: rejection.fix,
-    hint: '旧 addon 重连会持续被拒绝；升级到 2.0.0（protocol 12）并重启 Blender。',
+    hint: '旧 addon 重连会持续被拒绝；安装随插件发布的 Bridge ZIP（protocol 12）并重启 Blender。',
     error: rejection.message,
   }
 }
@@ -201,7 +201,7 @@ function noAddonDiagnosis(instances: AddonInstanceView[]): Record<string, unknow
     instances: instances.map((x) => x.instanceId),
     summary:
       'Gateway 在，但没有 Blender addon 连接到 Gateway —— Blender 未启动、DSH Blender Bridge 扩展未启用/未连接，或仍在握手。',
-    fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用「DSH Blender Bridge」2.0.0（protocol 12），确认扩展显示已连接 Gateway；纯渲染/批处理改用 blender_job。',
+    fix: '启动 Blender 4.2.10 LTS，在 3D 视图 N 面板启用随插件发布的「DSH Blender Bridge」（protocol 12），确认扩展显示已连接 Gateway；纯渲染/批处理改用 blender_job。',
     hint: 'Gateway /health 只证明 Gateway 进程存活，不代表 extension/bpy 可用。',
     error: 'no addon connected to Gateway',
   }

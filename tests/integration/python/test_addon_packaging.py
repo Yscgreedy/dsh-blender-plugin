@@ -54,7 +54,7 @@ def test_zip_manifest_has_package_root_and_all_python_files():
         manifest = archive.read(PACKAGE_ROOT + "/blender_manifest.toml").decode("utf-8")
         assert 'schema_version = "1.0.0"' in manifest
         assert 'id = "dsh_blender_bridge"' in manifest
-        assert 'version = "2.0.0"' in manifest
+        assert 'version = "3.0.0"' in manifest
         assert 'license = ["SPDX:GPL-3.0-or-later"]' in manifest
         assert "GNU GENERAL PUBLIC LICENSE" in archive.read(PACKAGE_ROOT + "/LICENSE").decode("utf-8")
         notice = archive.read(PACKAGE_ROOT + "/NOTICE").decode("utf-8")
@@ -77,7 +77,7 @@ def test_zip_installs_as_package_and_registers_from_any_cwd(tmp_path, monkeypatc
     package = importlib.import_module(PACKAGE_ROOT)
     try:
         assert Path(package.__file__).resolve() == package_init.resolve()
-        assert package.ADDON_VERSION == (2, 0, 0)
+        assert package.ADDON_VERSION == (3, 0, 0)
         assert not hasattr(package, "bl_info")
         assert package.ADDON_PROTOCOL_VERSION == 12
 

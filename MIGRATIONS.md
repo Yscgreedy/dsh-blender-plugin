@@ -1,12 +1,21 @@
-# MIGRATIONS —— 从旧版本迁到 v3.3
+# MIGRATIONS —— 从旧版本迁到 v4.0
 
-> **当前版本**：插件 **v3.3.1** · **7 个模型工具**（`blender_session` / `blender_tx` / `blender_op` / `blender_py` /
+> **当前版本**：插件 **v4.0.0** · **7 个模型工具**（`blender_session` / `blender_tx` / `blender_op` / `blender_py` /
 > `blender_see` / `blender_job` / `blender_inspect`）· plan catalog **39 family / 283 op** ·
-> addon command **23**（+ping = 24 wire）· addon **v2.0.0**（protocol **12**）· Gateway `127.0.0.1:39877` · addon 主动连接 Gateway（无入站监听）。
+> addon command **23**（+ping = 24 wire）· addon **v3.0.0**（protocol **12**）· Gateway `127.0.0.1:39877` · addon 主动连接 Gateway（无入站监听）。
 > 计数以 `tests/fixtures/capability.lock.json` 与 `config/gateway.json` 为准；本文只解释差异与迁移动作。
 > **旧 `MCP for Blender` 自 v2.3 起不再支持**；v3.0 是工程重构 + addon 安装方式 breaking，按下文 §0/§1 迁。
 
-## 3.4.1 环境变量收敛（旧键失效，功能都有替代）
+## 从 3.3.1 升级到 4.0.0
+
+1. 从同一个 GitHub Release 下载宿主 tarball 和 Bridge 3.0.0 ZIP。安装宿主 tarball 并重启 DSH；在 Blender 中重新安装该 ZIP，重启 Blender，再用 `doctor` 检查连接。
+2. 自动化中的 `blender_run` 改用 `blender_job`；场景事务和回滚走 `blender_tx`。旧名字只提供迁移提示，不会转发调用。
+3. `send_selection_to_dsh` / `send_collection_to_dsh` 已移除，改用 `get_selection` / `get_collections`，或在对话里手动 `@` 场景项。
+4. 将旧端口环境变量 `DSH_BLENDER_HTTP_PORT` 换成 `DSH_BLENDER_GATEWAY_PORT`。下表列出其他旧键的替代方式。需要降级时先导出旧版本可读的检查点。
+
+Bridge 继续使用协议 12，已安装的 2.0.0 不会仅因为版本号被拒绝；更新 ZIP 才能取得新包的修复和命令面。Blender 最低版本仍为 4.2。
+
+## 环境变量收敛（旧键失效，功能都有替代）
 
 > 判据：`DSH_*` 写进 `.env` 会让 DSH 宿主**启动期**抛 `DesktopHostFatalError`。所以"只能靠环境变量设置、
 > 没有配置文件入口"的键被删掉，功能改走配置文件或工具参数。

@@ -41,7 +41,7 @@ def test_launcher_requires_protocol_12_and_version_at_least_2_0():
 
 
 def test_real_addon_satisfies_the_launcher_contract():
-    assert pkg.ADDON_VERSION == protocol.ADDON_VERSION == (2, 0, 0)
+    assert pkg.ADDON_VERSION == protocol.ADDON_VERSION == (3, 0, 0)
     assert pkg.ADDON_PROTOCOL_VERSION == protocol.ADDON_PROTOCOL_VERSION == 12
     assert tuple(pkg.ADDON_VERSION) >= (2, 0)
     assert pkg.ADDON_PROTOCOL_VERSION == 12

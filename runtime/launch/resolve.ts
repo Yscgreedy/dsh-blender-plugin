@@ -185,7 +185,7 @@ export const LAUNCH_BOOT_PY = [
   '    except Exception:',
   '        _res["addon_ok"] = False',
   '    if not _res["addon_ok"]:',
-  '        _set_issue("addon_version_mismatch", "addon contract mismatch: version=%r protocol=%r (need >=2.0 / 12)" % (version, protocol), "Replace the addon with the packaged dsh_blender_bridge.zip 2.0.0 (protocol 12), then restart Blender.")',
+  '        _set_issue("addon_version_mismatch", "addon contract mismatch: version=%r protocol=%r (need >=2.0 / 12)" % (version, protocol), "Replace the addon with the packaged dsh_blender_bridge.zip (protocol 12), then restart Blender.")',
   '        _res["errors"].append("addon contract mismatch: version=%r protocol=%r (need >=2.0 / 12)" % (version, protocol))',
   '',
   '',

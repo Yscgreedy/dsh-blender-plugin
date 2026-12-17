@@ -17,7 +17,7 @@ describe('extension publish script', () => {
       'https://extensions.blender.org/api/v1/extensions/dsh_blender_bridge/versions/upload/',
     )
     expect(DEFAULT_EXTENSION_ID).toBe('dsh_blender_bridge')
-    expect(readManifestVersion(manifestPath)).toBe('2.0.0')
+    expect(readManifestVersion(manifestPath)).toBe('3.0.0')
   })
 
   it('dry run does not require a token or call the network', async () => {
@@ -31,7 +31,7 @@ describe('extension publish script', () => {
       fetchImpl,
       log,
     })
-    expect(result).toMatchObject({ published: false, dryRun: true, submittedVersion: '2.0.0' })
+    expect(result).toMatchObject({ published: false, dryRun: true, submittedVersion: '3.0.0' })
     expect(fetchImpl).not.toHaveBeenCalled()
     expect(log.mock.calls[0][0]).toContain('DRY RUN')
     expect(log.mock.calls[0][0]).toContain('token=missing')
@@ -50,7 +50,7 @@ describe('extension publish script', () => {
       return {
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ version: { version: '2.0.0' }, id: 7 }),
+        text: async () => JSON.stringify({ version: { version: '3.0.0' }, id: 7 }),
       } as Response
     })
     const result = await publishExtension({
@@ -64,8 +64,8 @@ describe('extension publish script', () => {
       published: true,
       dryRun: false,
       extensionId: 'dsh_blender_bridge',
-      submittedVersion: '2.0.0',
-      serverVersion: '2.0.0',
+      submittedVersion: '3.0.0',
+      serverVersion: '3.0.0',
     })
     expect(request).not.toBeNull()
     expect(request!.url).toBe(

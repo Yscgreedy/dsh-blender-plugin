@@ -17,7 +17,7 @@ The Blender-side add-on for the [`dsh-blender-plugin`](../README.md) host plugin
 | Package / module | `dsh_blender_bridge.zip` (package root `dsh_blender_bridge/`, with `blender_manifest.toml`) / `dsh_blender_bridge` |
 | Source directory | `extension/dsh_blender_bridge/` (`__init__.py` is the entry; subpackages `commands/`, `recorders/`, `assets/`, `integrations/`, `ui/`) |
 | Display name | **DSH Blender Bridge** |
-| Version / protocol | extension **v2.0.0 / protocol 12** |
+| Version / protocol | extension **v3.0.0 / protocol 12** |
 | Identifier prefix | `dshbb_` (registered type `bpy.types.dshbb_server`, five `dshbb_use_*` integration switches) |
 | Transport | Gateway `127.0.0.1:39877`; the extension dials the Gateway and never listens for inbound connections |
 | Command surface | 23 registered commands (16 always-on + 7 integration-gated; 21 read-only + 2 internal transport; 24 wire with `ping`); see MIGRATIONS for the 3.0 -> 3.1 breaking changes |
@@ -58,8 +58,8 @@ axes**:
 
 | Axis | Current | Bumped when |
 |---|---|---|
-| Extension manifest version (`blender_manifest.toml`) | **2.0.0** | the add-on itself changes: its behaviour or its command surface |
-| Host plugin version (`package.json`, `PLUGIN_VERSION`) | **3.3.1** | anything on the host side ships (tools, backend, docs) |
+| Extension manifest version (`blender_manifest.toml`) | **3.0.0** | the add-on itself changes: its behaviour or its command surface |
+| Host plugin version (`package.json`, `PLUGIN_VERSION`) | **4.0.0** | anything on the host side ships (tools, backend, docs) |
 
 The plugin went 3.1.0 → 3.3.1 while the add-on stayed at 2.0.0 / protocol 12, so the manifest version is
 not derived from the plugin version and never moves just because the plugin released. Bump it only for an
@@ -70,7 +70,7 @@ add-on change, and move every place that hard-codes it together:
   `node scripts/gen-gateway-schema.mjs` — `npm run check:extension` fails when the manifest, the
   generated handshake constants and the config disagree;
 - the version assertions in `tests/unit/js/contract/extension-publish.test.ts` (`readManifestVersion`, the
-  dry-run receipt, the mock server reply and the published receipt), plus the other `2.0.0` fixtures
+  dry-run receipt, the mock server reply and the published receipt), plus the exact-version packaging fixtures
   (`tests/unit/js/contract/addon-pack.test.ts`, `tests/integration/js/package-contract.test.ts`).
 
 Distribution: the extension is **not listed on extensions.blender.org yet**. The only supported channel is
@@ -79,6 +79,11 @@ verifies that zip on every release, while the marketplace upload stays opt-in an
 still be submitted by hand.
 
 ## Install
+
+For host 4.0.0, reinstall the Bridge 3.0.0 ZIP from the same GitHub Release and restart Blender.
+The wire protocol stays at 12: existing Bridge 2.0.0 can still connect, but reinstallation is
+required for the shipped add-on fixes and current command surface. The old selection/collection
+push commands are gone; use the read-only queries or manual `@` references instead.
 
 1. In Blender open `Edit ▸ Preferences ▸ Extensions ▸ Install from Disk...` and choose
    `extension/dsh_blender_bridge.zip` (an extension package, not the directory and not a single `.py`).
@@ -94,7 +99,7 @@ still be submitted by hand.
 ## Verify
 
 ```bash
-blender_inspect(command="get_addon_info")     # addon_version should be [2, 0, 0], protocol_version 12
+blender_inspect(command="get_addon_info")     # addon_version should be [3, 0, 0], protocol_version 12
 blender_inspect(command="get_activity_state") # idle / human / agent / both
 ```
 

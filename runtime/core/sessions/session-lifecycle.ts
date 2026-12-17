@@ -152,7 +152,7 @@ export class SessionLifecycle {
       'addon_disconnected',
       'session',
       'the Blender instance you were attached to is no longer connected (' + instanceId + ')',
-      're-enable DSH Blender Bridge 2.0.0 in that Blender and press Connect in the N panel, then ' +
+      're-enable the packaged DSH Blender Bridge in that Blender and press Connect in the N panel, then ' +
         'blender_session action=attach; a window reset (wm.read_factory_settings / read_homefile) ' +
         'disables the addon, so the session cannot come back on its own',
       { instanceId: instanceId, ready_instances: 0, tombstone: true },
@@ -236,7 +236,7 @@ export class SessionLifecycle {
       'the Blender instance behind this session is listed but did not answer a live ping (' +
         instanceId +
         ')',
-      'the addon is not running inside that Blender: re-enable DSH Blender Bridge 2.0.0 and ' +
+      'the addon is not running inside that Blender: re-enable the packaged DSH Blender Bridge and ' +
         'press Connect in the N panel, then blender_session action=attach again',
       { instanceId: instanceId, probe: 'ping', sessionId: attached.session.id || null },
     )
