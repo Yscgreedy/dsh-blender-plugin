@@ -119,6 +119,7 @@ describe('schema gates', () => {
         '队列容量四键在 runtime/config-queue.ts 里解析（含 invalid:env 降级）',
       DSH_SESSION: '会话名，由 engine/assemble.ts 从 host 注入或 process.pid 推导，不是配置键',
       DSH_HOST_ID: '宿主注入的身份事实（gateway/owner.ts），用户不该也不能改',
+      DSH_BLENDER_MCP_APP_TRACE_KEY: 'Desktop 宿主注入自有 Gateway 的临时凭据，启动读取后移出环境',
       DSH_QUEUE_STATE: '作业队列状态文件覆盖，纯排错用（runtime/core/queue/store.ts）',
       DSH_RENDER_STALE_MS: '渲染守卫的过期阈值，纯内部（runtime/core/render-state.ts）',
       DSH_TRAJ: '轨迹落盘开关（0/false 关闭），排障时才用（runtime/execution/trajectory）',
@@ -353,6 +354,30 @@ describe('runtime/config.ts resolved through the env schema', () => {
     const out = resolvedConfig({ DSH_BLENDER_CONFIG: file, DSH_BLENDER_TRACE: 'verbose' })
     expect(out.trace.source).toBe('trace-config')
     expect(out.env).not.toHaveProperty('DSH_BLENDER_TRACE')
+  })
+
+  it('does not expose the Desktop Trace credential as public configuration or in child environments', () => {
+    const key = 'DSH_BLENDER_MCP_APP_TRACE_KEY'
+    const canary = 'b065a93f'.repeat(8)
+    expect(ENV_NAMES).not.toContain(key)
+    const traceEntry = pkgPath('lib', 'runtime', 'http', 'routes', 'session', 'app-trace.js')
+    const code = [
+      'await import(' + JSON.stringify(pathToFileURL(traceEntry).href) + ')',
+      'const { describeConfig } = await import(' +
+        JSON.stringify(pathToFileURL(pkgPath('lib', 'runtime', 'config.js')).href) +
+        ')',
+      'console.log(JSON.stringify({ present: Object.hasOwn(process.env, ' +
+        JSON.stringify(key) +
+        '), diagnostics: describeConfig() }))',
+    ].join('\n')
+    const raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+      encoding: 'utf8',
+      env: cleanEnv({ [key]: canary }),
+      timeout: 30000,
+    })
+    expect(raw).not.toContain(key)
+    expect(raw).not.toContain(canary)
+    expect(JSON.parse(raw.trim().split('\n').pop() || '{}')).toHaveProperty('present', false)
   })
 
   it('loads features.virtualGuiHandshakeMs from config file and clamps to 5–300 s', () => {

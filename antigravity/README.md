@@ -8,9 +8,9 @@ DSH 仍是主入口，按[仓库安装说明](../README.md)使用即可，不用
 
 - **Antigravity CLI、IDE 或其他 stdio 客户端**：传 `--profile=generic`。只注册与 DSH 同源的 7 个工具，不加载面板代码、不提供面板资源或审批接口。客户端即使声明支持 UI，也不会切换配置。
 - **受信任的 Antigravity App**：保留原无参数启动方式（也可显式传 `--profile=antigravity`）。此模式额外提供 `blender_panel`（打开面板）、面板 HTML 和 `blender_panel_state`（只读状态）。面板只提供作业统计，不展示单个作业详情或全局视口预览。需要查看场景时，对已获授权的目标会话使用 `blender_see`。
-- **两个模式都不是只读模式**。7 个工具包含 `blender_py` 等写入能力，仅连接受信任的本机宿主。不要把审批权限交给模型，也不要并用其他 Blender 侧的 MCP 插件。
+- **建模工具不是只读的**。7 个工具包含 `blender_py` 等写入能力，仅连接受信任的本机宿主。不要把审批权限交给模型，也不要并用其他 Blender 侧的 MCP 插件。
 
-**面板只读，不能代替人工授权。** 声明 UI 能力或标记 app-only 都不能证明是人类在操作。旧版的 `blender_panel_decide` 和 `blender_panel_policy` 已移除；审批、策略调整、Trace 写入和协作锁变更请由本人在连接同一 Gateway 的原生 DSH 会话面板或现有本地人工批准流程中处理。
+**面板不能代替人工授权。** 审批、启动策略（manual/auto/deny）和协作锁仍由本人在连接同一 Gateway 的原生 DSH 会话面板或已有本地人工流程中处理。旧版的 `blender_panel_decide` 和 `blender_panel_policy` 不可用。
 
 参见 Google 的 [MCP 配置](https://antigravity.google/docs/mcp/)和 [MCP Apps 支持范围](https://antigravity.google/docs/mcp-apps/)。
 
@@ -26,7 +26,7 @@ npm run build --prefix antigravity
 node --test antigravity/mcp-server.test.mjs
 ```
 
-最后两步分别生成面板和测试两种配置。只运行通用模式时，不需要面板构建产物。
+最后两步分别生成面板和测试各宿主配置。只运行通用模式时，不需要面板构建产物。
 协议测试通过 SDK 启动真实 stdio 子进程，使用本地临时端口上的模拟 Gateway，不代表已在 Antigravity App 或 Blender GUI 中验收。
 
 ## 配置示例
@@ -50,6 +50,15 @@ node --test antigravity/mcp-server.test.mjs
 Antigravity App 需要面板时移除第二个参数，并先构建面板。只配置一次，不要同时加载两个模式。
 连接后可先调用 `blender_inspect(topic="index")` 查看离线说明；GUI 连接需另用 `blender_session(action="doctor")`
 确认 `kind=ok`，不能只看客户端已列出工具。
+
+## Antigravity Desktop 的 Trace 配置（显式开启）
+
+默认面板仍然只读。仅在已确认会将 `visibility: ["app"]` 工具与模型工具隔开的 Antigravity Desktop 中，把启动参数换成 `--profile=antigravity-desktop-config`。用 Desktop 专用的本机 MCP 配置，不要将这个参数放进 CLI 或 CLI 和 Desktop 共用的配置；CLI 使用 `--profile=generic`。目前未为其他宿主开启这项能力。
+
+此模式需要 Desktop 在 MCP 握手时声明标准 Apps 扩展和 Antigravity 面板入口。握手和 app-only 标记都不是人类点击证明；信任的是你选定的本机 Desktop 及其工具隔离。确认当前 Desktop 版本不会把编辑工具显示给模型后再启用。
+
+为该连接设置单独的 `DSH_BLENDER_GATEWAY_PORT`，让 Desktop 的 stdio 进程启动并管理对应 Gateway。用现成的其他 Gateway 时仍显示只读，不必为此让 DSH 停机。配置区支持全局、本会话和已配置工作区的 Trace 级别及仅异常过滤，更改在当前 Gateway 立即生效，并写入按 Desktop Gateway 端口分开的 Trace 配置
+（`~/.dsh/dsh-blender.trace.antigravity-<port>.json`）；不会改写 DSH 的默认 Trace 配置。此 MCP 面板不编辑日志目录。改启动参数或更新插件后，重启 Desktop 的该 MCP 连接并重新打开面板。
 
 ## 会话与工作区
 

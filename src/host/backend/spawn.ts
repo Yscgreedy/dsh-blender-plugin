@@ -9,6 +9,11 @@ import { HOST_MANIFEST_ENV, winKillPids } from '../runtime-bridge.js'
 import { ensureHostManifest } from './host-manifest.js'
 
 let child: ChildProcess | null = null
+let appTraceKey: string | undefined
+
+export function setGatewayAppTraceKey(key: string): void {
+  appTraceKey = key
+}
 
 /**
  * Profile-level consent mode for virtual-gui (plugin config key
@@ -64,6 +69,7 @@ export function spawnChild(port: number): string {
   const spawned = spawn(process.execPath, [GATEWAY_PATH, '--port', String(port)], {
     env: {
       ...process.env,
+      DSH_BLENDER_MCP_APP_TRACE_KEY: appTraceKey,
       ELECTRON_RUN_AS_NODE: '1',
       ...(hostManifest ? { [HOST_MANIFEST_ENV]: hostManifest } : {}),
       // Profile key virtualGuiConsent → Gateway policy. An explicit environment
