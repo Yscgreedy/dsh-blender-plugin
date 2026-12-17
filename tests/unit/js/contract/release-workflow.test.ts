@@ -38,6 +38,11 @@ describe('manual CD workflow', () => {
     )
   })
 
+  it('checks the emitted runtime against the current source before packaging', () => {
+    expect(workflow).toMatch(/npm run build\n[\s\S]*?npm run test:release-parity\n/)
+    expect(workflow).not.toMatch(/npm run test:parity\s/)
+  })
+
   it('does not publish to npm and ships the tarball as a release asset only', () => {
     expect(workflow).not.toContain('npm publish')
     expect(workflow).not.toContain('registry.npmjs.org')

@@ -116,7 +116,7 @@ jobs:
           npm run check:build
           npm run check:git-hygiene
           npm run check:structure
-          npm run test:parity
+          npm run test:release-parity
       - name: Unit, integration, contract and addon tests
         run: |
           npm run test:unit
