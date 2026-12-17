@@ -75,7 +75,7 @@ def test_extension_installs_and_enables_the_package(blender_run):
 
     enabled = harness.check(blender_run, "enable_addon")["detail"]
     assert enabled["module"] == "bl_ext.user_default.dsh_blender_bridge"
-    assert enabled["addon_version"] == [2, 0, 0]
+    assert enabled["addon_version"] == [3, 0, 0]
     assert enabled["protocol"] == 12
     assert enabled["commands"] == 23
     # The inbound listener port property is gone: the add-on dials the Gateway.
@@ -90,7 +90,7 @@ def test_get_addon_info_contract(blender_run):
     assert response["status"] == "success"
     info = response["result"]
     assert info["name"] == "DSH Blender Bridge"
-    assert info["addon_version"] == [2, 0, 0]
+    assert info["addon_version"] == [3, 0, 0]
     assert info["protocol_version"] == 12
     # 23 registered commands: the handshake capabilities derive from
     # command_registry.COMMAND_NAMES (D6) rather than a hardcoded 16-name list.

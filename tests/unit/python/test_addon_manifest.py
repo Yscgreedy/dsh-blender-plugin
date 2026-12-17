@@ -48,7 +48,7 @@ EXPECTED_PACKAGE_FILES = [
 
 def test_versions_and_names_are_frozen():
     assert not hasattr(pkg, "bl_info"), "the extension manifest replaced bl_info"
-    assert pkg.ADDON_VERSION == (2, 0, 0)
+    assert pkg.ADDON_VERSION == (3, 0, 0)
     assert pkg.ADDON_PROTOCOL_VERSION == 12
     assert protocol.ADDON_NAME == "DSH Blender Bridge"
     assert protocol.ADDON_VERSION == pkg.ADDON_VERSION
@@ -62,7 +62,7 @@ def test_extension_manifest_matches_gateway_schema():
     manifest = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == "1.0.0"
     assert manifest["id"] == "dsh_blender_bridge"
-    assert manifest["version"] == "2.0.0"
+    assert manifest["version"] == "3.0.0"
     assert tuple(int(part) for part in manifest["version"].split(".")) == pkg.ADDON_VERSION
     assert manifest["type"] == "add-on"
     assert manifest["blender_version_min"] == "4.2.0"

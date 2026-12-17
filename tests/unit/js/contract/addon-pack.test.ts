@@ -10,12 +10,12 @@ describe('final-state addon pack invariants', () => {
     expect(registry).toContain('REGISTERED_COMMAND_COUNT = 23')
     expect(registry).toContain('WIRE_COMMAND_COUNT = 24')
     const pkg = JSON.parse(read('package.json')) as { version: string; engines?: { node?: string } }
-    expect(pkg.version).toBe('3.3.1')
+    expect(pkg.version).toBe('4.0.0')
     expect(pkg.engines?.node).toBe('>=24.9.0')
     const init = read('extension/dsh_blender_bridge/__init__.py')
     expect(init).not.toContain('bl_info')
     const manifest = read('extension/dsh_blender_bridge/blender_manifest.toml')
-    expect(manifest).toContain('version = "2.0.0"')
+    expect(manifest).toContain('version = "3.0.0"')
     expect(read('extension/dsh_blender_bridge/gateway_schema.py')).toContain(
       'ADDON_PROTOCOL_VERSION = 12',
     )

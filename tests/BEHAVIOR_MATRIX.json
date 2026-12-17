@@ -2,7 +2,7 @@
   "schema": "dsh-behavior-matrix/1",
   "generatedAt": "2026-12-10T14:39:46.700Z",
   "node": "v26.15.0",
-  "pluginVersion": "3.3.1",
+  "pluginVersion": "4.0.0",
   "generatedBy": "node scripts/check-behavior-matrix.mjs --generate",
   "generators": {
     "tools": "tests/unit/js/contract/tool-matrix.test.ts (A1_MATRIX_OUT)",

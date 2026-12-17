@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v4.0.0 — 宿主工具切换与 Bridge 3.0.0
+
+- **升级需要迁移**：`blender_run` 改用 `blender_job`，场景事务走 `blender_tx`；旧的选择/集合推送改为只读查询或手动 `@`，旧端口环境变量改用 `DSH_BLENDER_GATEWAY_PORT`。见 [升级步骤](MIGRATIONS.md#从-331-升级到-400)。
+- **安装**：使用 GitHub Release 中的宿主 tarball 和 Bridge 3.0.0 ZIP，更新后分别重启 DSH 和 Blender。Bridge 的协议仍为 12，Blender 最低版本仍为 4.2。
+- **图像差异**：`img_diff` 可选 `min_iou` 阈值；未达标时可按回执提供的源图坐标调用 `img_crop` 查看热点（每侧至多一个，原尺寸，最大 320×320）。任一轮廓无法识别时回执为 `degraded`，不判通过、不提供裁剪区域。裁剪提示已在 Blender 4.2.10 和 5.3.0 原生验证；不包含自动拼图或三维投影。
+- **本版范围**：发布已落地的宿主工具切换、渲染通道隔离、视图与 ROI 改进、队列和多会话修复。暂缓的 JS→IR 翻译层不包含在本版；下文所述选择器整理不引入新的翻译器。
+
 ### 2026-12-14 治理波次：otsu 下沉共享层、worker 侧 see 口径、GUI 不可达的 worker 引导、队列双车道
 
 - **#114 共享纯逻辑层落地**：`runtime/py/core/otsu.py` → `runtime/py/_shared/otsu.py`（非域包，不入

@@ -145,7 +145,7 @@ export function pickInstance(
       'session_unavailable',
       'session',
       'no ready GUI session is attached to the Gateway',
-      'start Blender with DSH Blender Bridge 2.0.0, or start a virtual-gui session after approval',
+      'start Blender with the packaged DSH Blender Bridge, or start a virtual-gui session after approval',
       { ready_instances: 0 },
     )
   }

@@ -21,7 +21,7 @@ describe('3.1 addon Gateway boundary', () => {
     expect(source).not.toContain('SO_REUSEADDR')
   })
 
-  it('rejects protocol 11 and accepts protocol 12', async () => {
+  it('rejects protocol 11 and accepts both Bridge versions on protocol 12', async () => {
     const mod: any = await import('../../../../runtime/transport/addon-ws.js')
     expect(typeof mod.validateHandshake).toBe('function')
     expect(mod.validateHandshake({ ...handshake, protocol: 11 })).toMatchObject({
@@ -29,5 +29,6 @@ describe('3.1 addon Gateway boundary', () => {
       stage: 'handshake',
     })
     expect(mod.validateHandshake(handshake)).toMatchObject({ ok: true })
+    expect(mod.validateHandshake({ ...handshake, version: '3.0.0' })).toMatchObject({ ok: true })
   })
 })

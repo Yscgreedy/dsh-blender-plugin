@@ -11,7 +11,7 @@ describe('manual CD workflow', () => {
   })
 
   it('defaults to a dry run and has no registry publishing input', () => {
-    expect(workflow).toContain("default: '3.3.1'")
+    expect(workflow).toContain("default: '4.0.0'")
     expect(workflow).toMatch(/dry_run:[\s\S]*?default: true/)
     expect(workflow).toContain('if: ${{ !inputs.dry_run }}')
     expect(workflow).not.toContain('github.event.inputs')

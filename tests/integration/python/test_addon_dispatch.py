@@ -49,7 +49,7 @@ def test_real_get_addon_info_contract():
     server = server_module.DSHBlenderBridgeServer()
     info = server.get_addon_info()
     assert info["name"] == "DSH Blender Bridge"
-    assert info["addon_version"] == [2, 0, 0]
+    assert info["addon_version"] == [3, 0, 0]
     assert info["protocol_version"] == 12
     assert info["blender_version"] == "4.2.10"
     # the handshake derives capabilities from the registry, so it is the full

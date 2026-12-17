@@ -169,7 +169,7 @@ describe('npm package install contract', () => {
         path.join(installed, 'extension', 'dsh_blender_bridge', 'blender_manifest.toml'),
         'utf8',
       ),
-    ).toContain('version = "2.0.0"')
+    ).toContain('version = "3.0.0"')
     const addonDir = path.join(installed, 'extension')
     expect(fs.readdirSync(addonDir).filter((f) => f.endsWith('.py'))).toEqual([])
     expect(fs.statSync(path.join(addonDir, 'dsh_blender_bridge.zip')).size).toBeGreaterThan(100000)

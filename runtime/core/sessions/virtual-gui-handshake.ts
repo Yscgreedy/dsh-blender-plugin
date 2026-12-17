@@ -106,7 +106,7 @@ function handshakeFailure(request: HandshakeRequest): AvailabilityFailure {
       ')',
     fix:
       'check evidence.stdout_tail / evidence.stderr_tail first: the provider runs the ' +
-      'boot script that enables DSH Blender Bridge 2.0.0, so a tail that stops mid-startup ' +
+      'boot script that enables the packaged DSH Blender Bridge, so a tail that stops mid-startup ' +
       'means Blender itself is failing; otherwise install and enable the extension, then retry',
     fallback: {
       kind: 'unavailable',
