@@ -1,333 +1,165 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
+import presenter from '../../src/client/panel-model.js'
 
 const root = document.getElementById('root')
-const app = new App({ name: 'Blender 会话', version: '3.3.0' }, {})
-
-let latestState = null
-let lastError = ''
+const app = new App({ name: 'Blender 会话', version: __PLUGIN_VERSION__ }, {})
 let polling = false
-let autoConfirmPending = false
 
 function esc(value) {
-  return String(value ?? '')
+  return String(value ?? '—')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 }
 
-function formatUptime(sec) {
-  const n = Number(sec)
-  if (!Number.isFinite(n) || n < 0) return '-'
-  if (n < 60) return `${Math.round(n)}s`
-  if (n < 3600) return `${Math.floor(n / 60)}m ${Math.round(n % 60)}s`
-  return `${Math.floor(n / 3600)}h ${Math.floor((n % 3600) / 60)}m`
+function formatUptime(ms) {
+  if (ms == null) return '—'
+  const sec = Math.floor(ms / 1000)
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`
+  return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`
 }
 
-function formatRemaining(expiresAt) {
-  if (!expiresAt) return '-'
-  const ms = Number(expiresAt) - Date.now()
-  if (!Number.isFinite(ms)) return '-'
-  if (ms <= 0) return '即将过期'
-  return `${Math.ceil(ms / 1000)}s`
+function header(state) {
+  const { online, port, health, jobs } = state
+  return `<div class="card">
+    <div class="row">
+      <div class="title">
+        <span class="dot ${online ? 'ok' : 'err'}"></span>
+        Blender Gateway <span class="badge">${online ? '在线' : online === false ? '离线' : '未知'}</span>
+      </div>
+      <button id="btn-refresh">刷新</button>
+    </div>
+    ${
+      online
+        ? `<div class="muted">
+      端口 ${esc(port)} · PID ${esc(health?.pid)} · 运行 ${esc(formatUptime(health?.uptimeMs))}
+      · 内存 ${esc(health?.rssMB)} MB · 运行中作业 / 总计 ${esc(jobs?.running)} / ${esc(jobs?.total)}
+    </div>`
+        : ''
+    }
+  </div>`
 }
 
-function render() {
-  if (!root) return
-  const st = latestState || {}
-  const health = st.health || {}
-  const hostState = st.hostState || {}
-  const panel = st.panel || {}
-  const policy = panel.policy || {}
-  const pending = Array.isArray(panel.pending) ? panel.pending : []
-  const claims = Array.isArray(panel.claims) ? panel.claims : []
-  const jobs = Array.isArray(st.jobs) ? st.jobs : []
-  const online = Boolean(st.online)
-  const currentMode = String(policy.mode || 'manual')
-  const policySource = String(policy.source || 'default')
-  const policyLocked = Boolean(policy.locked)
-
-  const headerHtml = `
+function requests(view, policy) {
+  const cards = view.pending
+    .map(
+      (card) => `
+    <div class="req-card">
+      <div class="row">
+        <strong>${esc(card.action)}</strong>
+        <span class="badge">剩余 ${esc(card.remainingLabel)}</span>
+      </div>
+      <div class="muted">${esc(card.who)}</div>
+    </div>`,
+    )
+    .join('')
+  return `
+    ${view.autoBanner ? `<div class="banner-warn">${esc(view.autoBanner)}</div>` : ''}
     <div class="card">
       <div class="row">
-        <div class="title">
-          <span class="dot ${online ? 'ok' : 'err'}"></span>
-          <span>Blender Gateway</span>
-          <span class="badge">${online ? '在线' : '离线'}</span>
-        </div>
-        <button id="btn-refresh">刷新</button>
+        <div class="title">本会话待批准请求（${view.pendingCount}）</div>
+        <span class="muted">策略：${policy ? esc(view.policyLabel) : '未知'}${view.policy.locked ? ' · 已锁定' : ''}</span>
       </div>
-      <div class="muted" style="margin-top:6px;">
-        端口 <code>${esc(st.port ?? 39877)}</code>
-        · PID <code>${esc(health.pid ?? hostState.pid ?? '-')}</code>
-        · 运行 <code>${esc(formatUptime(health.uptimeSec ?? hostState.uptimeSec))}</code>
-        · 内存 <code>${esc(health.rssMB != null ? health.rssMB + ' MB' : '-')}</code>
-      </div>
+      ${cards}
+      <div class="muted">在原生 DSH 会话面板或现有本地人工批准流程处理；Antigravity 此处只读。</div>
+    </div>`
+}
+
+function sessions(view, resources) {
+  const rows = view.rows
+    .map(
+      (row) => `
+    <tr>
+      <td><code>${esc(row.instanceId || row.id)}</code><br>${esc(row.kind)}</td>
+      <td>${esc(row.ownerAgent)} · ${esc(row.ownerRole)}</td>
+      <td>${esc(row.status)}</td>
+    </tr>
+    ${row.crewText ? `<tr><td colspan="3" class="muted">协作：${esc(row.crewText)}</td></tr>` : ''}
+  `,
+    )
+    .join('')
+  return `<div class="card">
+    <div class="row">
+      <div class="title">当前归属（${view.claimCount}）</div>
+      <span class="muted">Gateway：${resources?.instances != null && resources.limit != null ? esc(view.resourceLabel) : '实例数未知'} · 就绪 ${esc(resources?.ready_instances)}</span>
     </div>
-  `
+    ${
+      rows
+        ? `<table>
+      <thead><tr><th>实例 / 类型</th><th>持有者</th><th>状态</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`
+        : '<div class="muted">本会话未认领实例。</div>'
+    }
+  </div>`
+}
 
-  const errorHtml = lastError ? `<div class="banner-err">⚠ ${esc(lastError)}</div>` : ''
+function scopeLabel(scope) {
+  const errors = scope?.errorsOnly
+  return (
+    esc(scope?.level || 'inherit') + (errors == null ? '' : errors ? ' · 仅异常' : ' · 不限异常')
+  )
+}
 
-  const autoBannerHtml = policy.auto
-    ? `<div class="banner-warn">⚠ 自动批准（auto）已开启：virtual-gui 请求将跳过人工确认直接启动。</div>`
-    : ''
-
-  const policyHtml = `
-    <div class="card">
-      <div class="row">
-        <div class="title">virtual-gui 确认策略</div>
-        <span class="muted">当前：<code>${esc(currentMode)}</code>（来源：${esc(policySource)}${policyLocked ? ' · 已锁定' : ''}）</span>
-      </div>
-      <div class="btn-group" style="margin-top:8px;">
-        <button data-policy="manual" class="${currentMode === 'manual' ? 'active' : ''}" ${policyLocked ? 'disabled' : ''}>manual（人工确认）</button>
-        <button data-policy="auto" class="${currentMode === 'auto' ? 'active' : ''}" ${policyLocked ? 'disabled' : ''}>${autoConfirmPending ? '再次点击确认开启 auto' : 'auto（自动批准）'}</button>
-        <button data-policy="deny" class="${currentMode === 'deny' ? 'active' : ''}" ${policyLocked ? 'disabled' : ''}>deny（一律拒绝）</button>
-      </div>
+function traceSettings(view, trace) {
+  if (!trace) return '<div class="card">Trace 状态不可用</div>'
+  const { config, effectiveLabel, wired } = view.trace
+  return `<div class="card">
+    <div class="row">
+      <div class="title">Trace · 只读</div>
+      <span class="badge">${wired ? esc(effectiveLabel) : '控制器未接入'}</span>
     </div>
-  `
+    <table>
+      <tbody>
+        <tr><th>本会话</th><td>${scopeLabel(config.session)}</td></tr>
+        <tr><th>本工作区</th><td>${trace.hasWorkspace ? scopeLabel(config.workspace) : '未指定'}</td></tr>
+        <tr><th>全局</th><td>${scopeLabel(config.global)}</td></tr>
+      </tbody>
+    </table>
+  </div>`
+}
 
-  const pendingHtml = `
-    <div class="card">
-      <div class="row">
-        <div class="title">待批准请求（${pending.length}）</div>
-      </div>
-      ${
-        pending.length === 0
-          ? '<div class="muted" style="margin-top:6px;">暂无待批准的 virtual-gui 请求。</div>'
-          : pending
-              .map((req) => {
-                const rid = req.requestId || req.request_id || req.id || ''
-                return `
-                  <div class="req-card">
-                    <div class="row">
-                      <div>
-                        <strong>${esc(req.action || 'start virtual-gui')}</strong>
-                        <span class="muted">· caller: <code>${esc(req.callerAgentId || req.caller || 'unknown')}</code></span>
-                      </div>
-                      <span class="badge">${esc(formatRemaining(req.expiresAt))}</span>
-                    </div>
-                    <div class="muted" style="margin-top:4px;">request_id: <code>${esc(rid)}</code></div>
-                    <div class="btn-group" style="margin-top:8px;">
-                      <button class="approve" data-decide="consent_approve" data-rid="${esc(rid)}">批准</button>
-                      <button class="deny" data-decide="consent_deny" data-rid="${esc(rid)}">拒绝</button>
-                    </div>
-                  </div>
-                `
-              })
-              .join('')
-      }
-    </div>
-  `
-
-  const claimsHtml = `
-    <div class="card">
-      <div class="title">会话与实例（${claims.length}）</div>
-      ${
-        claims.length === 0
-          ? '<div class="muted" style="margin-top:6px;">暂无已连接的 Blender 实例或会话。</div>'
-          : `
-            <table>
-              <thead>
-                <tr>
-                  <th>实例</th>
-                  <th>类型</th>
-                  <th>归属</th>
-                  <th>状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${claims
-                  .map(
-                    (c) => `
-                  <tr>
-                    <td><code>${esc(c.instanceId || c.sessionId || '-')}</code></td>
-                    <td>${esc(c.kind || '-')}</td>
-                    <td><code>${esc(c.owner || c.ownerSessionId || 'unclaimed')}</code></td>
-                    <td>${c.paused ? 'paused' : c.ready ? 'ready' : esc(c.state || '-')}</td>
-                  </tr>
-                `,
-                  )
-                  .join('')}
-              </tbody>
-            </table>
-          `
-      }
-    </div>
-  `
-
-  const jobsHtml = `
-    <div class="card">
-      <div class="title">最近作业（${jobs.length}）</div>
-      ${
-        jobs.length === 0
-          ? '<div class="muted" style="margin-top:6px;">暂无后台作业记录。</div>'
-          : `
-            <table>
-              <thead>
-                <tr>
-                  <th>Job ID</th>
-                  <th>类型</th>
-                  <th>状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${jobs
-                  .slice(0, 8)
-                  .map(
-                    (j) => `
-                  <tr>
-                    <td><code>${esc(j.id || '-')}</code></td>
-                    <td>${esc(j.kind || '-')}</td>
-                    <td><span class="badge">${esc(j.state || '-')}</span></td>
-                  </tr>
-                `,
-                  )
-                  .join('')}
-              </tbody>
-            </table>
-          `
-      }
-    </div>
-  `
-
-  const previewHtml = `
-    <div class="card">
-      <div class="row">
-        <div class="title">视口预览</div>
-        <button id="btn-frame">刷新视口预览</button>
-      </div>
-      ${
-        st.frameBase64
-          ? `<img class="preview-img" src="data:image/png;base64,${esc(st.frameBase64)}" alt="Blender Viewport" />`
-          : '<div class="muted" style="margin-top:6px;">点击「刷新视口预览」从当前 GUI 会话拉取一帧。</div>'
-      }
-    </div>
-  `
-
+function render(state) {
+  const panel = state?.panel
+  const view = panel?.ok && presenter.panelModel(panel)
   root.innerHTML =
-    headerHtml +
-    errorHtml +
-    autoBannerHtml +
-    policyHtml +
-    pendingHtml +
-    claimsHtml +
-    jobsHtml +
-    previewHtml
-
-  document.getElementById('btn-refresh')?.addEventListener('click', () => {
-    void refreshState(false)
-  })
-  document.getElementById('btn-frame')?.addEventListener('click', () => {
-    void refreshState(true)
-  })
-  root.querySelectorAll('button[data-policy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mode = btn.getAttribute('data-policy')
-      if (!mode) return
-      if (mode === 'auto' && currentMode !== 'auto' && !autoConfirmPending) {
-        autoConfirmPending = true
-        render()
-        return
-      }
-      autoConfirmPending = false
-      void setPolicy(mode)
-    })
-  })
-  root.querySelectorAll('button[data-decide]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const action = btn.getAttribute('data-decide')
-      const requestId = btn.getAttribute('data-rid')
-      if (action && requestId) void decide(action, requestId)
-    })
-  })
+    header(state || {}) +
+    (view
+      ? requests(view, panel.policy) +
+        sessions(view, panel.resources) +
+        traceSettings(view, panel.trace)
+      : '<div class="banner-err">暂时无法读取会话状态，待批准数量未知。</div>')
+  document.getElementById('btn-refresh').addEventListener('click', refreshState)
 }
 
-async function refreshState(includeFrame = false) {
+async function refreshState() {
   if (polling) return
   polling = true
   try {
-    const res = await app.callServerTool({
-      name: 'blender_panel_state',
-      arguments: { includeFrame },
-    })
-    if (res?.structuredContent) {
-      const prevFrame = latestState?.frameBase64
-      latestState = {
-        ...res.structuredContent,
-        frameBase64: res.structuredContent.frameBase64 || (includeFrame ? null : prevFrame),
-      }
-      lastError = ''
-    } else if (res?.isError) {
-      lastError = res.content?.[0]?.text || '读取面板状态失败'
-    }
-  } catch (e) {
-    lastError = e instanceof Error ? e.message : String(e)
+    const result = await app.callServerTool({ name: 'blender_panel_state', arguments: {} })
+    render(result?.isError ? null : result?.structuredContent)
+  } catch {
+    render(null)
   } finally {
     polling = false
-    render()
   }
 }
 
-async function decide(action, requestId) {
-  try {
-    const res = await app.callServerTool({
-      name: 'blender_panel_decide',
-      arguments: { action, requestId },
-    })
-    if (res?.isError) {
-      lastError = res.content?.[0]?.text || '审批操作失败'
-    } else {
-      lastError = ''
-    }
-  } catch (e) {
-    lastError = e instanceof Error ? e.message : String(e)
-  }
-  await refreshState(false)
-}
-
-async function setPolicy(mode) {
-  try {
-    const res = await app.callServerTool({
-      name: 'blender_panel_policy',
-      arguments: { mode },
-    })
-    if (res?.isError) {
-      lastError = res.content?.[0]?.text || '切换策略失败'
-    } else {
-      lastError = ''
-    }
-  } catch (e) {
-    lastError = e instanceof Error ? e.message : String(e)
-  }
-  await refreshState(false)
-}
-
-app.ontoolinput = () => {
-  render()
-}
-app.ontoolresult = (result) => {
-  if (result?.structuredContent) {
-    latestState = result.structuredContent
-    lastError = ''
-  }
-  render()
-}
-app.onhostcontextchanged = (ctx) => {
+function applyContext(ctx) {
   if (ctx?.theme) applyDocumentTheme(ctx.theme)
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
 }
 
+app.ontoolresult = refreshState
+app.onhostcontextchanged = applyContext
+
 async function boot() {
   await app.connect()
-  const hostCtx = app.getHostContext()
-  if (hostCtx?.theme) applyDocumentTheme(hostCtx.theme)
-  if (hostCtx?.styles?.variables) applyHostStyleVariables(hostCtx.styles.variables)
-
-  render()
-  void refreshState(false)
-  setInterval(() => {
-    void refreshState(false)
-  }, 3000)
+  applyContext(app.getHostContext())
+  void refreshState()
+  setInterval(refreshState, 3000)
 }
 
-void boot()
+void boot().catch(() => render(null))

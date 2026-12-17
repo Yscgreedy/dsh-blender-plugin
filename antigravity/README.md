@@ -7,8 +7,10 @@ DSH 仍是主入口，按[仓库安装说明](../README.md)使用即可，不用
 ## 选择宿主
 
 - **Antigravity CLI、IDE 或其他 stdio 客户端**：传 `--profile=generic`。只注册与 DSH 同源的 7 个工具，不加载面板代码、不提供面板资源或审批接口。客户端即使声明支持 UI，也不会切换配置。
-- **受信任的 Antigravity App**：保留原无参数启动方式（也可显式传 `--profile=antigravity`）。此模式额外提供 `blender_panel`、面板 HTML 以及三个标为 app-only 的工具（状态、审批和策略）。只有能正确隔离 app-only 调用的客户端才应使用它；UI 可见性元数据不等于授权。
+- **受信任的 Antigravity App**：保留原无参数启动方式（也可显式传 `--profile=antigravity`）。此模式额外提供 `blender_panel`（打开面板）、面板 HTML 和 `blender_panel_state`（只读状态）。面板只提供作业统计，不展示单个作业详情或全局视口预览。需要查看场景时，对已获授权的目标会话使用 `blender_see`。
 - **两个模式都不是只读模式**。7 个工具包含 `blender_py` 等写入能力，仅连接受信任的本机宿主。不要把审批权限交给模型，也不要并用其他 Blender 侧的 MCP 插件。
+
+**面板只读，不能代替人工授权。** 声明 UI 能力或标记 app-only 都不能证明是人类在操作。旧版的 `blender_panel_decide` 和 `blender_panel_policy` 已移除；审批、策略调整、Trace 写入和协作锁变更请由本人在连接同一 Gateway 的原生 DSH 会话面板或现有本地人工批准流程中处理。
 
 参见 Google 的 [MCP 配置](https://antigravity.google/docs/mcp/)和 [MCP Apps 支持范围](https://antigravity.google/docs/mcp-apps/)。
 
@@ -38,7 +40,8 @@ node --test antigravity/mcp-server.test.mjs
   "mcpServers": {
     "dsh-blender": {
       "command": "node",
-      "args": ["<repo>/antigravity/mcp-server.mjs", "--profile=generic"]
+      "args": ["<repo>/antigravity/mcp-server.mjs", "--profile=generic"],
+      "env": { "DSH_BLENDER_WORKSPACE": "<absolute-workspace-path>" }
     }
   }
 }
@@ -47,6 +50,14 @@ node --test antigravity/mcp-server.test.mjs
 Antigravity App 需要面板时移除第二个参数，并先构建面板。只配置一次，不要同时加载两个模式。
 连接后可先调用 `blender_inspect(topic="index")` 查看离线说明；GUI 连接需另用 `blender_session(action="doctor")`
 确认 `kind=ok`，不能只看客户端已列出工具。
+
+## 会话与工作区
+
+一个 stdio 进程只代表一个主代理会话。不要让需要隔离授权或日志的对话和子代理共用进程；分别启动进程，使用独立的工作区和端口。App 模式若显式设置 `ANTIGRAVITY_SESSION_ID`，不同会话必须使用不同的值。每次工具调用生成独立的 `X-DSH-Call-Id`，同一次调用的模型工具请求共用该 ID。
+
+上例的 `env` 可选。服务启动时依次从 `DSH_BLENDER_WORKSPACE`、`DSH_WORKSPACE`、`DSH_PROJECT_DIR` 选择第一个已存在的绝对目录，作为相对路径基准、`X-DSH-Workspace` 和面板的 Trace 查询范围。切换项目后请重启进程。未配置有效目录时，不把进程 cwd 当作归属上报；相对文件路径仍可能回落到进程 cwd，建议使用绝对路径。
+
+不要把工作区当作沙箱。MCP roots、请求 `_meta` 和工具参数不会改变调用身份或工作区归属。当前不推断对话轮次、父子代理关系或根会话，也不支持在同一进程里按子代理拆分 Trace。
 
 ## 运行约定
 

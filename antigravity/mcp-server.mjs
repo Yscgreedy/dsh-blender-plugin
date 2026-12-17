@@ -8,6 +8,7 @@ import { PLUGIN_VERSION } from '../lib/constants.js'
 import { resolveHttpPort } from '../lib/host/backend/index.js'
 import { createGatewayLifecycle } from '../lib/host/backend/watchdog.js'
 import { callModelMcpTool, listModelMcpTools } from '../lib/host/mcp-bridge.js'
+import { workspacePayload, workspaceRoots } from '../lib/host/workspace.js'
 
 const [profile = '--profile=antigravity', ...extraArgs] = process.argv.slice(2)
 if (extraArgs.length || !['--profile=antigravity', '--profile=generic'].includes(profile)) {
@@ -17,7 +18,8 @@ if (extraArgs.length || !['--profile=antigravity', '--profile=generic'].includes
 
 const PORT = resolveHttpPort()
 const panel = profile === '--profile=antigravity' ? await import('./panel-tools.mjs') : null
-const caller =
+const workspace = workspacePayload(workspaceRoots(undefined)) ?? undefined
+const principal =
   profile === '--profile=generic'
     ? {
         hostId: `plugin-pid-${process.pid}`,
@@ -41,10 +43,11 @@ const tools = [...listModelMcpTools(), ...(panel?.PANEL_TOOLS ?? [])]
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }))
 server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
   const { name, arguments: args = {} } = params
+  const caller = { ...principal, workspace, callId: randomUUID() }
   if (panel?.PANEL_TOOLS.some((tool) => tool.name === name)) {
-    return panel.callPanelTool(PORT, name, args)
+    return panel.callPanelTool(PORT, name, args, caller)
   }
-  return callModelMcpTool(name, args, { port: PORT, caller, cwd: process.cwd(), signal })
+  return callModelMcpTool(name, args, { port: PORT, caller, cwd: workspace, signal })
 })
 
 const lifecycle =
