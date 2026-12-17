@@ -38,7 +38,7 @@ export const SESSION_SPEC: ToolSpec = {
   name: 'blender_session',
   effectKey: 'dsh-blender-plugin: session',
   description:
-    '【会话/权限】管理 GUI/Worker 会话、授权、锁与启停。文档见 blender_inspect(topic="session")。',
+    '【会话/权限】管理 GUI/Worker 会话、授权、锁与启停。reload 仅限 DSH。文档见 blender_inspect(topic="session")。',
   parameters: {
     action: { type: 'string', required: true, description: ACTIONS.join('|') },
     target: { type: 'string', description: 'gui|gui:<id>|worker[:<name>]' },
@@ -59,13 +59,13 @@ export const SESSION_SPEC: ToolSpec = {
     options: {
       type: 'json',
       jsonTypes: JSON_OBJECT_OR_STRING,
-      description: 'lock/reload/诊断选项',
+      description: 'lock/reload/诊断选项（reload 仅限 DSH）',
     },
   },
   outputSchema: SESSION_OUTPUT_SCHEMA,
   isConcurrencySafe: true,
   timeoutMs: T.txn,
-  async run(args, { ctx, port, exec }) {
-    return executeSession(port, args, ctx, exec)
+  async run(args, { ctx, port, exec, sessionControl }) {
+    return executeSession(port, args, ctx, exec, sessionControl)
   },
 }

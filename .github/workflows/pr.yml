@@ -58,6 +58,11 @@ jobs:
           npm run test:unit
           npm run test:integration
           npm run test:contract
+      - name: Exercise the built MCP stdio adapter
+        run: |
+          npm ci --prefix antigravity --ignore-scripts
+          npm run build --prefix antigravity
+          node --test antigravity/mcp-server.test.mjs
       - name: Python tests (no Blender)
         env:
           PYTHON: python

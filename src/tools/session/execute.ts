@@ -21,8 +21,7 @@ import {
 } from './presenter.js'
 import { parseTarget } from '../shared/target.js'
 import { executeWorker } from '../shared/worker.js'
-import { mergeNestedArgs } from '../spec.js'
-import { executeReload } from './reload.js'
+import { mergeNestedArgs, type SessionControl } from '../spec.js'
 
 /**
  * 人类专属的决定动作。保留在这里只为了给出**明确的拒绝**（而不是"未知动作"），
@@ -342,14 +341,36 @@ async function executeWorkerSession(
   return executeWorker(ctx, port, { ...args, op: action, session }, exec)
 }
 
+function unsupportedSessionControl(action: string, control?: SessionControl) {
+  if (
+    (action === 'reload' && !control?.reload) ||
+    (action === 'shutdown' && control?.allowShutdown !== true)
+  ) {
+    return {
+      ...toolError(
+        'unsupported_host_action',
+        '当前宿主不支持会话控制操作 ' + action,
+        '请在管理此 Gateway 的宿主中操作。',
+        undefined,
+        'session',
+      ),
+      isError: true,
+    }
+  }
+  return null
+}
+
 export async function executeSession(
   port: number,
   rawArgs: Record<string, unknown>,
   ctx?: unknown,
   exec?: unknown,
+  control?: SessionControl,
 ): Promise<unknown> {
   const args = mergeNestedArgs(rawArgs, 'grant', 'worker', 'options')
   const action = text(args.action).trim() || 'list'
+  const refusal = unsupportedSessionControl(action, control)
+  if (refusal) return refusal
   if (action === 'txn') {
     return toolError(
       'invalid_params',
@@ -378,7 +399,7 @@ export async function executeSession(
   if (action === 'help') return { text: sessionHelp() }
   // H2：reload 是**宿主**的动作（写 profile patch / 杀自己的 Gateway 句柄），不转发给 /lease
   // 的会话动作通道 —— 那条通道只会 409，并把 ReloadReport 包成一句 request failed。
-  if (action === 'reload') return executeReload(port, args)
+  if (action === 'reload' && control?.reload) return control.reload(port, args)
   if (action === 'status') return statusOf(port)
   if (action === 'doctor') return doctorOf(port, args)
   if (action === 'list') {

@@ -25,7 +25,7 @@ const TOPIC_DOCS: Record<InspectTopic, string> = {
     '# blender_inspect 离线域文档目录',
     '可用 topic：',
     '  - target  : 统一 target 寻址（gui / gui:<id> / worker / worker:<name>）',
-    '  - session : GUI/Worker 会话生命周期、attach、grant/revoke、lock/unlock、reload',
+    '  - session : GUI/Worker 会话生命周期、attach、grant/revoke、lock/unlock、reload（仅限 DSH）',
     '  - tx      : 独立事务写工具（checkpoint / rollback / list / prune / mark / revert）',
     '  - see     : 视点捕获（frame / sequence、aspect+max_size 固定档位、framing/sequence 参数块）',
     '  - job     : 异步队列（submit / status / wait / collect / cancel / list / perf / tune）',
@@ -44,7 +44,7 @@ const TOPIC_DOCS: Record<InspectTopic, string> = {
   ].join('\n'),
   session: [
     '# blender_session 契约',
-    '常用 action：list | status | doctor | attach | claim | detach | release | reload',
+    '常用 action：list | status | doctor | attach | claim | detach | release | reload（仅限 DSH）',
     '归属接管：claim(force=true) 由同机主 agent 直接接管（上一轮会话已结束但锁还在时不用先 release）',
     '授权与锁：grant | revoke | grants | lock | unlock | locks | presence | heartbeat',
     'mark_read / presence / heartbeat / detach 可省 session_id（按 target 解析你的会话）',
