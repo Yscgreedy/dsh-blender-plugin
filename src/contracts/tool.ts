@@ -3,22 +3,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type zt from '@deepseek-ai/schemastery'
 import { PLUGIN_VERSION } from '../constants.js'
-import { callerFromExec, EXEC_CTX } from '../host/exec-context.js'
 import { isRecord } from './dynamic.js'
-import { sanitizeToolResult } from './lossless.js'
 import { cardPresenters } from '../ui/cards.js'
 
 type DynamicToolSpec = Record<string, unknown>
 
-/**
- * Wrap one tool definition with the plugin's shared behaviour.
- *
- * Tool definitions are authored as object literals (and share schemastery's
- * dynamically resolved schema), so the boundary is typed as a dynamic record
- * and the final options are narrowed once at the defineTool call. The wrapper
- * keeps the public contract of v2.x: card presenters, version prefix and the
- * lossless sanitize gate on every return value.
- */
+/** Add Cordis presentation metadata; model execution belongs to invokeToolSpec. */
 export const vTool = (spec: DynamicToolSpec): ToolDefinition => {
   const execute = spec.execute
   if (typeof execute !== 'function') throw new TypeError('tool spec.execute must be a function')
@@ -27,15 +17,6 @@ export const vTool = (spec: DynamicToolSpec): ToolDefinition => {
     ...spec,
     ...presenters,
     description: '[v' + PLUGIN_VERSION + '] ' + String(spec.description || ''),
-    // v0.9.4（返回通道）：所有工具**唯一出口**都过一遍 losslessSanitize ——
-    // 一个字段写错（NaN / undefined / -0）不该让整条工具通道变成不可用。
-    execute: async (args: unknown, exec: unknown) => {
-      const signal = isRecord(exec) && exec.signal instanceof AbortSignal ? exec.signal : undefined
-      const raw = await EXEC_CTX.run({ signal, caller: callerFromExec(exec) }, () =>
-        (execute as (args: unknown, exec: unknown) => unknown)(args, exec),
-      )
-      return sanitizeToolResult(raw)
-    },
   }
   // The dynamic options record is validated by defineTool at runtime; the broad
   // generic instantiation is only needed to keep the public wrapper ergonomic.

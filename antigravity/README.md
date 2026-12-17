@@ -1,64 +1,59 @@
-# Antigravity MCP adapter（同源投影）
+# Antigravity 与通用 MCP（本地 stdio）
 
-把 DSH × Blender 的 7 个工具面（`blender_session` / `blender_tx` / `blender_op` / `blender_py` /
-`blender_see` / `blender_job` / `blender_inspect`）连同会话面板包装成一个标准 stdio MCP
-server，供 Antigravity 宿主使用。
+DSH 仍是主入口，按[仓库安装说明](../README.md)使用即可，不用另起 MCP。
+本目录供其他宿主从源码接入，不在 DSH 的 npm 打包清单里。它复用同一个 Gateway 和 Blender Bridge，
+不是第二个 Blender 插件，也不把 Gateway 的 HTTP 端口当作 MCP 地址。
 
-7 个模型工具的声明、参数 schema、执行管线、旧工具迁移提示与 Gateway 看门狗全部直接复用仓库
-`lib/` 中的共享层（`lib/host/mcp-bridge.js`、`lib/host/backend/watchdog.js`、`lib/constants.js`），
-本目录不再重复维护工具 schema 或看门狗逻辑，版本号自动跟随仓库 `PLUGIN_VERSION`（当前 `3.3.1`）。
+## 选择宿主
 
-| 路径                                 | 作用                                                                                                                        |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `mcp-server.mjs`                     | stdio MCP server：挂载共享模型工具、面板资源与 `blender_panel*` 代理，委托 `createGatewayLifecycle` 管理 Gateway 保活     |
-| `panel/index.html` · `panel/main.js` | MCP App 面板：Gateway 健康、virtual-gui 审批、确认策略、会话/作业、视口预览，经 `@modelcontextprotocol/ext-apps` 与宿主握手 |
-| `vite.config.mjs`                    | 用 `vite-plugin-singlefile` 把面板打成单文件 HTML                                                                           |
-| `dist/panel.html`                    | 构建产物，不入库（见根 `.gitignore`），由 `npm run build` 重建                                                              |
+- **Antigravity CLI、IDE 或其他 stdio 客户端**：传 `--profile=generic`。只注册与 DSH 同源的 7 个工具，不加载面板代码、不提供面板资源或审批接口。客户端即使声明支持 UI，也不会切换配置。
+- **受信任的 Antigravity App**：保留原无参数启动方式（也可显式传 `--profile=antigravity`）。此模式额外提供 `blender_panel`、面板 HTML 以及三个标为 app-only 的工具（状态、审批和策略）。只有能正确隔离 app-only 调用的客户端才应使用它；UI 可见性元数据不等于授权。
+- **两个模式都不是只读模式**。7 个工具包含 `blender_py` 等写入能力，仅连接受信任的本机宿主。不要把审批权限交给模型，也不要并用其他 Blender 侧的 MCP 插件。
 
-该目录不在 npm 包的 `files` 清单里：它只随仓库提供，不随 `npm pack` 发布。
+参见 Google 的 [MCP 配置](https://antigravity.google/docs/mcp/)和 [MCP Apps 支持范围](https://antigravity.google/docs/mcp-apps/)。
 
-## 构建与运行
+## 从仓库根目录构建
 
-`mcp-server.mjs` 直接 import `../lib/...` 下的共享桥接与执行器，所以先在**仓库根**生成 `lib/`：
+使用 Node.js 24.9 或更高版本。普通 GUI 建模仍需启用仓库自带的 Blender Bridge。
 
-```powershell
-npm run build            # 仓库根：runtime/ + src/ → lib/（mcp-server.mjs 依赖它）
-cd antigravity
-npm install
-npm run build            # → antigravity/dist/panel.html（单文件，~410 KiB）
+```sh
+npm ci --legacy-peer-deps
+npm run build
+npm ci --prefix antigravity --ignore-scripts
+npm run build --prefix antigravity
+node --test antigravity/mcp-server.test.mjs
 ```
 
-在 Antigravity 的 MCP 配置里注册（stdio）：
+最后两步分别生成面板和测试两种配置。只运行通用模式时，不需要面板构建产物。
+协议测试通过 SDK 启动真实 stdio 子进程，使用本地临时端口上的模拟 Gateway，不代表已在 Antigravity App 或 Blender GUI 中验收。
+
+## 配置示例
+
+把以下条目合入宿主的 MCP 配置，路径换成实际绝对路径。Antigravity 可使用受信任工作区的
+`.agents/mcp_config.json`；其他宿主使用其自身的 stdio 配置位置。若宿主启动时找不到 Node，
+将 `command` 改为 Node 可执行文件的绝对路径。
 
 ```json
 {
   "mcpServers": {
     "dsh-blender": {
       "command": "node",
-      "args": ["<repo>/antigravity/mcp-server.mjs"],
-      "env": { "ANTIGRAVITY_SESSION_ID": "antigravity-local" }
+      "args": ["<repo>/antigravity/mcp-server.mjs", "--profile=generic"]
     }
   }
 }
 ```
 
-## 环境变量
+Antigravity App 需要面板时移除第二个参数，并先构建面板。只配置一次，不要同时加载两个模式。
+连接后可先调用 `blender_inspect(topic="index")` 查看离线说明；GUI 连接需另用 `blender_session(action="doctor")`
+确认 `kind=ok`，不能只看客户端已列出工具。
 
-| 变量                        | 默认                          | 说明                                                |
-| --------------------------- | ----------------------------- | --------------------------------------------------- |
-| `ANTIGRAVITY_SESSION_ID`    | `antigravity-mcp-<pid>`       | 工具调用与面板使用的 dshSessionId                   |
-| `DSH_BLENDER_PANEL_HTML`    | `antigravity/dist/panel.html` | 面板 HTML 路径覆盖                                  |
-| `DSH_BLENDER_TEST_NO_SPAWN` | 未设置                        | 置 `1` 时不自动拉起 Gateway，也不跑看门狗（测试用） |
+## 运行约定
 
-Gateway 端口由 `resolveHttpPort()` 解析（默认 `127.0.0.1:39877`，见
-[`docs/配置参考.md`](../docs/配置参考.md)）。
+每个 Gateway 只用一个宿主管理启停和自动重启。不要让 DSH 和 stdio 进程同时看管同一端口；并行运行时，请为各自的 Gateway 分配独立端口和工作区。
 
-## 工具面
+通过 `blender_session` 请求 `reload` 或 `shutdown` 会返回 `unsupported_host_action`，请在管理该 Gateway 的宿主中操作。
 
-- **7 个模型工具**：由 `lib/host/mcp-bridge.js` 的 `listModelMcpTools()` 从 `src/tools/registry.ts` 自动投影，与 DSH 插件同名同参同描述；调用由 `callModelMcpTool()` 统一走 `invokeToolSpec()` + `sanitizeToolResult()`，旧工具名自动返回 `legacyToolHint` 迁移指引。
-- **`blender_panel`**：打开面板（返回 `structuredContent` 与 `ui://dsh-blender/panel.html` 资源）。
-- **app-only 工具**（`_meta.ui.visibility: ["app"]`，仅面板内可调）：`blender_panel_state`、
-  `blender_panel_decide`（approve / deny 一条待批准请求）、`blender_panel_policy`
-  （manual / auto / deny）。
-- **图片回执**：单次工具回执最多内联 6 张图、累计 base64 ≤ 750 KiB，超出部分以一段文字说明省略。
-- **生命周期**：由 `createGatewayLifecycle` 统一驱动——启动即 `refreshHostManifest` + `ensureBackend`；15 s 看门狗在连续两次探测失败后重启 Gateway（`killBackendByCmd` → `ensureBackend`）；stdin 关闭 / SIGINT / SIGTERM 时清理子进程。
+- 工具名、描述、参数和执行入口来自共享的 `listModelMcpTools` 和 `callModelMcpTool`，握手版本取自仓库 `PLUGIN_VERSION`。单次最多内联 6 张图，base64 累计不超过 750 KiB。
+- 通用模式为每个 stdio 进程建立独立身份与会话，不读取 `ANTIGRAVITY_SESSION_ID`。原 App 模式仍可通过该变量指定会话，默认 `antigravity-mcp-<pid>`；`DSH_BLENDER_PANEL_HTML` 可指定替代面板文件。
+- 复用共享的 `createGatewayLifecycle` 与 `resolveHttpPort()`（默认 `127.0.0.1:39877`，见[配置参考](../docs/配置参考.md)）。`DSH_BLENDER_TEST_NO_SPAWN=1` 仅供测试关闭自动启动和看门狗。

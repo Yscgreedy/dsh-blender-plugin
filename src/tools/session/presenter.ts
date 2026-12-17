@@ -583,7 +583,7 @@ export function sessionHelp(): string {
     '  start / stop / restart / status / list / reset / relocate（配合 target="worker[:<name>]" 管理热无头 worker 生命周期；默认 target="gui" 时 start/stop 只作用 virtual-gui）',
     '  consent_request / consent_status（查看本 agent 的待批准请求 + 当前 mode/auto/policy_source）',
     '  批准/拒绝是人类动作：会话面板点按钮，或终端执行回执里的命令（agent 调 consent_approve/deny 会被拒 consent_human_only）',
-    '  reload（热更不重启：宿主层→写 profile patch 触发 HMR；运行时层→重拉 Gateway；dry_run=true 只诊断；force=true 强制重组合一次）',
+    '  reload（仅限 DSH；热更不重启：宿主层→写 profile patch 触发 HMR；运行时层→重拉 Gateway；dry_run=true 只诊断；force=true 强制重组合一次）',
     '事务检查点与回滚请用 blender_tx；旧工具迁移：blender_viewport → blender_session；blender_rt_txn → blender_tx。',
   ].join(LF)
 }

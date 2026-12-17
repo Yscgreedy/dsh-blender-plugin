@@ -4,7 +4,7 @@
  * A tool failure is not just a sentence: the model needs a stable code (so a
  * caller can branch), a clean message (no raw stack from Blender/host), a
  * next_action (so it can recover without another probing turn), and it must
- * survive the DSH lossless-JSON gate (vTool sanitizes every return value).
+ * survive the DSH lossless-JSON gate (invokeToolSpec sanitizes every model receipt).
  */
 import { isRecord } from '../contracts/dynamic.js'
 import { availabilityFailure, stageForFailureCode } from '../contracts/availability.js'

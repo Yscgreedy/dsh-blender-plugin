@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { PLUGIN_VERSION } from '../constants.js'
-import { asArray, asRecord, isRecord } from '../contracts/dynamic.js'
+import { asArray, isRecord } from '../contracts/dynamic.js'
 import { legacyToolHint } from '../tools/migration.js'
 import { ALL_TOOL_SPECS, findToolSpec } from '../tools/registry.js'
 import { pngSize } from '../tools/see/presenter.js'
@@ -131,7 +131,7 @@ export function toMcpToolResult(
   if (omitted > 0) {
     content.push({
       type: 'text',
-      text: `[antigravity-mcp] 已省略 ${omitted} 张图片以控制单次工具回执在 1 MiB 上限内。`,
+      text: `[blender-mcp] 已省略 ${omitted} 张图片以控制单次工具回执在 1 MiB 上限内。`,
     })
   }
   return { content, isError: Boolean(record.isError) }
@@ -152,20 +152,10 @@ export async function callModelMcpTool(
     }
   }
   const { ctx, savedImages } = createMemoryAttachmentHost()
-  const exec = {
-    agent: {
-      id: opts.caller.agentId,
-      role: opts.caller.role,
-      session: {
-        id: opts.caller.dshSessionId,
-        cwd: opts.cwd || process.cwd(),
-      },
-    },
-  }
-  const raw = await invokeToolSpec(spec, asRecord(args), {
+  const raw = await invokeToolSpec(spec, args, {
     ctx,
     port: opts.port,
-    exec,
+    exec: { session: { cwd: opts.cwd || process.cwd() } },
     caller: opts.caller,
     signal: opts.signal,
     warnOnSanitize: false,

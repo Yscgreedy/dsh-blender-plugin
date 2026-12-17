@@ -9,7 +9,7 @@
 import type { ObjectValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { asRecord, isRecord } from '../contracts/dynamic.js'
 import { sanitizeToolResult } from '../contracts/lossless.js'
-import { callerFromExec, EXEC_CTX, type CallerInfo } from '../host/exec-context.js'
+import { EXEC_CTX, type CallerInfo } from '../host/exec-context.js'
 
 export type ToolParamType = 'string' | 'integer' | 'number' | 'boolean' | 'json'
 export type JsonSchemaType = 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean'
@@ -22,10 +22,16 @@ export interface ToolParamDef {
   jsonTypes?: readonly JsonSchemaType[]
 }
 
+export interface SessionControl {
+  reload?: (port: number, args: Record<string, unknown>) => Promise<unknown>
+  allowShutdown?: boolean
+}
+
 export interface ToolRunEnv {
   ctx: unknown
   port: number
   exec?: unknown
+  sessionControl?: SessionControl
 }
 
 export interface ToolSpec {
@@ -39,11 +45,9 @@ export interface ToolSpec {
   run: (args: Record<string, unknown>, env: ToolRunEnv) => Promise<unknown>
 }
 
-export interface InvokeToolOptions {
-  ctx: unknown
-  port: number
-  exec?: unknown
-  caller?: CallerInfo
+/** The adapter supplies identity and cancellation, never the model's tool arguments. */
+export interface InvokeToolOptions extends ToolRunEnv {
+  caller: CallerInfo
   signal?: AbortSignal
   warnOnSanitize?: boolean
 }
@@ -93,12 +97,23 @@ export async function invokeToolSpec(
   args: unknown,
   opts: InvokeToolOptions,
 ): Promise<unknown> {
-  const caller = opts.caller ?? callerFromExec(opts.exec, opts.ctx)
-  const signal =
-    opts.signal ??
-    (isRecord(opts.exec) && opts.exec.signal instanceof AbortSignal ? opts.exec.signal : undefined)
+  const { caller, signal } = opts
+  if (
+    !caller ||
+    (caller.role !== 'main' && caller.role !== 'subagent') ||
+    [caller.hostId, caller.dshSessionId, caller.agentId].some(
+      (id) => typeof id !== 'string' || !id.trim(),
+    )
+  ) {
+    throw new TypeError('Host adapter must supply a caller with host, session, agent and role')
+  }
   const raw = await EXEC_CTX.run({ signal, caller }, () =>
-    spec.run(asRecord(args), { ctx: opts.ctx, port: opts.port, exec: opts.exec }),
+    spec.run(asRecord(args), {
+      ctx: opts.ctx,
+      port: opts.port,
+      exec: opts.exec,
+      sessionControl: opts.sessionControl,
+    }),
   )
   return sanitizeToolResult(raw, opts.warnOnSanitize ?? true)
 }
