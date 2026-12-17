@@ -4,89 +4,17 @@ import {
   ListResourcesRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { base, ensureBackend, probe } from '../lib/host/backend/index.js'
+import { base, ensureBackend } from '../lib/host/backend/index.js'
+import { callerHeaders, EXEC_CTX } from '../lib/host/exec-context.js'
 
 const PANEL_URI = 'ui://dsh-blender/panel.html'
-
-async function fetchJsonNoIdentity(port, urlPath, init) {
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), 8000)
-  try {
-    const res = await fetch(base(port) + urlPath, { ...(init || {}), signal: ac.signal })
-    const text = await res.text()
-    try {
-      return { status: res.status, ok: res.ok, body: JSON.parse(text) }
-    } catch {
-      return { status: res.status, ok: res.ok, body: { raw: text.slice(0, 500) } }
-    }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function collectPanelState(port, includeFrame = false) {
-  const online = await probe(port)
-  if (!online) {
-    return {
-      online: false,
-      port,
-      health: {},
-      hostState: {},
-      panel: {
-        policy: { mode: 'manual', source: 'default', locked: false },
-        pending: [],
-        claims: [],
-      },
-      jobs: [],
-      frameBase64: null,
-    }
-  }
-
-  const [healthRes, hostStateRes, panelRes, jobsRes] = await Promise.all([
-    fetchJsonNoIdentity(port, '/health').catch(() => ({ body: {} })),
-    fetchJsonNoIdentity(port, '/host/state').catch(() => ({ body: {} })),
-    fetchJsonNoIdentity(port, '/lease?action=consent_panel').catch(() => ({ body: {} })),
-    fetchJsonNoIdentity(port, '/host/jobs?limit=20').catch(() => ({ body: {} })),
-  ])
-
-  let frameBase64 = null
-  if (includeFrame) {
-    try {
-      const ac = new AbortController()
-      const timer = setTimeout(() => ac.abort(), 5000)
-      const r = await fetch(base(port) + '/frame.png?size=480', { signal: ac.signal })
-      clearTimeout(timer)
-      if (r.ok) {
-        const buf = Buffer.from(await r.arrayBuffer())
-        if (buf.length > 0 && buf.length < 700 * 1024) {
-          frameBase64 = buf.toString('base64')
-        }
-      }
-    } catch {
-      frameBase64 = null
-    }
-  }
-
-  const jobsBody = jobsRes.body && typeof jobsRes.body === 'object' ? jobsRes.body : {}
-  const jobs = Array.isArray(jobsBody.jobs) ? jobsBody.jobs : []
-
-  return {
-    online: true,
-    port,
-    health: healthRes.body || {},
-    hostState: hostStateRes.body || {},
-    panel: panelRes.body || {},
-    jobs,
-    frameBase64,
-  }
-}
 
 export const PANEL_TOOLS = [
   {
     name: 'blender_panel',
     title: 'Blender 会话',
     description:
-      '打开 Blender 会话监控与审批面板（查看 Gateway 状态、virtual-gui 审批请求、策略切换、会话占用、作业与视口预览）。',
+      '打开只读 Blender 会话面板，查看 Gateway、待批准请求、策略、会话归属、Trace、作业统计。',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -106,38 +34,7 @@ export const PANEL_TOOLS = [
     description: 'App-only: read live Blender Gateway health, consent panel, and job state.',
     inputSchema: {
       type: 'object',
-      properties: {
-        includeFrame: { type: 'boolean' },
-      },
-    },
-    _meta: {
-      ui: { visibility: ['app'] },
-    },
-  },
-  {
-    name: 'blender_panel_decide',
-    description: 'App-only: approve or deny a pending virtual-gui consent request.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', enum: ['consent_approve', 'consent_deny'] },
-        requestId: { type: 'string' },
-      },
-      required: ['action', 'requestId'],
-    },
-    _meta: {
-      ui: { visibility: ['app'] },
-    },
-  },
-  {
-    name: 'blender_panel_policy',
-    description: 'App-only: update virtual-gui consent policy (manual | auto | deny).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        mode: { type: 'string', enum: ['manual', 'auto', 'deny'] },
-      },
-      required: ['mode'],
+      properties: {},
     },
     _meta: {
       ui: { visibility: ['app'] },
@@ -177,65 +74,142 @@ export function registerPanelResources(server) {
   })
 }
 
-export async function callPanelTool(port, name, args) {
-  if (name === 'blender_panel') {
-    await ensureBackend(port).catch(() => false)
-    const state = await collectPanelState(port, false)
-    return {
-      content: [
-        {
-          type: 'text',
-          text: state.online
-            ? `Blender Gateway 在线（127.0.0.1:${port}），待批准请求 ${Array.isArray(state.panel?.pending) ? state.panel.pending.length : 0} 条。`
-            : `Blender Gateway 离线（127.0.0.1:${port}）。`,
-        },
-      ],
-      structuredContent: state,
-    }
-  }
-
-  if (name === 'blender_panel_state') {
-    const state = await collectPanelState(port, Boolean(args.includeFrame))
-    return {
-      content: [{ type: 'text', text: state.online ? 'ok' : 'offline' }],
-      structuredContent: state,
-    }
-  }
-
-  if (name === 'blender_panel_decide') {
-    const action = String(args.action || '')
-    const requestId = String(args.requestId || '')
-    if (!['consent_approve', 'consent_deny'].includes(action) || !requestId) {
-      return { isError: true, content: [{ type: 'text', text: 'invalid decide params' }] }
-    }
-    const res = await fetchJsonNoIdentity(port, '/lease', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action, requestId, source: 'antigravity-panel' }),
+async function readGateway(port, endpoint, headers) {
+  try {
+    const response = await fetch(base(port) + endpoint, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
     })
-    return {
-      isError: !res.ok,
-      content: [{ type: 'text', text: JSON.stringify(res.body) }],
-      structuredContent: res.body,
-    }
+    if (!response.ok) return null
+    const body = await response.json()
+    return body?.ok === true ? body : null
+  } catch {
+    return null
   }
+}
 
-  if (name === 'blender_panel_policy') {
-    const mode = String(args.mode || '')
-    if (!['manual', 'auto', 'deny'].includes(mode)) {
-      return { isError: true, content: [{ type: 'text', text: 'invalid policy mode' }] }
-    }
-    const res = await fetchJsonNoIdentity(port, '/lease', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'consent_policy_set', mode }),
-    })
-    return {
-      isError: !res.ok,
-      content: [{ type: 'text', text: JSON.stringify(res.body) }],
-      structuredContent: res.body,
-    }
+function count(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+function traceScope(scope) {
+  if (!scope) return null
+  const level = ['off', 'metrics', 'diagnostic', 'full', 'inherit'].includes(scope.level)
+    ? scope.level
+    : null
+  return { level, errorsOnly: typeof scope.errorsOnly === 'boolean' ? scope.errorsOnly : null }
+}
+
+function traceSummary(trace, caller) {
+  const effective = traceScope(trace?.effective)
+  if (!effective?.level || !trace.config) return null
+  const source = trace.effective.source
+  return {
+    wired: trace.wired === true,
+    hasWorkspace: Boolean(caller.workspace && trace.context?.workspace),
+    effective: {
+      ...effective,
+      source: ['session', 'workspace', 'global'].includes(source) ? source : 'default',
+    },
+    config: {
+      session: traceScope(trace.config.session),
+      workspace: caller.workspace ? traceScope(trace.config.workspace) : null,
+      global: traceScope(trace.config.global),
+    },
   }
+}
 
-  throw new Error(`Unknown panel tool: ${name}`)
+function projectPanel(raw, caller) {
+  if (!Array.isArray(raw?.requests) || !Array.isArray(raw.sessions)) return null
+  // consent_panel uses the session for annotation, not filtering. Never send the full book to MCP.
+  const mine = (who) =>
+    who?.hostId === caller.hostId &&
+    who.dshSessionId === caller.dshSessionId &&
+    who.agentId === caller.agentId &&
+    who.role === caller.role
+  const identity = { agentId: caller.agentId, role: caller.role, dshSessionId: '当前' }
+  const { policy, resources } = raw
+  return {
+    ok: true,
+    ts: count(raw.ts),
+    policy: policy?.mode && {
+      mode: policy.mode,
+      source: policy.source,
+      auto: policy.auto === true,
+      locked: policy.locked === true,
+    },
+    resources: resources && {
+      instances: count(resources.instances),
+      limit: count(resources.limit),
+      ready_instances: count(resources.ready_instances),
+      low_resource: resources.low_resource === true,
+    },
+    requests: raw.requests
+      .filter((row) => row?.state === 'pending' && mine(row.caller))
+      .map((row) => ({
+        state: row.state,
+        caller: identity,
+        expires_at: count(row.expires_at),
+        expires_in_ms: count(row.expires_in_ms),
+      })),
+    sessions: raw.sessions
+      .filter((row) => mine(row?.owner))
+      .map(({ id, kind, instanceId, status, crew_text }) => ({
+        id,
+        kind,
+        instanceId,
+        status,
+        crew_text,
+        owner: identity,
+        is_mine: true,
+      })),
+    trace: traceSummary(raw.trace, caller),
+  }
+}
+
+async function readState(port, caller, detailed) {
+  const headers = EXEC_CTX.run({ caller }, callerHeaders)
+  const health = await readGateway(port, '/health', headers)
+  if (!health) return { online: false, port, panel: null }
+  // The existing browser read endpoint has no agent route. Only this fixed GET may use it.
+  const query = new URLSearchParams({ action: 'consent_panel', dshSessionId: caller.dshSessionId })
+  if (caller.workspace) query.set('workspace', caller.workspace)
+  const [raw, jobs] = await Promise.all([
+    readGateway(port, '/lease?' + query),
+    detailed ? readGateway(port, '/host/jobs?limit=1', headers) : null,
+  ])
+  const backend = health.backend
+  return {
+    online: true,
+    port,
+    health: {
+      pid: count(backend?.pid),
+      uptimeMs: count(backend?.uptimeMs),
+      rssMB: count(backend?.rssMB),
+    },
+    panel: projectPanel(raw, caller),
+    jobs: { running: count(jobs?.running), total: count(jobs?.total) },
+  }
+}
+
+export async function callPanelTool(port, name, _args, caller) {
+  if (!PANEL_TOOLS.some((tool) => tool.name === name))
+    throw new Error('Unknown panel tool: ' + name)
+  if (!caller?.hostId || !caller.dshSessionId || !caller.agentId || !caller.role) {
+    throw new Error('Missing panel caller')
+  }
+  const detailed = name === 'blender_panel_state'
+  if (!detailed) await ensureBackend(port).catch(() => false)
+  const state = await readState(port, caller, detailed)
+  const pendingCount = state.panel?.requests.length ?? null
+  const text = !state.online
+    ? 'Blender Gateway 离线。'
+    : pendingCount === null
+      ? 'Blender Gateway 在线，无法读取会话面板。'
+      : 'Blender Gateway 在线，本会话待批准请求 ' + pendingCount + ' 条。'
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: detailed ? state : { online: state.online, port, pendingCount },
+  }
 }
