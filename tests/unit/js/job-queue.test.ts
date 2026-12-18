@@ -105,6 +105,45 @@ describe('3.1 job queue', () => {
     expect(queue.list().map((j) => j.id)).toEqual([job.id])
   })
 
+  it('records queue wait and runtime from distinct transitions on the queue clock', async () => {
+    const executor = new FakeExecutor()
+    const store = new MemoryJobStore()
+    let now = 1000
+    const queue = new JobQueue({ executor, store, capacity: { cpu: 1 }, now: () => now })
+    const first = queue.submit(main(), { kind: 'headless', script: 'print(1)' })
+    expect(first.startedAt).toBe(1000)
+    expect(first.events.find((event) => event.to === 'running')?.at).toBe(first.startedAt)
+
+    now = 1050
+    const second = queue.submit(main(), { kind: 'headless', script: 'print(2)' })
+    expect(second.startedAt).toBeNull()
+    now = 1600
+    executor.finish(0)
+    await queue.wait(main(), first.id, 1000)
+    expect(queue.status(first.id)).toMatchObject({ finishedAt: 1600, result: { ms: 600 } })
+
+    const secondRunning = queue.status(second.id)
+    expect(secondRunning).toMatchObject({ createdAt: 1050, assignedAt: 1600, startedAt: 1600 })
+    now = 1700
+    executor.finish(1)
+    await queue.wait(main(), second.id, 1000)
+    const secondDone = queue.status(second.id)
+    expect(secondDone).toMatchObject({ finishedAt: 1700, result: { ms: 100 } })
+    expect(secondDone?.events.find((event) => event.to === 'completed')?.at).toBe(1700)
+    expect(store.load().find((job) => job.id === second.id)).toMatchObject({
+      startedAt: 1600,
+      finishedAt: 1700,
+      result: { ms: 100 },
+    })
+
+    now = 1800
+    const third = queue.submit(main(), { kind: 'headless', script: 'print(3)' })
+    now = 1750
+    executor.finish(2)
+    await queue.wait(main(), third.id, 1000)
+    expect(queue.status(third.id)?.result?.ms).toBe(0)
+  })
+
   it('rejects a render script and an unknown kind', () => {
     const { queue } = setup()
     expect(() => queue.submit(main(), { kind: 'render', script: 'print(1)' })).toThrow(QueueError)
