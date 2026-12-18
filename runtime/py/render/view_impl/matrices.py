@@ -4,7 +4,7 @@ import json
 
 import bpy
 
-from .common import _hook, _j, _spec
+from .common import _hook, _j, _projection_input_error, _spec
 
 
 def make_view_matrix(frm, look_at, up=(0.0, 0.0, 1.0)):
@@ -52,6 +52,8 @@ def make_proj_matrix(w, h, lens=50.0, sensor=36.0, clip_start=0.1, clip_end=1000
 def matrices_json(spec_json):
     """只算矩阵，不出图（无 GUI 也能跑，便于对拍/调试）。"""
     s = _spec(json.loads(spec_json) if isinstance(spec_json, str) else spec_json)
+    if error := _projection_input_error(s):
+        return _j({**error, "mode": "matrices"})
     vm = _hook("make_view_matrix", make_view_matrix)(s["from"], s["look_at"])
     pm = _hook("make_proj_matrix", make_proj_matrix)(
         s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],

@@ -193,3 +193,103 @@ def test_perspective_fit_frames_each_corner(ctx):
         ctx.check("without fit, explicit perspective coordinates are unchanged",
                   "fit" not in explicit and explicit["spec"]["from"] == opts["from"]
                   and explicit["spec"]["look_at"] == opts["look_at"] and explicit["spec"]["ortho"] is False, explicit)
+
+
+def test_frame_diagnostics_respect_camera_depth_without_discarding_straddlers(ctx):
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Vector
+
+    diag = ctx.api("view")["diagnostics"]
+    scene = bpy.context.scene
+    data = bpy.data.cameras.new("DepthDiagnostic")
+    camera = bpy.data.objects.new("DepthDiagnostic", data)
+    scene.collection.objects.link(camera)
+    data.clip_start, data.clip_end = 0.5, 6.0
+    data.ortho_scale, data.lens = 6.0, 50.0
+    scene.render.resolution_x = scene.render.resolution_y = 128
+
+    def box(name, position, scale=(0.1, 0.1, 0.1)):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=position)
+        obj = bpy.context.object
+        obj.name = name
+        obj.scale = scale
+        return obj
+
+    front = box("DepthInFrame", (0.4, 0, -3))
+    across = box("DepthStraddlesBothPlanes", (0, 0, -4), (0.12, 0.12, 8.2))
+    near = box("DepthBeforeNear", (0.01, 0, -0.2))
+    far = box("DepthBeyondFar", (2, 0, -8))
+    behind = box("DepthBehindCamera", (0, 0, 1))
+    scene.view_layers[0].update()
+
+    def depths(obj):
+        return [world_to_camera_view(scene, camera, obj.matrix_world @ Vector(p)).z for p in obj.bound_box]
+
+    ctx.require("Blender confirms the analytic near, far, behind, and spanning fixtures",
+                max(depths(near)) < 0.5 and min(depths(far)) > 6.0 and max(depths(behind)) < 0
+                and all(z < 0.5 or z > 6.0 for z in depths(across))
+                and min(depths(across)) < 0.5 < 6.0 < max(depths(across)))
+    expected = sorted([front.name, across.name])
+    spec = {"from": [0, 0, 0], "look_at": [0, 0, -1], "width": 128, "height": 128, "lens": 50,
+            "sensor": 36, "clip_start": 0.5, "clip_end": 6, "sensor_fit": "AUTO", "ortho_scale": 6,
+            "shift_x": 0, "shift_y": 0}
+    for ortho in (False, True):
+        data.type = "ORTHO" if ortho else "PERSP"
+        settings = {**spec, "ortho": ortho}
+        evaluated = bpy.context.evaluated_depsgraph_get()
+        native = (camera.matrix_world.inverted(), camera.calc_matrix_camera(evaluated, x=128, y=128))
+        for mode, matrices in (("custom", (None, None)), ("evaluated camera", native)):
+            names, margin = diag["objects_in_frame"](settings, *matrices)
+            ctx.check("depth-cull keeps only render-depth candidates (%s/%s)" % (data.type, mode),
+                      sorted(names) == expected and margin is not None, {"names": names, "margin_px": margin})
+            near.hide_render = far.hide_render = behind.hide_render = True
+            try:
+                _, visible_margin = diag["objects_in_frame"](settings, *matrices)
+                ctx.check("clipped geometry cannot change the visible candidates' margin (%s/%s)" % (data.type, mode),
+                          margin == visible_margin, {"margin_px": margin, "visible_margin_px": visible_margin})
+            finally:
+                near.hide_render = far.hide_render = behind.hide_render = False
+            front.hide_render = across.hide_render = True
+            try:
+                only_clipped, no_margin = diag["objects_in_frame"](settings, *matrices)
+                ctx.check("clipped geometry cannot supply a framing margin (%s/%s)" % (data.type, mode),
+                          only_clipped == [] and no_margin is None, {"names": only_clipped, "margin_px": no_margin})
+            finally:
+                front.hide_render = across.hide_render = False
+
+
+def test_nonfinite_projection_is_rejected_before_drawing(ctx):
+    from unittest.mock import patch
+
+    from runtime.py.render import view
+
+    api = ctx.api("view")
+
+    def reject_json_constant(token):
+        raise ValueError("Nonstandard JSON from the view API: " + token)
+
+    # The JSON strings are admitted by the public numeric normalization; no artificial matrix injection.
+    for field, value in (("clip_end", "inf"), ("clip_start", "nan")):
+        path = ctx.test_dir / field / "should-not-render.png"
+        invalid = {"mode": "render", field: value, "path": str(path)}
+        encoded = json.dumps(invalid)
+        try:
+            matrices = json.loads(api["matrices"](encoded), parse_constant=reject_json_constant)
+        except ValueError as err:
+            ctx.check("projection diagnostics return strict failure JSON (%s)" % field, False, str(err))
+        else:
+            ctx.check("projection diagnostics return strict failure JSON (%s)" % field,
+                      matrices.get("ok") is False and matrices.get("code") == "invalid_params"
+                      and matrices.get("verdict_reason") == "invalid_projection" and matrices.get("field") == field,
+                      matrices)
+
+        with patch.object(view, "_capture_render", side_effect=AssertionError("invalid projection reached draw")) as draw:
+            try:
+                capture = json.loads(api["capture"](encoded), parse_constant=reject_json_constant)
+            except (AssertionError, ValueError) as err:
+                ctx.check("capture refuses the invalid projection without side effects (%s)" % field, False, str(err))
+            else:
+                ctx.check("capture refuses the invalid projection without side effects (%s)" % field,
+                          capture.get("ok") is False and capture.get("code") == "invalid_params"
+                          and capture.get("verdict_reason") == "invalid_projection" and capture.get("field") == field
+                          and draw.call_count == 0 and not path.parent.exists(), capture)
