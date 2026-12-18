@@ -14,9 +14,11 @@ DSH 仍是主入口，按[仓库安装说明](../README.md)使用即可，不用
 
 参见 Google 的 [MCP 配置](https://antigravity.google/docs/mcp/)和 [MCP Apps 支持范围](https://antigravity.google/docs/mcp-apps/)。
 
-## 从仓库根目录构建
+## 从完整源码构建
 
-使用 Node.js 24.9 或更高版本。只跑通用模式，不用安装 DSH、构建面板或安装 Blender 插件。无头作业需要 Blender 可执行文件；普通 GUI 建模另需启用仓库自带的 Blender Bridge。
+在与本说明同一版本的完整源码目录中运行以下命令。可以用 Git checkout，也可以解压对应提交或标签的 GitHub 源码归档（Release 页上的「Source code」）。不要用发行附件中 DSH 宿主的 `.tgz` 或 Blender Bridge 的 `.zip` 代替；两者都不包含通用 MCP 适配器。
+
+需要 Node.js 24.9 或更高版本及 npm；`npm ci` 按锁文件安装构建和运行依赖。只跑通用模式，不用安装 DSH、构建面板或安装 Blender 插件。无头作业需要 Blender 可执行文件；普通 GUI 建模另需启用仓库自带的 Blender Bridge。
 
 ```sh
 npm ci --legacy-peer-deps
