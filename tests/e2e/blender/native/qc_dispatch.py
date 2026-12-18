@@ -94,6 +94,9 @@ def test_img_diff_failed_iou_points_to_native_crop(ctx):
     ctx.check("next crop uses original top-left coordinates and native scale",
               action["op"] == "img_crop" and args["path"] == pa and args["scale"] == 1.0
               and abs(x - args["x"] - 160) <= 1 and abs(y - args["y"] - 160) <= 1, hotspot)
+    ranked = call("diff", {**pair, "min_iou": 0.75, "max_hotspots": 3})
+    ctx.check("ranked alignment maps back to the same original A coordinates",
+              ranked.get("hotspots") == failed["hotspots"], ranked)
     crop = call("crop", {**args, "out": str(ctx.test_dir / "hotspot_crop.png")})
     ctx.check("native crop dispatch produces exact 320x320 ROI",
               crop.get("ok") and crop["out_size"] == [320, 320] and crop["scale"] == 1.0, crop)
@@ -124,6 +127,9 @@ def test_img_diff_blank_images_do_not_pass_iou_floor(ctx):
                   and checked.get("verdict_reason") == "unresolved_silhouette"
                   and checked.get("unresolved_silhouettes") == ["a", "b"]
                   and checked.get("measured_iou") is None and checked.get("hotspots") == [], checked)
+        ranked = ctx.parse(dispatch("diff", json.dumps({**pair, "min_iou": 0.95, "max_hotspots": 3})))
+        ctx.check("blank silhouettes do not return ranked crop hints",
+                  ranked.get("verdict") == "degraded" and ranked["hotspots"] == [], ranked)
         ctx.check("legacy blank measurement is unchanged",
                   "verdict" not in legacy and legacy["iou"] == checked["iou"]
                   and legacy["union_px"] == checked["union_px"], [legacy, checked])
@@ -139,3 +145,67 @@ def test_img_diff_blank_images_do_not_pass_iou_floor(ctx):
         ctx.check("a single unresolved input prevents gate and ROI",
                   mixed.get("verdict") == "degraded"
                   and mixed.get("unresolved_silhouettes") == ["b"] and mixed.get("hotspots") == [], mixed)
+
+
+def test_img_diff_ranked_hotspots_keep_distinct_native_crops(ctx):
+    dispatch = ctx.api("img")["dispatch"]
+    a = np.full((800, 960, 3), 255, dtype=np.uint8)
+    b = np.full((720, 880, 3), 255, dtype=np.uint8)
+    a[70:170, 420:520] = b[70:170, 420:520] = 0
+    a[28:118, 20:100] = 0
+    a[580:630, 720:765] = 0
+    b[335:430, 490:575] = 0
+    pa = _write_rgb_png(ctx.test_dir / "ranked_a.png", a)
+    pb = _write_rgb_png(ctx.test_dir / "ranked_b.png", b)
+    out = str(ctx.test_dir / "ranked_diff.png")
+    pair = {"a": pa, "b": pb, "out": out, "align": False}
+
+    def call(op, args):
+        return ctx.parse(dispatch(op, json.dumps(args)))
+
+    failed = call("diff", {**pair, "min_iou": 0.9, "max_hotspots": 3})
+    ctx.require("ranked ROI opts into three distinct defects", failed.get("verdict") == "fail"
+                and len(failed["hotspots"]) == 3, failed)
+    hints = failed["hotspots"]
+    ctx.check("global rank uses exclusive native pixels, rather than preferring A",
+              [h["side"] for h in hints] == ["b", "a", "a"]
+              and [h["tile_exclusive_px"] for h in hints] == [8075, 7200, 2250], hints)
+    for i, (hint, path, bounds) in enumerate(zip(hints, (pb, pa, pa),
+                                               ((490, 335, 575, 430), (20, 28, 100, 118),
+                                                (720, 580, 765, 630)))):
+        x, y = hint["point_px"]
+        x0, y0, x1, y1 = bounds
+        args = hint["next"]["args"]
+        ctx.check("hint %s points into the original defect" % i, args["path"] == path
+                  and x0 <= x < x1 and y0 <= y < y1 and args["scale"] == 1.0, hint)
+        actual = call("crop", {**args, "out": str(ctx.test_dir / ("ranked_crop_%s.png" % i))})
+        ctx.check("hint %s executes as a native-resolution crop" % i,
+                  actual.get("ok") and actual["out_size"] == [320, 320]
+                  and actual["scale"] == 1.0, actual)
+    ctx.check("upper-left defect clamps the crop inside the original image",
+              hints[1]["next"]["args"]["x"] == 0 and hints[1]["next"]["args"]["y"] == 0, hints[1])
+    one = call("diff", {**pair, "min_iou": 0.9, "max_hotspots": 1})
+    ctx.check("max_hotspots=1 returns the same first-ranked defect", one.get("hotspots") == hints[:1], one)
+    default = call("diff", {**pair, "min_iou": 0.9})
+    ctx.check("omitting max_hotspots preserves at most one ROI per side in A/B order",
+              [hint["side"] for hint in default["hotspots"]] == ["a", "b"], default)
+    passed = call("diff", {**pair, "min_iou": 0, "max_hotspots": 3})
+    ctx.check("no ranked crops appear on a passing gate",
+              passed.get("verdict") == "pass" and passed["hotspots"] == [], passed)
+    for invalid in (False, 0, 7, 1.5):
+        got = call("diff", {**pair, "min_iou": 0.9, "max_hotspots": invalid})
+        ctx.check("invalid max_hotspots is rejected", got.get("ok") is False
+                  and "max_hotspots" in got["error"], got)
+    ungated = call("diff", {**pair, "max_hotspots": 2})
+    ctx.check("ranked crop hints require an explicit IoU failure gate",
+              ungated.get("ok") is False and "min_iou" in ungated["error"], ungated)
+
+    # Two neighboring tiles inside the same large patch are not distinct
+    # repair targets when the suggested crops overlap in the original image.
+    wide = b.copy()
+    wide[290:430, 450:651] = 0
+    wide_path = _write_rgb_png(ctx.test_dir / "ranked_wide.png", wide)
+    one_patch = call("diff", {**pair, "a": pb, "b": wide_path,
+                             "min_iou": 0.99, "max_hotspots": 6})
+    ctx.check("overlapping crops of one broad defect are suppressed",
+              one_patch.get("verdict") == "fail" and len(one_patch["hotspots"]) == 1, one_patch)
