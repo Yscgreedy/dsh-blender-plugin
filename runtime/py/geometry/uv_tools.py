@@ -156,7 +156,7 @@ def _uv_stats_one(ob):
     uvl = me.uv_layers.active
     if uvl is None:
         return rec
-    us = [0.0, 0.0, 0.0, 0.0]
+    bounds = [math.inf, math.inf, -math.inf, -math.inf]
     degenerate = 0
     outside = 0
     n = 0
@@ -164,11 +164,13 @@ def _uv_stats_one(ob):
         area = 0.0
         pts = []
         for li in p.loop_indices:
-            uv = uvl.data[li].uv
-            pts.append((float(uv[0]), float(uv[1])))
-            us[0] = min(us[0], uv[0]); us[1] = min(us[1], uv[1])
-            us[2] = max(us[2], uv[0]); us[3] = max(us[3], uv[1])
-            if uv[0] < -1e-6 or uv[0] > 1 + 1e-6 or uv[1] < -1e-6 or uv[1] > 1 + 1e-6:
+            u, v = map(float, uvl.data[li].uv)
+            pts.append((u, v))
+            bounds[0] = min(bounds[0], u)
+            bounds[1] = min(bounds[1], v)
+            bounds[2] = max(bounds[2], u)
+            bounds[3] = max(bounds[3], v)
+            if u < -1e-6 or u > 1 + 1e-6 or v < -1e-6 or v > 1 + 1e-6:
                 outside += 1
         for i in range(len(pts)):
             x1, y1 = pts[i]
@@ -177,8 +179,11 @@ def _uv_stats_one(ob):
         if abs(area) * 0.5 <= 1e-12:
             degenerate += 1
         n += 1
-    rec.update({"uv_bbox": [round(x, 6) for x in us], "uv_width": round(us[2] - us[0], 6),
-                "uv_height": round(us[3] - us[1], 6),
+    if not n:
+        bounds = [0.0] * 4
+    min_u, min_v, max_u, max_v = bounds
+    rec.update({"uv_bbox": [round(x, 6) for x in bounds], "uv_width": round(max_u - min_u, 6),
+                "uv_height": round(max_v - min_v, 6),
                 "degenerate_uv_faces": degenerate, "faces": n,
                 "loops_outside_0_1": outside})
     rec["ok"] = bool(layers) and degenerate == 0

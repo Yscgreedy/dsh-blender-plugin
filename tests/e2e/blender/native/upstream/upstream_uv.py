@@ -37,3 +37,25 @@ def t_uv():
 def test_uv(ctx):
     U.bind(ctx)
     U.run([t_uv], "上游整合 A2 UV 自检（原 upstream_integration_selftest.py 拆分）")
+
+
+def test_uv_stats_measures_offset_islands_without_including_origin(ctx):
+    uv = ctx.api("uv")
+    mesh = bpy.data.meshes.new(PREFIX + "offset_island")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    obj = bpy.data.objects.new(PREFIX + "offset_island", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    layer = mesh.uv_layers.new(name="Offset")
+    for du, dv, outside in ((0, 0, 0), (2, 3, 4), (-3, -2, 4)):
+        coords = [(0.25, 0.125), (0.75, 0.125), (0.75, 0.625), (0.25, 0.625)]
+        for loop_index, (u, v) in zip(mesh.polygons[0].loop_indices, coords):
+            layer.data[loop_index].uv = (u + du, v + dv)
+        result = ctx.call(uv, "stats", objects=[obj.name])
+        row = result["objects"][0]
+        ctx.check("UV bounds use actual extrema in the base or offset tile",
+                  row["uv_bbox"] == [0.25 + du, 0.125 + dv, 0.75 + du, 0.625 + dv], row)
+        ctx.check("UV extents stay invariant under whole-tile translation",
+                  row["uv_width"] == 0.5 and row["uv_height"] == 0.5, row)
+        ctx.check("translation does not change degeneracy, but loops outside the base tile remain counted",
+                  result.get("ok") and row["degenerate_uv_faces"] == 0
+                  and row["loops_outside_0_1"] == outside, row)
