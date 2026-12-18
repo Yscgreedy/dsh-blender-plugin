@@ -218,7 +218,69 @@ def _diff_hotspots(exclusive, box, path, shape, side, limit):
     return selected
 
 
-def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou=None, max_hotspots=None):
+def _diff_sheet_destination(path, min_iou, image_paths):
+    if min_iou is None:
+        raise ValueError("hotspot_sheet requires min_iou")
+    if not isinstance(path, str) or os.path.splitext(path)[1].lower() != ".png":
+        raise ValueError("hotspot_sheet must be a PNG path")
+    destination = os.path.abspath(_win(path))
+    normalized_paths = [os.path.normcase(os.path.realpath(_win(p))) for p in image_paths]
+    if os.path.normcase(os.path.realpath(destination)) in normalized_paths:
+        raise ValueError("hotspot_sheet must differ from both source paths and the diff output")
+    return destination
+
+
+def _native_hotspot_sheet(hotspots, images):
+    crops = [hotspot["next"]["args"] for hotspot in hotspots]
+    columns = min(3, len(crops))
+    rows = (len(crops) + columns - 1) // columns
+    tile_w = max(crop["w"] for crop in crops)
+    tile_h = max(crop["h"] for crop in crops)
+    gap = 8
+    width = columns * tile_w + (columns - 1) * gap
+    height = rows * tile_h + (rows - 1) * gap
+    image = np.zeros((height, width, 4), np.float32)
+    panels = []
+    for i, (hotspot, crop) in enumerate(zip(hotspots, crops)):
+        row, col = divmod(i, columns)
+        x, y = col * (tile_w + gap), row * (tile_h + gap)
+        sx, sy, w, h = (crop[k] for k in ("x", "y", "w", "h"))
+        side = hotspot["side"]
+        image[y:y + h, x:x + w] = images[side][sy:sy + h, sx:sx + w]
+        px, py = hotspot["point_px"]
+        panels.append({"hotspot_index": i, "side": side, "source_path": crop["path"],
+                       "source_xywh": [sx, sy, w, h], "sheet_xywh": [x, y, w, h],
+                       "point_sheet_px": [x + px - sx, y + py - sy]})
+    return image, panels
+
+
+def _write_hotspot_sheet(path, verdict, hotspots, images):
+    if verdict != "fail" or not hotspots:
+        reason = {"pass": "gate_passed", "degraded": "gate_degraded", "fail": "no_hotspots"}[verdict]
+        return {"ok": False, "status": "skipped", "reason": reason}
+    exists = {"ok": False, "status": "error", "reason": "destination_exists", "path": path}
+    if os.path.lexists(path):
+        return exists
+    image, panels = _native_hotspot_sheet(hotspots, images)
+    parent = os.path.dirname(path)
+    try:
+        os.makedirs(parent, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".dsh-hotspot-", dir=parent, ignore_cleanup_errors=True) as staging:
+            staged = _save(image, os.path.join(staging, "sheet.png"))
+            # Publishing the complete image must not replace a file created by another caller.
+            try:
+                os.link(staged, path)
+            except FileExistsError:
+                return exists
+    except (OSError, RuntimeError) as error:
+        detail = getattr(error, "strerror", None) or type(error).__name__
+        return {"ok": False, "status": "error", "reason": "write_failed", "path": path, "error": detail}
+    h, w = image.shape[:2]
+    return {"ok": True, "status": "written", "path": path, "size": [w, h], "scale": 1.0, "panels": panels}
+
+
+def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou=None,
+             max_hotspots=None, hotspot_sheet=None):
     """两张图的轮廓差分：IoU + 各自独有像素 + 剖面差 + 红蓝叠加图（模型对"哪里多/少"远比"像不像"敏感）。"""
     if min_iou is not None and (type(min_iou) not in (int, float) or not 0 <= min_iou <= 1):
         raise ValueError("min_iou must be a number in [0, 1]")
@@ -229,6 +291,8 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou
             raise ValueError("max_hotspots requires min_iou")
     aa, pa = _load(a)
     ab, pb = _load(b)
+    outp = out or (os.path.splitext(pa)[0] + "_vs_" + os.path.splitext(os.path.basename(pb))[0] + "_diff.png")
+    sheet_path = _diff_sheet_destination(hotspot_sheet, min_iou, (pa, pb, outp)) if hotspot_sheet is not None else None
     ma = _mask_of(aa, invert=invert_a)
     mb = _mask_of(ab, invert=invert_b)
     unresolved = []
@@ -257,7 +321,6 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou
     over[:, :, 0] = np.where(A & B, 0.25, 0.0) + np.where(A & ~B, 1.0, 0.0)
     over[:, :, 1] = np.where(A & B, 0.35, 0.0)
     over[:, :, 2] = np.where(A & B, 0.30, 0.0) + np.where(B & ~A, 1.0, 0.0)
-    outp = out or (os.path.splitext(pa)[0] + "_vs_" + os.path.splitext(os.path.basename(pb))[0] + "_diff.png")
     saved = _save(over, outp)
     result = {"ok": True, "a": pa, "b": pb, "aligned_bbox": bool(align), "size": [W, H],
                "iou": (round(float(iou), 4) if iou is not None else None),
@@ -288,6 +351,8 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou
             result.update(verdict_reason="unresolved_silhouette", unresolved_silhouettes=unresolved)
         elif measured_iou is None:
             result["verdict_reason"] = "empty_foreground_union"
+        if sheet_path is not None:
+            result["hotspot_sheet"] = _write_hotspot_sheet(sheet_path, verdict, hotspots, {"a": aa, "b": ab})
     return _j(result)
 
 def img_rectify(path=None, quad=None, out=None, out_w=None, out_h=None, aspect=None,
