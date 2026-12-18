@@ -297,3 +297,65 @@ def test_render_passes_reused_directory_missing_later_frame(ctx):
     ctx.require("the missing later frame is identified and cannot borrow previous pixels",
                 "frame=2" in row["reason"] and (current_dir / "depth_0001.npy").is_file()
                 and not (current_dir / "depth_0002.npy").exists() and second_frame.read_bytes() == earlier, row)
+
+
+def test_object_index_excludes_disabled_collection_paths(ctx):
+    capture = _load_capture(ctx)
+    outdir = ctx.test_dir / "collections"
+    outdir.mkdir()
+    _build_scene(outdir)
+    scene = bpy.context.scene
+    layer = bpy.context.view_layer
+    scene.camera.location = (0, 0, 6)
+    scene.camera.rotation_euler = (0, 0, 0)
+    scene.camera.data.type = "ORTHO"
+    scene.camera.data.ortho_scale = 5
+
+    def collection(name, parent):
+        group = bpy.data.collections.new(name)
+        parent.children.link(group)
+        return group
+
+    visible = collection("Visible", scene.collection)
+    hidden = collection("HiddenInRender", scene.collection)
+    nested = collection("NestedUnderHidden", hidden)
+    excluded = collection("ExcludedInViewLayer", scene.collection)
+    shared = collection("SharedUnderTwoParents", hidden)
+    visible.children.link(shared)
+    hidden.hide_render = True
+    layer.layer_collection.children[excluded.name].exclude = True
+
+    def plane(name, position, *collections):
+        bpy.ops.mesh.primitive_plane_add(size=0.75, location=position)
+        obj = bpy.context.object
+        obj.name = name
+        for group in list(obj.users_collection):
+            group.objects.unlink(obj)
+        for group in collections:
+            group.objects.link(obj)
+        return obj
+
+    plane("MultiLinked", (1.25, 0, 0), visible, nested)
+    plane("SharedCollection", (0, 1.25, 0), shared)
+    plane("RenderHiddenCollection", (-1.25, 0, 1), nested)
+    plane("RenderExcludedLayer", (-1.25, 0, 0), excluded)
+    plane("ObjectHiddenInRender", (-1.25, 0, 0), visible).hide_render = True
+    plane("ViewportOnlyHidden", (-1.25, 0, 0), visible).hide_viewport = True
+    plane("EligibleButNoPixels", (0, 0, -1), visible)
+    spec = {"passes": ["object_index"], "outdir": str(outdir), "frame": 1}
+    plan = capture.prepare_passes(spec)
+    ctx.require("index capture armed", plan.get("ok") is True and plan["capture"]["armed"]["object_index"], plan)
+    bpy.ops.render.render(animation=True)
+    result = capture.run_passes(spec)
+    entry = result["passes"][0]
+    ctx.require("actual object index frame captured", entry["status"] == "ok", entry)
+    mapping = result["object_index_map"]
+    pixels = np.load(entry["manifest"]["path"])
+    counts = {name: int((pixels == int(index)).sum()) for index, name in mapping.items()}
+    ctx.check("indices describe only render-eligible collection paths",
+              set(counts) == {"Cube", "MultiLinked", "SharedCollection", "EligibleButNoPixels", "ViewportOnlyHidden"},
+              counts)
+    ctx.check("objects and collections with a visible link remain eligible",
+              counts.get("MultiLinked", 0) > 0 and counts.get("SharedCollection", 0) > 0, counts)
+    ctx.check("render membership ignores viewport-only hiding", counts.get("ViewportOnlyHidden", 0) > 0, counts)
+    ctx.check("no sampled pixels does not remove a render-eligible object", counts.get("EligibleButNoPixels") == 0, counts)
