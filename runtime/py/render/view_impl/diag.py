@@ -59,9 +59,7 @@ def _coverage(rgba, w, h, clear=None, stride=4):
 
 
 def _objects_in_frame(s, vm=None, pm=None):
-    """按相机矩阵把每个可见对象的 bbox 投到画面里：返回 (in_frame_names, min_margin_px)。
-    比"数非底色像素"可靠 —— background=true 时世界底色也算像素，纯覆盖率判不出"瞄空"。
-    注意：mathutils.Matrix 只能跟 mathutils.Vector 乘（跟 numpy 数组会 TypeError，自检抓到过）。"""
+    """从投影包围盒估计入框对象和边距，不判断遮挡。完全落于近裁面或远裁面外的对象不计。"""
     from mathutils import Vector
     if vm is None:
         vm = _hook("make_view_matrix", make_view_matrix)(s["from"], s["look_at"])
@@ -75,21 +73,25 @@ def _objects_in_frame(s, vm=None, pm=None):
     for o in bpy.context.scene.objects:
         if o.type != "MESH" or o.hide_render or o.hide_viewport:
             continue
-        inside = False
+        after_near = before_far = False
+        object_margin = None
         for c in o.bound_box:
             p = o.matrix_world @ Vector((c[0], c[1], c[2]))
             clip = vpm @ Vector((p.x, p.y, p.z, 1.0))
-            if clip[3] <= 1e-9:
-                continue                      # 在相机背后
-            ndc = clip.xyz / clip[3]          # mathutils：切片 [:3] 会退化成 tuple，用 .xyz 才拿到 Vector
+            w_clip = clip.w
+            after_near |= clip.z >= -w_clip
+            before_far |= clip.z <= w_clip
+            if w_clip <= 1e-9:
+                continue
+            ndc = clip.xyz / w_clip
             x = (ndc[0] + 1.0) * 0.5 * w
             y = (ndc[1] + 1.0) * 0.5 * h
             if -0.1 * w <= x <= 1.1 * w and -0.1 * h <= y <= 1.1 * h:
-                inside = True
-                mx = min(x, w - x, y, h - y)
-                best = mx if best is None else min(best, mx)
-        if inside:
+                margin = min(x, w - x, y, h - y)
+                object_margin = margin if object_margin is None else min(object_margin, margin)
+        if object_margin is not None and after_near and before_far:
             names.append(o.name)
+            best = object_margin if best is None else min(best, object_margin)
     return names, (None if best is None else round(float(best), 4))
 
 

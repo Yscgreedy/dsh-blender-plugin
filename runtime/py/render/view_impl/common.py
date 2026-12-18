@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shared constants, kernel access, spec parsing, PNG writer, and 3D viewport lookup for view_impl."""
 import json
+import math
 import os
 import re
 import struct
@@ -190,6 +191,17 @@ def _spec(spec):
         "resize": bool(s.get("resize", False)),
         "ortho_given": "ortho" in dict(spec or {}),
     }
+
+
+
+def _projection_input_error(spec):
+    fields = ("from", "look_at", "lens", "sensor", "clip_start", "clip_end", "ortho_scale", "shift_x", "shift_y")
+    for field in fields:
+        values = spec[field] if field in ("from", "look_at") else (spec[field],)
+        if not all(map(math.isfinite, values)):
+            return {"ok": False, "verdict": "fail", "code": "invalid_params", "verdict_reason": "invalid_projection",
+                    "field": field, "error": "%s 必须是有限数（相机投影）" % field}
+    return None
 
 
 def targets():

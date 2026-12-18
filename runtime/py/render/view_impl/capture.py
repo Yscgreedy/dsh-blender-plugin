@@ -6,7 +6,7 @@ import time
 
 import bpy
 
-from .common import EMPTY_PNG_BYTES, _apply_view_shading, _find_view3d, _hook, _j, _spec, write_png
+from .common import EMPTY_PNG_BYTES, _apply_view_shading, _find_view3d, _hook, _j, _projection_input_error, _spec, write_png
 from .diag import _coverage, _empty_frame_note, _fit_camera, _frame_metrics, _near_clip_note, _objects_in_frame, _scene_bbox
 from .matrices import _camera_matrices, _current_matrices, _frame_from_matrices, make_proj_matrix, make_view_matrix
 from .readback import _offscreen_read, fallback_for, readback_probe
@@ -390,6 +390,8 @@ def capture(spec_json, probe=None):
     """
     t0 = time.perf_counter()
     s = _spec(json.loads(spec_json) if isinstance(spec_json, str) else spec_json)
+    if error := _projection_input_error(s):
+        return _j({**error, "mode": s["mode"].lower()})
     d = os.path.dirname(s["path"])
     if d and not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
