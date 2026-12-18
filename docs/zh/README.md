@@ -6,6 +6,8 @@ DSH × Blender 把 DeepSeek Harness 接到 Blender，让 AI 能在真实 Blender
 
 > 从 v3.3.1 升级？参见 [v4.0.0 迁移步骤](../../MIGRATIONS.md#从-331-升级到-400)，并重新安装同一 Release 中的 Bridge ZIP。
 
+DSH 是主宿主。Antigravity 或其他本地 stdio 客户端可参阅 [MCP 适配指南](../../antigravity/README.md)，其中包含[独立无头冒烟测试](../../antigravity/README.md#核验通用无头链路)。
+
 ## 目录
 
 - [功能](#功能)
