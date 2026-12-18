@@ -102,6 +102,8 @@ def help():
         "diagnostics_v3": {
             "coverage_estimate": "画面里非底色像素占比（子采样）—— 用来判'自定义视角是不是瞄空了'",
             "scene_bbox": "当前场景可见 mesh 的世界 bbox（center/span）—— 瞄空时按它重设 look_at",
+            "objects_in_frame": "包围盒经六个裁剪面估计的入框候选（含约 10% 侧边余量）；不表示像素可见或未被遮挡",
+            "min_margin_px": "估计的最小边距；跨边或无法从角点判定时可为 0，负值表示边外，未诊断或无候选为 null",
             "warning": "coverage ≤ 0.004 时给 {code:'frame_looks_empty', suggest:{from,look_at,lens}}，直接照它再出一次",
             "when": "v0.9.4 起**默认不跑**（回执里 diagnostics=false 且三项为 null）；"
                     "PNG < %d 字节（近空帧）自动补跑；spec.diagnostics=true 可强制每次都跑。"

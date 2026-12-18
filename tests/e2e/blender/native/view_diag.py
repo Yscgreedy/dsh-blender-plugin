@@ -258,6 +258,69 @@ def test_frame_diagnostics_respect_camera_depth_without_discarding_straddlers(ct
                 front.hide_render = across.hide_render = False
 
 
+def test_frame_diagnostics_keep_bounds_that_span_the_camera_frame(ctx):
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Vector
+
+    scene = bpy.context.scene
+    diag = ctx.api("view")["diagnostics"]
+    bpy.ops.object.camera_add()
+    camera = bpy.context.object
+    camera.data.lens, camera.data.ortho_scale = 50, 4
+    camera.data.clip_start, camera.data.clip_end = 0.1, 30
+    scene.render.resolution_x = scene.render.resolution_y = 64
+
+    def box(name, center, dimensions):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=center)
+        obj = bpy.context.object
+        obj.name, obj.scale = name, dimensions
+        return obj
+
+    slat = box("SlatSpanningFrame", (0, 0, -5), (12, 1.5, 0.1))
+    inside = box("CenteredInset", (0, 0, -7), (0.25, 0.25, 0.25))
+    edge = box("WithinLateralAllowance", (2.12, 0.0, -5), (0.08, 0.08, 0.1))
+    box("FullyOutsideRight", (6, 2, -5), (1, 1, 1))
+    box("BehindCamera", (0, 0, 2), (1, 1, 1))
+    scene.view_layers[0].update()
+    spec = {"from": [0, 0, 0], "look_at": [0, 0, -1], "width": 64, "height": 64, "lens": 50,
+            "sensor": 36, "clip_start": 0.1, "clip_end": 30, "sensor_fit": "AUTO", "ortho_scale": 4,
+            "shift_x": 0, "shift_y": 0}
+    for mode in ("PERSP", "ORTHO"):
+        camera.data.type = mode
+        settings = {**spec, "ortho": mode == "ORTHO"}
+        evaluated = bpy.context.evaluated_depsgraph_get()
+        native = (camera.matrix_world.inverted(), camera.calc_matrix_camera(evaluated, x=64, y=64))
+        points = [world_to_camera_view(scene, camera, slat.matrix_world @ Vector(p)) for p in slat.bound_box]
+        ctx.require("slat straddles the two lateral planes with no detectable corner (%s)" % mode,
+                    min(p.x for p in points) < -0.1 and max(p.x for p in points) > 1.1
+                    and all(p.x < -0.1 or p.x > 1.1 for p in points))
+        for source, matrices in (("evaluated", native), ("custom", (None, None))):
+            slat.hide_render = inside.hide_render = False
+            edge.hide_render = True
+            names, margin = diag["objects_in_frame"](settings, *matrices)
+            ctx.check("spanning slat stays a boundary candidate (%s/%s)" % (mode, source),
+                      set(names) == {slat.name, inside.name} and margin == 0, (names, margin))
+
+            slat.hide_render = True
+            names, margin = diag["objects_in_frame"](settings, *matrices)
+            ctx.check("only the centered control has a proven positive margin (%s/%s)" % (mode, source),
+                      names == [inside.name] and margin is not None and margin > 0, (names, margin))
+
+            inside.hide_render = True
+            names, margin = diag["objects_in_frame"](settings, *matrices)
+            ctx.check("outside and behind are not framing candidates (%s/%s)" % (mode, source),
+                      names == [] and margin is None, (names, margin))
+
+            edge.hide_render = False
+            names, margin = diag["objects_in_frame"](settings, *matrices)
+            ctx.check("ten-percent lateral allowance still admits nearby offscreen bounds (%s/%s)" % (mode, source),
+                      names == [edge.name] and margin is not None and margin < 0, (names, margin))
+    warning = diag["empty_frame_note"]
+    ctx.check("empty bounds cannot override a visibly nonempty frame", warning(0.375, None, spec, []) is None)
+    ctx.check("an actually empty frame still warns",
+              (warning(0.0, None, spec, []) or {}).get("code") == "frame_looks_empty")
+
+
 def test_nonfinite_projection_is_rejected_before_drawing(ctx):
     from unittest.mock import patch
 

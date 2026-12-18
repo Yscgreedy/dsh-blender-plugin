@@ -58,8 +58,38 @@ def _coverage(rgba, w, h, clear=None, stride=4):
             return 0.0
 
 
+_LATERAL_CLIP_LIMIT = 1.2  # ten-percent allowance on each side
+
+
+def _outside_frustum(corners):
+    return any(
+        all(sign * corner[axis] > limit * corner.w for corner in corners)
+        for axis, limit in enumerate((_LATERAL_CLIP_LIMIT, _LATERAL_CLIP_LIMIT, 1.0))
+        for sign in (-1, 1)
+    )
+
+
+def _projected_box_margin(corners, width, height):
+    margin = None
+    may_cross_frame = False
+    for corner in corners:
+        w_clip = corner.w
+        if w_clip <= 1e-9:
+            may_cross_frame = True
+            continue
+        x, y = abs(corner.x), abs(corner.y)
+        may_cross_frame |= max(x, y) > w_clip
+        if abs(corner.z) > w_clip or max(x, y) > _LATERAL_CLIP_LIMIT * w_clip:
+            continue
+        px = min((1.0 - x / w_clip) * width, (1.0 - y / w_clip) * height) * 0.5
+        margin = px if margin is None else min(margin, px)
+    if margin is None:
+        return 0.0
+    return min(0.0, margin) if may_cross_frame else margin
+
+
 def _objects_in_frame(s, vm=None, pm=None):
-    """从投影包围盒估计入框对象和边距，不判断遮挡。完全落于近裁面或远裁面外的对象不计。"""
+    """以齐次裁剪面保守筛选包围盒；入框候选不等于可见像素。"""
     from mathutils import Vector
     if vm is None:
         vm = _hook("make_view_matrix", make_view_matrix)(s["from"], s["look_at"])
@@ -68,37 +98,27 @@ def _objects_in_frame(s, vm=None, pm=None):
             s["width"], s["height"], s["lens"], s["sensor"], s["clip_start"], s["clip_end"],
             s["sensor_fit"], s["ortho"], s["ortho_scale"], s["shift_x"], s["shift_y"])
     vpm = pm @ vm
-    w, h = float(s["width"]), float(s["height"])
+    width, height = float(s["width"]), float(s["height"])
     names, best = [], None
-    for o in bpy.context.scene.objects:
-        if o.type != "MESH" or o.hide_render or o.hide_viewport:
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or obj.hide_render or obj.hide_viewport:
             continue
-        after_near = before_far = False
-        object_margin = None
-        for c in o.bound_box:
-            p = o.matrix_world @ Vector((c[0], c[1], c[2]))
-            clip = vpm @ Vector((p.x, p.y, p.z, 1.0))
-            w_clip = clip.w
-            after_near |= clip.z >= -w_clip
-            before_far |= clip.z <= w_clip
-            if w_clip <= 1e-9:
-                continue
-            ndc = clip.xyz / w_clip
-            x = (ndc[0] + 1.0) * 0.5 * w
-            y = (ndc[1] + 1.0) * 0.5 * h
-            if -0.1 * w <= x <= 1.1 * w and -0.1 * h <= y <= 1.1 * h:
-                margin = min(x, w - x, y, h - y)
-                object_margin = margin if object_margin is None else min(object_margin, margin)
-        if object_margin is not None and after_near and before_far:
-            names.append(o.name)
-            best = object_margin if best is None else min(best, object_margin)
+        world = obj.matrix_world
+        corners = [vpm @ (world @ Vector((*corner, 1.0))) for corner in obj.bound_box]
+        if _outside_frustum(corners):
+            continue
+        names.append(obj.name)
+        margin = _projected_box_margin(corners, width, height)
+        best = margin if best is None else min(best, margin)
     return names, (None if best is None else round(float(best), 4))
 
 
 def _empty_frame_note(cov, bbox, s, in_frame=None):
     """画面几乎为空时的可执行告警（而不是让用户自己去按 Home）。"""
-    empty = (in_frame is not None and len(in_frame) == 0)
-    if not empty and (cov is None or cov > 0.004):
+    if cov is None:
+        if in_frame is None or len(in_frame) != 0:
+            return None
+    elif cov > 0.004:
         return None
     sug = None
     if bbox:
@@ -111,8 +131,8 @@ def _empty_frame_note(cov, bbox, s, in_frame=None):
         sug = {"look_at": c, "from": [round(c[i] + v[i] / n * d, 4) for i in range(3)], "lens": s["lens"]}
     return {"code": "frame_looks_empty", "coverage": round(float(cov or 0.0), 6), "scene_bbox": bbox, "suggest": sug,
             "objects_in_frame": list(in_frame or []),
-            "why": "画面里没有可见几何 —— 自定义视角瞄空（from/look_at 与场景不在同一处）"
-                   if in_frame is not None else "画面里几乎只剩底色 —— 自定义视角多半瞄空",
+            "why": ("没有估计可能入框的网格包围盒" if cov is None
+                    else "画面里几乎只剩底色 —— 自定义视角多半瞄空"),
             "hint": ("用返回的 scene_bbox.center 当 look_at；或直接用 suggest 里那组 from/look_at 再出一次"
                      if sug else "当前场景没有可见 mesh —— 自定义视角当然只有底色")}
 
