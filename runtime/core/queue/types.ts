@@ -135,6 +135,8 @@ export interface JobRecord {
   decision: JobDecision | null
   result: JobResult | null
   artifacts: string[]
+  /** Headless outdir scan; timestamps alone do not establish which process wrote a file. */
+  observedOutputs?: string[]
   logs: JobLogs
   error: AvailabilityFailure | null
   events: JobEvent[]
@@ -159,6 +161,7 @@ export interface JobExecutionResult {
   stdout: string
   stderr: string
   artifacts?: string[]
+  observedOutputs?: string[]
   parsed?: unknown
   provenance?: Record<string, unknown>
   error?: AvailabilityFailure

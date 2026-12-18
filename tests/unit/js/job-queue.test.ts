@@ -18,7 +18,7 @@ import { SpawnJobExecutor } from '../../../runtime/core/queue/spawn-executor.js'
 import { buildJobArgs } from '../../../runtime/core/queue/job-args.js'
 import { CFG } from '../../../runtime/config.js'
 import { resolveQueueSetting } from '../../../runtime/config-queue.js'
-import { listRows } from '../../../src/tools/job/presenter.js'
+import { formatCollect, jobEnvelope, listRows } from '../../../src/tools/job/presenter.js'
 import type { CallerIdentity, SessionRecord } from '../../../runtime/core/sessions/types.js'
 
 const main = (over: Partial<CallerIdentity> = {}): CallerIdentity => ({
@@ -610,6 +610,65 @@ function scriptMapOf(provenance: Record<string, unknown> | undefined): Record<st
   return (provenance?.script_map || {}) as Record<string, unknown>
 }
 
+describe('headless output attribution (#156)', () => {
+  it('separates observations from owned artifacts in overlapping same-workspace jobs', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-job-observations-'))
+    try {
+      const a = fakeChild()
+      const b = fakeChild()
+      const outdir = path.join(dir, 'outputs')
+      const aFile = path.join(outdir, 'a-ready.txt')
+      const bFile = path.join(outdir, 'b-finished.txt')
+      const args = { script: 'pass', outdir }
+      const first = executorWith(a, dir).start(jobRecord('headless', args))
+      fs.writeFileSync(aFile, 'first job started')
+      const second = executorWith(b, dir).start(jobRecord('headless', args))
+      fs.writeFileSync(bFile, 'second job finished')
+      const now = new Date(Date.now() + 1000)
+      fs.utimesSync(aFile, now, now)
+      fs.utimesSync(bFile, now, now)
+      b.emit('close', 0, null)
+      a.emit('close', 0, null)
+      for (const handle of [first, second]) {
+        const result = await handle.done
+        expect(result.artifacts).toEqual([])
+        expect(result.observedOutputs?.sort()).toEqual([aFile, bFile])
+        const job = { ...jobRecord('headless', args), ...result, state: 'completed' }
+        expect(jobEnvelope('collect', job).observed_outputs).toEqual([aFile, bFile])
+        expect(formatCollect(job)).toContain('observed_outputs（目录观察，未验证归属）')
+        expect(formatCollect(job)).not.toMatch(/^artifacts /m)
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [1, null],
+    [null, 'SIGTERM'],
+  ])(
+    'does not report observed outputs after a failed or terminated process (%s, %s)',
+    async (exitCode, signal) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-job-unfinished-'))
+      try {
+        const child = fakeChild()
+        const outdir = path.join(dir, 'outputs')
+        const handle = executorWith(child, dir).start(
+          jobRecord('headless', { script: 'pass', outdir }),
+        )
+        const otherFile = path.join(outdir, 'existing.txt')
+        fs.writeFileSync(otherFile, 'not this job')
+        const now = new Date(Date.now() + 1000)
+        fs.utimesSync(otherFile, now, now)
+        child.emit('close', exitCode, signal)
+        expect(await handle.done).toMatchObject({ artifacts: [], observedOutputs: [] })
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+})
+
 describe('3.1 headless script_map points tracebacks at the source file (T-2)', () => {
   it('maps the temp job.py back to the caller script_file', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-t2-src-'))
@@ -1125,6 +1184,23 @@ describe('3.1 job queue persistence', () => {
     store.save([job])
     expect(store.load()).toHaveLength(1)
     expect(store.load()[0].artifacts).toEqual(['out.png'])
+
+    store.save([
+      { ...job, id: 'legacy-headless', kind: 'headless', slot: 'cpu' },
+      { ...job, id: 'failed-headless', kind: 'headless', state: 'failed', slot: 'cpu' },
+      {
+        ...job,
+        id: 'new-headless',
+        kind: 'headless',
+        artifacts: [],
+        observedOutputs: ['seen.txt'],
+      },
+    ])
+    const [oldHeadless, failedHeadless, newHeadless] = store.load()
+    expect(oldHeadless).toMatchObject({ artifacts: [], observedOutputs: ['out.png'] })
+    expect(failedHeadless.artifacts).toEqual([])
+    expect(failedHeadless.observedOutputs).toBeUndefined()
+    expect(newHeadless).toMatchObject({ artifacts: [], observedOutputs: ['seen.txt'] })
   })
 })
 
