@@ -397,10 +397,11 @@ def test_run_passes_saves_npy_and_summary_without_pixel_arrays(tmp_path):
     assert [e["status"] for e in out["passes"]] == ["ok", "ok", "ok"]
     for entry in out["passes"]:
         manifest = entry["manifest"]
-        assert tuple(manifest) == (
+        assert tuple(manifest)[:8] == (
             "path", "frame", "resolution", "dtype", "value_range",
             "coord_space", "unit", "object_index_map",
         )
+        assert "raster" in manifest and manifest["raster"] is None
         assert os.path.isfile(manifest["path"])
         assert np.load(manifest["path"]).shape[0] == 2
     assert out["passes"][2]["manifest"]["object_index_map"] == {"1": "Cube", "2": "Sphere"}

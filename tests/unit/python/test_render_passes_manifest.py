@@ -249,3 +249,16 @@ def test_multiframe_prepare_and_run_passes_checks_every_frame(tmp_path):
     full = MANIFEST.run_passes({"passes": ["depth"], "outdir": str(tmp_path), "frames": [1, 3]})
     assert full["passes"][0]["status"] == "ok"
     assert full["passes"][0]["manifest"]["frame"] == 3
+
+
+def test_optional_raster_roundtrips_and_invalid_metadata_fails_closed(tmp_path):
+    raster = {"full_resolution": [16, 12], "origin": [4, 6]}
+    array = _depth_array()
+    known = MANIFEST.save_pass("depth", array, str(tmp_path), 1, raster=raster, **_meta())
+    assert known["raster"] == raster
+    assert MANIFEST.load_manifest(MANIFEST.sidecar_path(known["path"])) == known
+    unknown = MANIFEST.save_pass("depth", array, str(tmp_path), 2, raster={
+        "full_resolution": [16, 12], "origin": [9, 6],
+    }, **_meta())
+    assert unknown["raster"] is None
+    assert MANIFEST.load_manifest(MANIFEST.sidecar_path(unknown["path"])) == unknown
