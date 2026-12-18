@@ -3,12 +3,13 @@
 
 台账（issue #15 / #117 第 1 项）：
   · 渲染前（PASSES_PLAN 尾段）：按请求启用 view_layer.use_pass_z / use_pass_normal /
-    use_pass_object_index，为场景可见可渲染对象分配确定性 pass_index（按对象名排序、从 1 起），
+    use_pass_object_index，为当前渲染层候选对象分配确定性 pass_index（按对象名排序、从 1 起），
     建 Compositor Render Layers → File Output 节点把原始 pass 写成 OpenEXR（4.x 用
     base_path/file_slots，5.x 用 directory/file_name/file_output_items）；
   · 渲染后（PASSES 尾段）：按帧读回原始 EXR，翻成从上到下的 numpy 数组，depth=float32 2D、
     normal=float32 (h,w,3)、object_index=uint32 2D；通过 manifest.save_pass 落 .npy + sidecar，
     只用本次捕获结果生成 passes-manifest.json 与 PASSES 回执（**不含像素数组**）；
+  · object_index_map 是渲染候选名册，不表示对象实际占据像素；完全遮挡/出画对象仍可能在表内；
   · 诚实三态：缺标志 / 缺 socket / 渲染未产出原始文件 / 缺对象映射 → 不写 manifest，
     该通道报 skipped/error，JS 侧判 degraded。历史产物不能代替本次捕获。
 
@@ -94,7 +95,7 @@ def assign_index_map(names):
 
 
 def renderable_object_names(objects):
-    """过滤出可见（未 hide_render）且可渲染的对象名，排序后返回。"""
+    """从当前渲染层候选中过滤对象级 hide_render 与没有可索引表面的类型。"""
     names = []
     for obj in objects or []:
         name = str(getattr(obj, "name", "") or "")
@@ -419,6 +420,22 @@ def _build_compositor(bpy, scene, vl, requested, raw_dir):
     return {"armed": armed, "sockets": sockets, "errors": errors}
 
 
+def _layer_render_candidates(scene, view_layer):
+    root = getattr(view_layer, "layer_collection", None)
+    if root is None:
+        return getattr(view_layer, "objects", getattr(scene, "objects", ()))
+    candidates = set()
+    layers = [root]
+    while layers:
+        layer = layers.pop()
+        collection = layer.collection
+        if layer.exclude or collection.hide_render:
+            continue
+        candidates.update(collection.objects)
+        layers.extend(layer.children)
+    return candidates
+
+
 def _assign_pass_indices(objects, mapping):
     by_name = {}
     for obj in objects or []:
@@ -463,7 +480,7 @@ def _arm_capture(spec, plan, directory):
         if vl is None:
             vl = scene.view_layers[0]
         meta["engine"] = str(getattr(getattr(scene, "render", None), "engine", "") or "")
-        objects = list(getattr(vl, "objects", None) or getattr(scene, "objects", []) or [])
+        objects = _layer_render_candidates(scene, vl)
         names = renderable_object_names(objects)
         mapping = assign_index_map(names)
         _assign_pass_indices(objects, mapping)
