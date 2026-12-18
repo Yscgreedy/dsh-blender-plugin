@@ -172,20 +172,18 @@ def img_annotate(path, lines=None, boxes=None, crosses=None, grid=None, out=None
                "note": "图上看颜色、数字看 legend；比例线建议按参考图的已知尺寸放置"})
 
 
-def _diff_hotspot(exclusive, box, path, shape, side):
-    h, w = exclusive.shape
-    rows, cols = np.arange(0, h, 160), np.arange(0, w, 160)
-    counts = np.add.reduceat(np.add.reduceat(exclusive, rows, axis=0), cols, axis=1)
-    row, col = np.unravel_index(counts.argmax(), counts.shape)
-    y0, x0 = int(rows[row]), int(cols[col])
-    ys, xs = np.nonzero(exclusive[y0:y0 + 160, x0:x0 + 160])
-    if not len(xs):
-        return None
+_DIFF_TILE_SIZE = 160
+_DIFF_CROP_LIMIT = 320
+_MAX_DIFF_HOTSPOTS = 6
+
+
+def _diff_tile_hotspot(tile, tile_xy, box, path, shape, side):
+    ys, xs = np.nonzero(tile)
     center = int(np.argmin((xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2))
-    x = int(xs[center]) + x0 + box[0]
-    y = int(ys[center]) + y0 + box[1]
+    x = int(xs[center]) + tile_xy[0] + box[0]
+    y = int(ys[center]) + tile_xy[1] + box[1]
     height, width = shape[:2]
-    crop_w, crop_h = min(320, width), min(320, height)
+    crop_w, crop_h = min(_DIFF_CROP_LIMIT, width), min(_DIFF_CROP_LIMIT, height)
     crop_x = min(max(0, x - crop_w // 2), width - crop_w)
     crop_y = min(max(0, y - crop_h // 2), height - crop_h)
     return {"side": side, "point_px": [x, y], "tile_exclusive_px": len(xs),
@@ -193,10 +191,42 @@ def _diff_hotspot(exclusive, box, path, shape, side):
                      "w": crop_w, "h": crop_h, "scale": 1.0}}}
 
 
-def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou=None):
+def _crop_overlaps(a, b):
+    return (max(a["x"], b["x"]) < min(a["x"] + a["w"], b["x"] + b["w"])
+            and max(a["y"], b["y"]) < min(a["y"] + a["h"], b["y"] + b["h"]))
+
+
+def _diff_hotspots(exclusive, box, path, shape, side, limit):
+    h, w = exclusive.shape
+    size = _DIFF_TILE_SIZE
+    rows, cols = np.arange(0, h, size), np.arange(0, w, size)
+    counts = np.add.reduceat(np.add.reduceat(exclusive, rows, axis=0), cols, axis=1)
+    ranked = (counts.argmax(),) if limit == 1 else np.argsort(-counts.ravel(), kind="stable")
+    selected = []
+    for index in ranked:
+        if not counts.flat[index]:
+            break
+        row, col = np.unravel_index(index, counts.shape)
+        y, x = int(rows[row]), int(cols[col])
+        hotspot = _diff_tile_hotspot(exclusive[y:y + size, x:x + size], (x, y), box, path, shape, side)
+        crop = hotspot["next"]["args"]
+        if any(_crop_overlaps(crop, existing["next"]["args"]) for existing in selected):
+            continue
+        selected.append(hotspot)
+        if len(selected) == limit:
+            break
+    return selected
+
+
+def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou=None, max_hotspots=None):
     """两张图的轮廓差分：IoU + 各自独有像素 + 剖面差 + 红蓝叠加图（模型对"哪里多/少"远比"像不像"敏感）。"""
     if min_iou is not None and (type(min_iou) not in (int, float) or not 0 <= min_iou <= 1):
         raise ValueError("min_iou must be a number in [0, 1]")
+    if max_hotspots is not None:
+        if type(max_hotspots) is not int or not 1 <= max_hotspots <= _MAX_DIFF_HOTSPOTS:
+            raise ValueError("max_hotspots must be an integer in [1, 6]")
+        if min_iou is None:
+            raise ValueError("max_hotspots requires min_iou")
     aa, pa = _load(a)
     ab, pb = _load(b)
     ma = _mask_of(aa, invert=invert_a)
@@ -249,9 +279,10 @@ def img_diff(a, b, out=None, align=True, invert_a=False, invert_b=False, min_iou
                 ("b", b_only, B & ~A, box_b, pb, ab),
             ):
                 if count:
-                    hotspot = _diff_hotspot(exclusive, box, path, image.shape, side)
-                    if hotspot is not None:
-                        hotspots.append(hotspot)
+                    hotspots.extend(_diff_hotspots(exclusive, box, path, image.shape, side, max_hotspots or 1))
+            if max_hotspots is not None:
+                hotspots.sort(key=lambda hotspot: -hotspot["tile_exclusive_px"])
+                hotspots = hotspots[:max_hotspots]
         result.update(verdict=verdict, min_iou=min_iou, measured_iou=measured_iou, hotspots=hotspots)
         if unresolved:
             result.update(verdict_reason="unresolved_silhouette", unresolved_silhouettes=unresolved)
