@@ -467,7 +467,7 @@ def _raster_plan(bpy, scene):
             return None
     # A callback can change the camera crop at render time, even at the same raster size.
     if any(getattr(bpy.app.handlers, name, ()) for name in (
-        "render_init", "render_pre", "render_post", "render_write", "render_complete",
+        "render_init", "render_pre", "render_post", "render_write", "render_stats", "render_complete",
         "frame_change_pre", "frame_change_post", "depsgraph_update_pre", "depsgraph_update_post",
     )):
         return None

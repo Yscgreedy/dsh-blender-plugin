@@ -424,17 +424,23 @@ def test_object_index_raster_coordinates(ctx):
                 np.array_equal(full_border[8:27, 29:43], expected_pixels)
                 and np.count_nonzero(full_border) == np.count_nonzero(expected_pixels), full_border_manifest)
 
-    def on_render(_scene):
-        pass
+    for callback_name in ("render_pre", "render_stats"):
+        calls = 0
 
-    bpy.app.handlers.render_pre.append(on_render)
-    try:
-        unknown, pixels = render_index("unknown_with_callback", True, True)
-    finally:
-        bpy.app.handlers.render_pre.remove(on_render)
-    ctx.require("callbacks get unknown origin without changing pixels/legacy receipt",
-                "raster" in unknown and unknown["raster"] is None
-                and unknown["resolution"] == [14, 19] and np.array_equal(cropped, pixels), unknown)
+        def on_render(_payload):
+            nonlocal calls
+            calls += 1
+
+        callbacks = getattr(bpy.app.handlers, callback_name)
+        callbacks.append(on_render)
+        try:
+            unknown, pixels = render_index("unknown_" + callback_name, True, True)
+        finally:
+            callbacks.remove(on_render)
+        ctx.require("stock rendering invoked " + callback_name, calls > 0, calls)
+        ctx.require(callback_name + " gets unknown origin without changing pixels or legacy receipt",
+                    "raster" in unknown and unknown["raster"] is None
+                    and unknown["resolution"] == [14, 19] and np.array_equal(cropped, pixels), unknown)
 
     render.resolution_x = 85
     render.resolution_y = 65  # At 61%: odd raster [51, 39].
