@@ -165,6 +165,8 @@ def _uv_stats_one(ob):
         pts = []
         for li in p.loop_indices:
             u, v = map(float, uvl.data[li].uv)
+            if not (math.isfinite(u) and math.isfinite(v)):
+                return dict(rec, ok=False, reason="nonfinite_uv", loop_index=int(li), error="UV 坐标必须是有限数")
             pts.append((u, v))
             bounds[0] = min(bounds[0], u)
             bounds[1] = min(bounds[1], v)
