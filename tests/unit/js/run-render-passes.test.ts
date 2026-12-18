@@ -505,3 +505,26 @@ describe('工具层：passes 校验 + 快车道标记不被静默丢弃', () => 
     expect(help).toContain('lane=interactive|heavy')
   })
 })
+
+it('preserves optional verified raster metadata and does not invent a crop origin', () => {
+  const original = {
+    path: '/test/object_index.npy',
+    frame: 1,
+    resolution: [32, 18],
+    dtype: 'uint32',
+    value_range: [0, 2],
+    coord_space: 'index',
+    unit: 'index',
+    object_index_map: { '2': 'Front' },
+  }
+  const raster = { full_resolution: [64, 48], origin: [16, 18] }
+  expect(readManifest(original).manifest).not.toHaveProperty('raster')
+  expect(readManifest({ ...original, raster: null }).manifest?.raster).toBeNull()
+  expect(readManifest({ ...original, raster }).manifest?.raster).toEqual(raster)
+  expect(
+    readManifest({ ...original, raster: { ...raster, origin: [33, 18] } }).manifest?.raster,
+  ).toBeNull()
+  expect(
+    readManifest({ ...original, raster: { ...raster, origin: ['16', 18] } }).manifest?.raster,
+  ).toBeNull()
+})

@@ -453,6 +453,66 @@ def _assign_pass_indices(objects, mapping):
     return assigned
 
 
+def _raster_plan(bpy, scene):
+    # Only the verified Blender Cycles render pipeline has this exact mapping.
+    if tuple(bpy.app.version) not in ((4, 2, 10), (5, 3, 0)):
+        return None
+    render = scene.render
+    if render.engine != "CYCLES" or render.use_multiview:
+        return None
+    editor = scene.sequence_editor
+    if render.use_sequencer and editor is not None:
+        strips = getattr(editor, "strips", getattr(editor, "sequences", None))
+        if strips is None or len(strips):
+            return None
+    # A callback can change the camera crop at render time, even at the same raster size.
+    if any(getattr(bpy.app.handlers, name, ()) for name in (
+        "render_init", "render_pre", "render_post", "render_write", "render_complete",
+        "frame_change_pre", "frame_change_post", "depsgraph_update_pre", "depsgraph_update_post",
+    )):
+        return None
+
+    # BKE_render_resolution uses integer percentage scaling. The render pipeline
+    # converts each border edge, multiplying in binary32 before truncation.
+    width = render.resolution_x * render.resolution_percentage // 100
+    height = render.resolution_y * render.resolution_percentage // 100
+    if min(width, height) <= 0:
+        return None
+    full = [width, height]
+    if not (render.use_border and render.use_crop_to_border):
+        return {"full_resolution": full, "origin": [0, 0], "size": full}
+    bounds = [render.border_min_x, render.border_min_y, render.border_max_x, render.border_max_y]
+    if not all(0.0 <= value <= 1.0 for value in bounds):
+        return None
+    left, bottom, right, top = (
+        int(np.float32(value) * np.float32(size))
+        for value, size in zip(bounds, (width, height, width, height))
+    )
+    if not (left < right and bottom < top):
+        return None
+    return {"full_resolution": full, "origin": [left, height - top], "size": [right - left, top - bottom]}
+
+
+def _try_raster_plan(bpy, scene, frames):
+    if frames[0] != frames[-1]:
+        return None
+    try:
+        return _raster_plan(bpy, scene)
+    except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _verified_raster(meta, resolution):
+    planned = meta.get("raster_plan")
+    if not isinstance(planned, dict) or planned.get("size") != resolution:
+        return None
+    bpy = _bpy()
+    current = _try_raster_plan(bpy, bpy.context.scene, meta["frames"])
+    if current is None or current != planned:
+        return None
+    return {"full_resolution": current["full_resolution"], "origin": current["origin"]}
+
+
 def _arm_capture(spec, plan, directory):
     manifest = _manifest()
     outdir = spec.get("outdir")
@@ -480,6 +540,7 @@ def _arm_capture(spec, plan, directory):
         if vl is None:
             vl = scene.view_layers[0]
         meta["engine"] = str(getattr(getattr(scene, "render", None), "engine", "") or "")
+        meta["raster_plan"] = _try_raster_plan(bpy, scene, frames)
         objects = _layer_render_candidates(scene, vl)
         names = renderable_object_names(objects)
         mapping = assign_index_map(names)
@@ -566,7 +627,8 @@ def _finalize_one(manifest, name, frame, meta, directory):
                 return None, "object_index 缺 object_index_map（无法把整数像素还原成对象名）"
             arr = to_object_index_array(pixels)
         saved = manifest.save_pass(name, arr, None, frame, value_range=finite_range(arr),
-                                   object_index_map=mapping, directory=directory)
+                                   object_index_map=mapping, directory=directory,
+                                   raster=_verified_raster(meta, [arr.shape[1], arr.shape[0]]))
     except Exception as exc:  # noqa: BLE001 —— 单个坏 pass 不能带走整份回执
         return None, "%s: %s" % (type(exc).__name__, str(exc)[:200])
     try:

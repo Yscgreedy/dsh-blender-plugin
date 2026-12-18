@@ -57,6 +57,7 @@ DEFAULT_META = {
 }
 INDEX_MAP_FILE = "object_index_map.json"
 PLAN_FILE = "plan.json"
+_NO_RASTER = object()
 
 
 # ---------------------------------------------------------------- 纯函数：manifest 契约
@@ -134,8 +135,21 @@ def normalize_index_map(value):
     return out
 
 
+def _normalize_raster(value, resolution):
+    if not isinstance(value, dict):
+        return None
+    full, origin = value.get("full_resolution"), value.get("origin")
+    if not all(isinstance(pair, (list, tuple)) and len(pair) == 2
+               and all(type(number) is int for number in pair) for pair in (full, origin)):
+        return None
+    if any(offset < 0 or offset + size > extent
+           for offset, size, extent in zip(origin, resolution, full)):
+        return None
+    return {"full_resolution": list(full), "origin": list(origin)}
+
+
 def manifest_for(name, path, frame, resolution, dtype=None, value_range=None,
-                 coord_space=None, unit=None, object_index_map=None):
+                 coord_space=None, unit=None, object_index_map=None, *, raster=_NO_RASTER):
     """八项缺一就抛：「字段悄悄补个默认值」正是把 degraded 洗成 pass 的那条路。"""
     pass_name = check_name(name)
     meta = DEFAULT_META[pass_name]
@@ -162,7 +176,7 @@ def manifest_for(name, path, frame, resolution, dtype=None, value_range=None,
     index_map = normalize_index_map(object_index_map)
     if pass_name == "object_index" and not index_map:
         raise ValueError("object_index pass 缺 object_index_map：整数像素无法还原成对象名")
-    return {
+    result = {
         "path": path_text,
         "frame": frame_no,
         "resolution": _resolution(resolution),
@@ -172,6 +186,9 @@ def manifest_for(name, path, frame, resolution, dtype=None, value_range=None,
         "unit": unit_text,
         "object_index_map": index_map,
     }
+    if raster is not _NO_RASTER:
+        result["raster"] = _normalize_raster(raster, result["resolution"])
+    return result
 
 
 def _write_json(path, payload):
@@ -211,11 +228,12 @@ def load_manifest(path):
         coord_space=raw.get("coord_space"),
         unit=raw.get("unit"),
         object_index_map=raw.get("object_index_map"),
+        raster=raw.get("raster", _NO_RASTER),
     )
 
 
 def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
-              value_range=None, coord_space=None, unit=None, *, directory=None):
+              value_range=None, coord_space=None, unit=None, *, directory=None, raster=_NO_RASTER):
     """像素落盘（.npy）+ sidecar manifest；返回值里**没有数组本体**。
 
     这是 PR2 采集侧的写入器，PR1 只冻结契约：调用方给什么口径就落什么口径，
@@ -240,6 +258,7 @@ def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
         coord_space=coord_space,
         unit=unit,
         object_index_map=object_index_map,
+        raster=raster,
     )
     _write_json(sidecar_path(path), manifest)
     return manifest

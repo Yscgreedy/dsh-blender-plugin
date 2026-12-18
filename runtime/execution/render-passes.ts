@@ -72,6 +72,7 @@ export interface PassManifest {
   coord_space: string
   unit: string
   object_index_map: Record<string, string> | null
+  raster?: { full_resolution: [number, number]; origin: [number, number] } | null
 }
 
 export interface PassEntry {
@@ -153,6 +154,26 @@ export function asIndexMap(raw: unknown): Record<string, string> | null {
   return Object.keys(out).length > 0 ? out : null
 }
 
+function rasterPair(value: unknown): [number, number] | null {
+  if (!isArray(value) || value.length !== 2) return null
+  const [x, y] = value
+  if (typeof x !== 'number' || typeof y !== 'number') return null
+  return Number.isSafeInteger(x) && Number.isSafeInteger(y) && x >= 0 && y >= 0 ? [x, y] : null
+}
+
+function readRaster(
+  raw: unknown,
+  resolution: [number, number],
+): NonNullable<PassManifest['raster']> | null {
+  if (!isRecord(raw)) return null
+  const full = rasterPair(raw.full_resolution)
+  const origin = rasterPair(raw.origin)
+  if (!full || !origin || !rasterPair(resolution) || resolution.some((size) => size === 0))
+    return null
+  if (origin[0] + resolution[0] > full[0] || origin[1] + resolution[1] > full[1]) return null
+  return { full_resolution: full, origin }
+}
+
 /** manifest 校验：八项缺一就不算 manifest（补默认值正是把 degraded 洗成 pass 的那条路）。 */
 export function readManifest(raw: unknown): { manifest: PassManifest | null; missing: string[] } {
   if (!isRecord(raw)) return { manifest: null, missing: [...PASS_MANIFEST_FIELDS] }
@@ -184,6 +205,7 @@ export function readManifest(raw: unknown): { manifest: PassManifest | null; mis
         coord_space: coordSpace,
         unit,
         object_index_map: asIndexMap(raw.object_index_map),
+        ...('raster' in raw ? { raster: readRaster(raw.raster, resolution) } : {}),
       },
       missing: [],
     }

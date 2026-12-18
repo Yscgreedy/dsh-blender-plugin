@@ -76,7 +76,8 @@ def test_render_passes_capture_all(ctx):
     fields = ("path", "frame", "resolution", "dtype", "value_range", "coord_space", "unit", "object_index_map")
     for entry in out["passes"]:
         manifest = entry.get("manifest") or {}
-        ctx.require("%s manifest 八项齐全" % entry["name"], tuple(manifest) == fields, manifest)
+        ctx.require("%s manifest 八项齐全" % entry["name"], tuple(manifest)[:8] == fields, manifest)
+        ctx.require("%s raster provenance explicit" % entry["name"], "raster" in manifest, manifest)
         ctx.require("%s 产物落盘" % entry["name"], bool(manifest.get("path")) and np.load(manifest["path"]).size > 0,
                     manifest.get("path"))
     depth = out["passes"][0]["manifest"]
@@ -359,3 +360,89 @@ def test_object_index_excludes_disabled_collection_paths(ctx):
               counts.get("MultiLinked", 0) > 0 and counts.get("SharedCollection", 0) > 0, counts)
     ctx.check("render membership ignores viewport-only hiding", counts.get("ViewportOnlyHidden", 0) > 0, counts)
     ctx.check("no sampled pixels does not remove a render-eligible object", counts.get("EligibleButNoPixels") == 0, counts)
+
+
+def test_object_index_raster_coordinates(ctx):
+    capture = _load_capture(ctx)
+    _build_scene(ctx.test_dir)
+    scene = bpy.context.scene
+    render = scene.render
+    scene.camera.location = (0, 0, 6)
+    scene.camera.rotation_euler = (0, 0, 0)
+    scene.camera.data.type = "ORTHO"
+    scene.camera.data.ortho_scale = 8
+    render.threads_mode = "FIXED"
+    render.threads = 2
+    render.resolution_x = 83
+    render.resolution_y = 63
+    render.resolution_percentage = 61  # [50, 38], not rounded to [51, 38].
+    cube = bpy.data.objects["Cube"]
+    cube.location = (1.15, 0.6, 0)
+    cube.scale = (1.8, 0.85, 0.15)
+    bpy.ops.mesh.primitive_cube_add(size=.5, location=(-1.7, 1.8, 0))
+    bpy.context.object.name = "OutsideCrop"
+    # 0.58f × 50 is 29 in Blender's float32 product, 28 with a binary64 product.
+    render.border_min_x = .58
+    render.border_max_x = .86
+    render.border_min_y = .29
+    render.border_max_y = .79
+
+    def render_index(label, border, crop):
+        outdir = ctx.test_dir / label
+        outdir.mkdir()
+        render.filepath = str(outdir / "frame_")
+        render.use_border = border
+        render.use_crop_to_border = crop
+        spec = {"passes": ["object_index"], "outdir": str(outdir), "frames": [1, 1]}
+        capture.prepare_passes(spec)
+        bpy.ops.render.render(animation=True)
+        receipt = capture.run_passes(spec)
+        row = receipt["passes"][0]
+        ctx.require("object_index captured: " + label, row["status"] == "ok", row)
+        saved = row["manifest"]
+        disk = capture._manifest().load_manifest(Path(saved["path"]).with_suffix(".json"))
+        ctx.require("sidecar and receipt agree: " + label, disk == saved, disk)
+        return saved, np.load(saved["path"], allow_pickle=False)
+
+    def assert_raster(label, manifest, resolution, origin, full=(50, 38)):
+        ctx.require(label + " resolution unchanged", manifest["resolution"] == resolution, manifest)
+        expected = {"full_resolution": list(full), "origin": origin} if verified_version else None
+        ctx.require(label + " verified full-frame binding", manifest.get("raster") == expected, manifest)
+
+    verified_version = tuple(bpy.app.version) in ((4, 2, 10), (5, 3, 0))
+    source_manifest, source = render_index("full", False, False)
+    assert_raster("full", source_manifest, [50, 38], [0, 0])
+    full_border_manifest, full_border = render_index("border_uncropped", True, False)
+    assert_raster("border without crop", full_border_manifest, [50, 38], [0, 0])
+    crop_manifest, cropped = render_index("crop", True, True)
+    assert_raster("crop", crop_manifest, [14, 19], [29, 8])
+    expected_pixels = source[8:27, 29:43]
+    ctx.require("native crop is the exact asymmetric full-frame slice",
+                np.array_equal(cropped, expected_pixels) and np.any(expected_pixels)
+                and not np.array_equal(cropped, source[:19, :14]), crop_manifest)
+    ctx.require("uncropped border keeps the same coordinates, with background outside the border",
+                np.array_equal(full_border[8:27, 29:43], expected_pixels)
+                and np.count_nonzero(full_border) == np.count_nonzero(expected_pixels), full_border_manifest)
+
+    def on_render(_scene):
+        pass
+
+    bpy.app.handlers.render_pre.append(on_render)
+    try:
+        unknown, pixels = render_index("unknown_with_callback", True, True)
+    finally:
+        bpy.app.handlers.render_pre.remove(on_render)
+    ctx.require("callbacks get unknown origin without changing pixels/legacy receipt",
+                "raster" in unknown and unknown["raster"] is None
+                and unknown["resolution"] == [14, 19] and np.array_equal(cropped, pixels), unknown)
+
+    render.resolution_x = 85
+    render.resolution_y = 65  # At 61%: odd raster [51, 39].
+    render.border_min_x, render.border_max_x = .25, 1
+    render.border_min_y, render.border_max_y = .375, 1
+    odd_manifest, odd_full = render_index("odd_full", False, False)
+    assert_raster("odd full", odd_manifest, [51, 39], [0, 0], full=(51, 39))
+    edge_manifest, edge = render_index("top_right_edge", True, True)
+    assert_raster("top/right edge", edge_manifest, [39, 25], [12, 0], full=(51, 39))
+    ctx.require("top/right edge exactly reaches the odd full-raster boundary",
+                np.array_equal(edge, odd_full[:25, 12:51]) and np.any(edge), edge_manifest)
