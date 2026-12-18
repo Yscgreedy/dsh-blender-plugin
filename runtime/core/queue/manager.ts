@@ -477,23 +477,25 @@ export class JobQueue {
 
   private finish(job: JobRecord, result: Awaited<JobHandle['done']>): void {
     if (terminalOf(job.state)) return
+    const finishedAt = this.now()
     this.handles.delete(job.id)
     job.logs = { stdout: cap(result.stdout), stderr: cap(result.stderr) }
     job.result = {
       exitCode: result.exitCode,
       signal: result.signal,
-      ms: Date.now() - (job.startedAt || Date.now()),
+      ms: Math.max(0, finishedAt - (job.startedAt ?? finishedAt)),
       ...(result.parsed === undefined ? {} : { parsed: result.parsed }),
       ...(result.provenance === undefined ? {} : { provenance: result.provenance }),
     }
     job.artifacts = result.artifacts || []
     if (result.observedOutputs?.length) job.observedOutputs = result.observedOutputs
     job.pid = null
+    job.finishedAt = finishedAt
     if (result.error) {
       job.error = result.error
-      this.transition(job, 'failed', result.error.code)
+      this.transition(job, 'failed', result.error.code, finishedAt)
     } else if (result.exitCode === 0) {
-      this.transition(job, 'completed', 'process exited 0')
+      this.transition(job, 'completed', 'process exited 0', finishedAt)
     } else {
       job.error = availabilityFailure({
         stage: job.kind === 'render' ? 'render' : 'spawn',
@@ -503,9 +505,8 @@ export class JobQueue {
         fallback: { kind: 'unavailable', summary: 'inspect logs then resubmit' },
         evidence: { exitCode: result.exitCode, signal: result.signal },
       })
-      this.transition(job, 'failed', 'process exited nonzero')
+      this.transition(job, 'failed', 'process exited nonzero', finishedAt)
     }
-    job.finishedAt = this.now()
     this.persist()
     this.pump()
   }
@@ -521,15 +522,21 @@ export class JobQueue {
     this.pump()
   }
 
-  private transition(job: JobRecord, to: JobState, reason: string): void {
+  private transition(job: JobRecord, to: JobState, reason: string, at = this.now()): void {
     const from = job.state
     job.state = to
-    job.updatedAt = this.now()
-    this.events(job, from, to, reason)
+    job.updatedAt = at
+    if (to === 'running') job.startedAt = at
+    this.events(job, from, to, reason, at)
   }
 
-  private events(job: JobRecord, from: JobState | null, to: JobState, reason: string): void {
-    const at = this.now()
+  private events(
+    job: JobRecord,
+    from: JobState | null,
+    to: JobState,
+    reason: string,
+    at = this.now(),
+  ): void {
     job.events.push({ at, from, to, slot: job.slot, pid: job.pid, reason })
     try {
       this.onTransition?.({ job, from, to, reason, at })
