@@ -209,3 +209,95 @@ def test_img_diff_ranked_hotspots_keep_distinct_native_crops(ctx):
                              "min_iou": 0.99, "max_hotspots": 6})
     ctx.check("overlapping crops of one broad defect are suppressed",
               one_patch.get("verdict") == "fail" and len(one_patch["hotspots"]) == 1, one_patch)
+
+
+def test_img_diff_makes_one_native_sheet_only_for_a_failed_gate(ctx):
+    import bpy
+
+    dispatch = ctx.api("img")["dispatch"]
+    a = np.full((800, 920, 3), 255, dtype=np.uint8)
+    b = np.full((720, 880, 3), 255, dtype=np.uint8)
+    a[200:240, 450:490] = b[200:240, 450:490] = 0
+    a[24:88, 30:91] = [5, 5, 24]
+    a[580:645, 700:782] = [18, 1, 1]
+    b[40:113, 660:740] = [1, 4, 25]
+    b[530:594, 20:87] = [2, 19, 1]
+    a[590:600:2, 730:750:2] = [20, 1, 6]
+    pa = _write_rgb_png(ctx.test_dir / "sheet_a.png", a)
+    pb = _write_rgb_png(ctx.test_dir / "sheet_b.png", b)
+    out = ctx.test_dir / "sheet_diff.png"
+    destination = ctx.test_dir / "ranked_native_sheet.png"
+    args = {"a": pa, "b": pb, "out": str(out), "align": False, "min_iou": 0.95, "max_hotspots": 4}
+
+    def call(op, settings):
+        return ctx.parse(dispatch(op, json.dumps(settings)))
+
+    def rgba(path):
+        image = bpy.data.images.load(str(path), check_existing=False)
+        try:
+            w, h = image.size
+            data = np.empty(w * h * 4, dtype=np.float32)
+            image.pixels.foreach_get(data)
+            return data.reshape(h, w, 4)[::-1]
+        finally:
+            bpy.data.images.remove(image)
+
+    baseline = call("diff", args)
+    ctx.check("legacy ranked-only mode creates no sheet", "hotspot_sheet" not in baseline
+              and not destination.exists(), baseline)
+    found = call("diff", {**args, "hotspot_sheet": str(destination)})
+    ctx.require("a failed gate creates one explicitly requested sheet",
+                found.get("verdict") == "fail" and destination.is_file(), found)
+    sheet = found["hotspot_sheet"]
+    ctx.require("sheet reports four native-size panels and preserves ranked hotspots",
+                sheet["ok"] and len(sheet["panels"]) == 4 and sheet["scale"] == 1
+                and sheet["size"] == [976, 648] and found["hotspots"] == baseline["hotspots"], sheet)
+    pixels = rgba(destination)
+    ctx.check("no separate crop files are written automatically",
+              len(list(ctx.test_dir.glob("*.png"))) == 4 and pixels.shape[:2] == (648, 976), sheet)
+    for panel in sheet["panels"]:
+        index = panel["hotspot_index"]
+        hot = found["hotspots"][index]
+        crop_args = hot["next"]["args"]
+        x, y, w, h = panel["sheet_xywh"]
+        sx, sy, sw, sh = panel["source_xywh"]
+        point_x, point_y = hot["point_px"]
+        ctx.check("panel coordinates are an exact translation of source coordinates",
+                  (w, h) == (sw, sh) == (crop_args["w"], crop_args["h"])
+                  and panel["source_path"] == crop_args["path"] and panel["side"] == hot["side"]
+                  and panel["point_sheet_px"] == [x + point_x - sx, y + point_y - sy], panel)
+        manual = ctx.test_dir / ("manual_%s.png" % index)
+        crop = call("crop", {**crop_args, "out": str(manual)})
+        ctx.check("sheet panel pixel-for-pixel matches img_crop(scale=1)",
+                  crop["ok"] and np.array_equal(pixels[y:y + h, x:x + w], rgba(manual)), panel)
+
+    prior = destination.read_bytes()
+    repeated = call("diff", {**args, "hotspot_sheet": str(destination)})
+    ctx.check("a preexisting sheet is never overwritten",
+              repeated.get("verdict") == "fail" and repeated["hotspot_sheet"]["status"] == "error"
+              and repeated["hotspot_sheet"]["reason"] == "destination_exists"
+              and repeated["hotspots"] == found["hotspots"] and destination.read_bytes() == prior, repeated)
+    unavailable = call("diff", {**args, "hotspot_sheet": str(destination / "native.png")})
+    ctx.check("an unavailable destination leaves the failed gate and manual crop hints intact",
+              unavailable.get("verdict") == "fail" and unavailable["hotspot_sheet"]["status"] == "error"
+              and unavailable["hotspot_sheet"]["reason"] == "write_failed"
+              and unavailable["hotspots"] == found["hotspots"], unavailable)
+    new_file = ctx.test_dir / "skipped" / "nothing_to_write.png"
+    passed = call("diff", {**args, "min_iou": 0, "hotspot_sheet": str(new_file)})
+    blank = _write_rgb_png(ctx.test_dir / "sheet_blank.png", np.full((160, 160, 3), 255, dtype=np.uint8))
+    degraded = call("diff", {**args, "b": blank, "hotspot_sheet": str(new_file)})
+    ctx.check("pass and degraded modes explicitly skip the sheet without a write",
+              passed.get("verdict") == "pass" and passed["hotspot_sheet"]["status"] == "skipped"
+              and passed["hotspot_sheet"]["reason"] == "gate_passed"
+              and degraded.get("verdict") == "degraded" and degraded["hotspot_sheet"]["status"] == "skipped"
+              and degraded["hotspot_sheet"]["reason"] == "gate_degraded"
+              and not new_file.parent.exists(), [passed, degraded])
+    baseline_png = out.read_bytes()
+    for conflict in (pa, str(out)):
+        rejected = call("diff", {**args, "hotspot_sheet": conflict})
+        ctx.check("the sheet may not alias a source image or the diff output",
+                  rejected.get("ok") is False and "hotspot_sheet" in rejected["error"]
+                  and out.read_bytes() == baseline_png, rejected)
+    ungated = call("diff", {**args, "min_iou": None, "max_hotspots": None, "hotspot_sheet": str(new_file)})
+    ctx.check("the sheet requires a measured failure gate",
+              ungated.get("ok") is False and "min_iou" in ungated["error"] and not new_file.exists(), ungated)
