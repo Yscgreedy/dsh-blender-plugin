@@ -169,6 +169,7 @@ export const JOB_OUTPUT_SCHEMA = toolOutputSchema({
   slot: NULLABLE_STRING,
   priority: NULLABLE_NUMBER,
   queued_ahead: NULLABLE_NUMBER,
+  observed_outputs: { type: 'array', items: { type: 'string' } },
   next: OPEN_ARRAY,
   provenance: NULLABLE_OBJECT,
   jobs: OPEN_ARRAY,

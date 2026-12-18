@@ -26,7 +26,7 @@ DSH × Blender 把 DeepSeek Harness 接到 Blender，让 AI 能在真实 Blender
 - **装配审计与修复。** 校验装配清单，分类穿模、允许的隐藏交叠、接触、间隙、浮空和完全包含，做安全修复，过门后导出 GLB / FBX / OBJ，并生成 manifest 与合并账本。
 - **白模与视频参考包。** 用声明式零件搭低模，渲染正交/透视参考视图，输出转台 MP4，供 Seedance 这类视频模型使用。
 - **视觉验收与交付门。** 同机位对比渲染与参考图，输出带裁剪和量测的缺陷报告，跑缺陷注入评估；门不是 pass 就拦住交付。
-- **自动化与长任务。** `blender_job` 提交渲染或无头作业后立即返回 job id；参数搜索与批量校验在 GUI 会话里通过 `blender_op` 执行。两者都不会全程占用 GUI。
+- **自动化与长任务。** `blender_job` 提交渲染或无头作业后立即返回 job id；参数搜索与批量校验在 GUI 会话里通过 `blender_op` 执行。两者都不会全程占用 GUI。无头作业在 `outdir` 扫描到的文件记为 `observed_outputs`，不视为已核实归属的作业产物。需要明确归属时，每个作业使用独立目录。
 - **场景选中与 `@` 提及。** 模型可通过只读命令 `get_selection` / `get_collections` 查询当前 Blender 选中与集合；对话里用 `@` 可直接提及场景对象、材质和集合。
 - **dsh-TUI 里也能用。** 在 dsh-TUI 里，页脚显示 Blender 通道状态（连接 / AI 暂停 / 渲染 / 作业）；`@` 可以提及场景里的对象、材质和集合；`/blender status|doctor|jobs` 不经过模型直接查状态。这些都要 dsh-TUI 提供对应接缝，没有就自动不启用。
 

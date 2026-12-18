@@ -487,6 +487,7 @@ export class JobQueue {
       ...(result.provenance === undefined ? {} : { provenance: result.provenance }),
     }
     job.artifacts = result.artifacts || []
+    if (result.observedOutputs?.length) job.observedOutputs = result.observedOutputs
     job.pid = null
     if (result.error) {
       job.error = result.error

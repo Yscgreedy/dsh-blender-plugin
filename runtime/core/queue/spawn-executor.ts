@@ -386,7 +386,15 @@ export class SpawnJobExecutor implements JobExecutor {
           signal,
           stdout: logs.stdout,
           stderr: logs.stderr,
-          artifacts: artifactsIn(prepared.outdir, started, renderPasses),
+          ...(job.kind === 'render'
+            ? { artifacts: artifactsIn(prepared.outdir, started, renderPasses) }
+            : {
+                artifacts: [],
+                observedOutputs:
+                  exitCode === 0 && !signal && !timedOut
+                    ? artifactsIn(prepared.outdir, started)
+                    : [],
+              }),
           ...(parsed === undefined ? {} : { parsed }),
           provenance: {
             args: prepared.argsTail,

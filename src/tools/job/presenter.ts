@@ -20,6 +20,22 @@ function clip(s: string, n = 3000): string {
   return s.length > n ? s.slice(0, n) + ' …' : s
 }
 
+function observedOutputs(job: Record<string, unknown>): string[] {
+  if (job.kind !== 'headless' || job.state !== 'completed') return []
+  const files = job.observedOutputs ?? job.artifacts
+  return Array.isArray(files) ? files.filter((file) => typeof file === 'string') : []
+}
+
+function formatJobOutputs(job: Record<string, unknown>): string[] {
+  const files = job.kind === 'headless' ? observedOutputs(job) : job.artifacts
+  if (!Array.isArray(files) || !files.length) return []
+  const label = job.kind === 'headless' ? 'observed_outputs（目录观察，未验证归属）' : 'artifacts '
+  const lines = [label + String(files.length) + ' 个']
+  for (const file of files.slice(0, 8)) lines.push('  · ' + text(file))
+  if (files.length > 8) lines.push('  · …另有 ' + String(files.length - 8) + ' 个')
+  return lines
+}
+
 export function formatJob(job: Record<string, unknown>): string[] {
   const result = asRecord(job.result)
   const decision = asRecord(job.decision)
@@ -79,12 +95,7 @@ export function formatJob(job: Record<string, unknown>): string[] {
         ' · bootstrap=' +
         text(provenance.bootstrap),
     )
-  const artifacts = Array.isArray(job.artifacts) ? job.artifacts : []
-  if (artifacts.length) {
-    lines.push('artifacts ' + String(artifacts.length) + ' 个')
-    for (const a of artifacts.slice(0, 8)) lines.push('  · ' + text(a))
-    if (artifacts.length > 8) lines.push('  · …另有 ' + String(artifacts.length - 8) + ' 个')
-  }
+  lines.push(...formatJobOutputs(job))
   if (job.lost === true)
     lines.push(
       'lost    true · ' +
@@ -338,6 +349,7 @@ export function submitEnvelope(
 /** status/wait/collect/cancel 的信封：同一套 job_id/state，action 区分来源。 */
 export function jobEnvelope(action: string, job: Record<string, unknown>): Record<string, unknown> {
   const id = text(job.id)
+  const observed = observedOutputs(job)
   return receiptV2({
     op: 'blender_job',
     action: action,
@@ -347,6 +359,7 @@ export function jobEnvelope(action: string, job: Record<string, unknown>): Recor
     jobId: id || null,
     state: text(job.state) || null,
     slot: text(job.slot) || null,
+    ...(observed.length ? { observed_outputs: observed } : {}),
     provenance: { route: '/job', surface: 'queue' },
   })
 }

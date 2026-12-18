@@ -22,7 +22,15 @@ function sanitizeRow(value: unknown): JobRecord | null {
   const kind = value.kind === 'render' || value.kind === 'headless' ? value.kind : null
   const state = typeof value.state === 'string' ? value.state : ''
   if (!id || !kind || !state) return null
-  return value as unknown as JobRecord
+  const job = value as unknown as JobRecord
+  // Older executors called every headless directory observation an artifact.
+  if (kind === 'headless' && job.artifacts?.length)
+    return {
+      ...job,
+      artifacts: [],
+      ...(state === 'completed' ? { observedOutputs: job.artifacts } : {}),
+    }
+  return job
 }
 
 export interface JsonJobStoreOptions {
