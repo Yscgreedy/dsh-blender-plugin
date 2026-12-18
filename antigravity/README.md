@@ -16,18 +16,43 @@ DSH 仍是主入口，按[仓库安装说明](../README.md)使用即可，不用
 
 ## 从仓库根目录构建
 
-使用 Node.js 24.9 或更高版本。普通 GUI 建模仍需启用仓库自带的 Blender Bridge。
+使用 Node.js 24.9 或更高版本。只跑通用模式，不用安装 DSH、构建面板或安装 Blender 插件。无头作业需要 Blender 可执行文件；普通 GUI 建模另需启用仓库自带的 Blender Bridge。
 
 ```sh
 npm ci --legacy-peer-deps
 npm run build
+npm ci --prefix antigravity --ignore-scripts --omit=dev
+```
+
+需要 Antigravity 面板或完整协议测试时，再运行：
+
+```sh
 npm ci --prefix antigravity --ignore-scripts
 npm run build --prefix antigravity
 node --test antigravity/mcp-server.test.mjs
 ```
 
-最后两步分别生成面板和测试各宿主配置。只运行通用模式时，不需要面板构建产物。
-协议测试通过 SDK 启动真实 stdio 子进程，使用本地临时端口上的模拟 Gateway，不代表已在 Antigravity App 或 Blender GUI 中验收。
+协议测试使用模拟 Gateway；它不代表已在 Antigravity App 或 Blender GUI 中验收。
+
+## 核验通用无头链路
+
+构建通用模式后，在仓库根目录运行：
+
+```sh
+node --test antigravity/mcp-headless.test.mjs
+```
+
+这是独立的冒烟测试，不依赖已运行的 DSH 或其他宿主。它在临时工作区启动真实 Gateway 和通用 stdio 进程，提交一条读取 Blender 版本的作业，再等待并收集结果；机器上没找到 Blender 时测试失败，可通过环境变量 `DSH_BLENDER_EXE` 指向实际的可执行文件。通过仅代表无头链路可用，不是 GUI 或整个项目的验收结论。
+
+在自己的 MCP 客户端中复现时，使用同一个连接，按顺序调用 `blender_job`：
+
+| 步骤 | 参数 | 看什么 |
+| --- | --- | --- |
+| 提交 | `{"action":"submit","kind":"headless","script":"import bpy; print(bpy.app.version_string)"}` | 第一条 JSON 文本回执的 `jobId`（同值字段 `job_id`）是句柄，不是成功结论。 |
+| 等待 | `{"action":"wait","id":"<jobId>","timeout_ms":15000}` | 回执 `state` 到 `completed` 后再当作完成；仍在排队或运行就继续等同一个句柄。仅等待超时不取消作业，不用重新提交。 |
+| 收集 | `{"action":"collect","id":"<jobId>"}` | 看 `state` 和输出文本中的版本或错误。无头作业的目录观察 `observed_outputs` 不证明产物归属。 |
+
+这里的回执在 MCP `content` 首个 `type: "text"` 块内，是 JSON 字符串，不依赖客户端渲染后的文本。提交回执的 `next` 已带有 `wait` 和 `collect` 所需的 `id`；别把入参也写成 `jobId`。
 
 ## 配置示例
 

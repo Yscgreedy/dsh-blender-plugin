@@ -4,7 +4,7 @@
 
 DSH × Blender connects DeepSeek Harness to Blender so an agent can build, inspect, validate, and export 3D scenes in a real Blender session. The normal workflow is GUI-first: start Blender, connect the addon, and let the agent look, change, and verify. When no GUI is available, background headless jobs (`blender_job(action="submit", kind="headless")`) still execute scripts and return rendered frames.
 
-DSH is the primary host. For Antigravity or another local stdio client, see the [MCP adapter guide](antigravity/README.md).
+DSH is the primary host. For Antigravity or another local stdio client, see the [MCP adapter guide](antigravity/README.md), including a [standalone headless smoke test](antigravity/README.md#核验通用无头链路).
 
 > Upgrading from v3.3.1? See the [v4.0.0 migration steps](MIGRATIONS.md#从-331-升级到-400) for tool and config changes and the Bridge ZIP reinstall.
 
