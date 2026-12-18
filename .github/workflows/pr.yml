@@ -316,6 +316,20 @@ jobs:
         run: |
           npm run test:e2e
           node tests/e2e/queue_headless_exit.mjs
+      - name: Verify generic MCP from a cold source archive
+        if: matrix.blender == '4.2.10'
+        shell: bash
+        env:
+          DSH_BLENDER_EXE: ${{ github.workspace }}/.cache/blender-${{ matrix.blender }}/blender
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          source_root="$(mktemp -d "$RUNNER_TEMP/dsh-generic-source.XXXXXX")"
+          git archive --format=tar HEAD | tar -xf - -C "$source_root"
+          cd "$source_root"
+          npm ci --legacy-peer-deps
+          npm run build
+          npm ci --prefix antigravity --ignore-scripts --omit=dev
+          node --test antigravity/mcp-headless.test.mjs
       - name: Upload E2E logs on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
