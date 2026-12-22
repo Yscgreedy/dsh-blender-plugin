@@ -433,3 +433,25 @@ def test_api_registers_ops_and_help_lists_them(anim):
     help_out = json.loads(anim.anim_dispatch("help", "{}"))
     assert help_out["op"] == "anim_help"
     assert sorted(help_out["ops"]) == ALLOWED_OPS
+
+
+def test_rig_quality_rejects_non_finite_and_out_of_range_weights(anim, monkeypatch):
+    arm = make_armature()
+    body = make_mesh(armature=arm, weights=[float("nan"), 1.1, -0.1] * 5)
+    monkeypatch.setitem(sys.modules, "bpy", make_bpy([arm, body], actions=[_action("Walk")]))
+    report = anim.anim_rig_report(armature=arm.name, weight_profile="normalized4")
+    quality = report["rigs"][0]["weights"]["quality"]
+    assert report["verdict"] == "fail"
+    assert quality["invalid_vertices"] == 15
+    assert quality["outside_sum"] == 10
+    assert len(quality["sample"]) == 10
+    assert quality["sample"][0]["sum"] is None
+    json.dumps(report, allow_nan=False)
+
+
+def test_rig_quality_without_skin_is_not_pass(anim, monkeypatch):
+    arm = make_armature()
+    monkeypatch.setitem(sys.modules, "bpy", make_bpy([arm], actions=[_action("Walk")]))
+    report = anim.anim_rig_report(armature=arm.name, weight_profile="normalized4")
+    assert next(item for item in report["items"] if item["id"] == "weight_quality")["status"] == "degraded"
+    assert anim.anim_rig_report(weight_profile="repair")["verdict"] == "fail"
