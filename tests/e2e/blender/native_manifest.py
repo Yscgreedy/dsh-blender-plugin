@@ -171,6 +171,12 @@ HEADLESS_MODULES = (
         "timeout": 600,
     },
     {
+        "id": "gn_linear_array",
+        "path": "tests/e2e/blender/native/gn_linear_array.py",
+        "preloads": ("audit",),
+        "timeout": 120,
+    },
+    {
         "id": "render_passes",
         "path": "tests/e2e/blender/native/render_passes.py",
         "preloads": (),
