@@ -25,8 +25,10 @@
 前半段是纯函数（numpy，无 bpy），可直接单测；后半段是薄 bpy 包装，
 由队列渲染作业的收尾片段按 __file__ 定位 exec。
 """
+import hashlib
 import json
 import os
+import re
 
 import numpy as np
 
@@ -128,8 +130,8 @@ def normalize_index_map(value):
             raise ValueError("object_index_map 的键必须是整数：%r" % (key,))
         if index < 0:
             raise ValueError("object_index_map 的键不能为负：%r" % (key,))
-        text = str(name or "").strip()
-        if not text:
+        text = str(name or "")
+        if not text.strip():
             raise ValueError("object_index_map[%r] 的对象名是空的" % (index,))
         out[str(index)] = text
     return out
@@ -218,8 +220,9 @@ def load_manifest(path):
     missing = [field for field in MANIFEST_FIELDS if field not in raw]
     if missing:
         raise ValueError("manifest 缺字段 %s：%s" % (",".join(missing), path))
-    return manifest_for(
-        pass_name_of(path),
+    name = pass_name_of(path)
+    result = manifest_for(
+        name,
         raw.get("path"),
         raw.get("frame"),
         raw.get("resolution"),
@@ -230,6 +233,10 @@ def load_manifest(path):
         object_index_map=raw.get("object_index_map"),
         raster=raw.get("raster", _NO_RASTER),
     )
+    digest = raw.get("array_sha256")
+    if name == "object_index" and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+        result["array_sha256"] = digest
+    return result
 
 
 def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
@@ -260,6 +267,9 @@ def save_pass(name, array, outdir, frame, object_index_map=None, dtype=None,
         object_index_map=object_index_map,
         raster=raster,
     )
+    if pass_name == "object_index":
+        with open(path, "rb") as pixels:
+            manifest["array_sha256"] = hashlib.file_digest(pixels, "sha256").hexdigest()
     _write_json(sidecar_path(path), manifest)
     return manifest
 
