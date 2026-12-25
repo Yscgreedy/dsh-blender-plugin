@@ -55,7 +55,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
     not: '纯几何验证阶段不必展开 UV；**别手动摆 UV** —— uv_smart_project/unwrap/pack',
     sk: 'blender_op(op="uv_smart_project", args={objects:["Body"], angle_limit:66}) → "uv_stats" → "uv_pack"',
     ops: ['stats', 'smart_project', 'unwrap', 'project', 'pack', 'selftest', 'help'],
-    key: '判据：有 UV 层 且 零面积 UV 面=0；method 传错会回"允许列表"',
+    key: '判据：有 UV 层 且 零面积 UV 面=0；method 传错会回"允许列表"。uv_stats 可选 texture_size:[width_px,height_px]、max_density_ratio:2，按原网格 world 面积报面积等效 px/m 与跨对象/对象内密度比（不是方向拉伸或重叠检测）；缺失/部分无效数据为 degraded，默认回执不变。',
   },
   {
     f: 'print',

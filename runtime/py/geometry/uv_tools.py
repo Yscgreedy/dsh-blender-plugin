@@ -194,11 +194,145 @@ def _uv_stats_one(ob):
     return rec
 
 
-def uv_stats(objects=None, scope="ACTIVE"):
+def _world_triangle_area(mesh, tri, linear, scale_length):
+    # Stored vertex differences transformed in double precision: translation,
+    # rotations, nonuniform/negative scale and parent shear all work in world units.
+    a, b, c = (mesh.vertices[i].co for i in tri.vertices)
+    edges = [tuple(scale_length * sum(float(row[j]) * (float(v[j]) - float(a[j])) for j in range(3))
+                   for row in linear) for v in (b, c)]
+    (x, y, z), (u, v, w) = edges
+    return 0.5 * math.hypot(y * w - z * v, z * u - x * w, x * v - y * u)
+
+
+def _percentile(sorted_values, q):
+    pos = (len(sorted_values) - 1) * q
+    i = int(pos)
+    return sorted_values[i] + (sorted_values[min(i + 1, len(sorted_values) - 1)]
+                               - sorted_values[i]) * (pos - i)
+
+
+def _texel_density_one(ob, pixel_area, scale_length, max_ratio):
+    mesh = ob.data
+    layer = mesh.uv_layers.active
+    invalid = dict.fromkeys(("missing_uv", "nonfinite_uv", "degenerate_uv",
+                             "nonfinite_world", "degenerate_world", "nonfinite_density"), 0)
+    result = {"verdict": "degraded", "valid_triangles": 0, "total_triangles": 0,
+              "invalid": invalid, "mean_px_per_m": None, "p10_px_per_m": None,
+              "p90_px_per_m": None, "stretch_ratio": None}
+    if ob.mode == "EDIT":
+        result["reason"] = "edit_mode_mesh_not_synced"
+        return result
+    mesh.calc_loop_triangles()
+    total = len(mesh.loop_triangles)
+    result["total_triangles"] = total
+    if layer is None:
+        invalid["missing_uv"] = total
+        result["reason"] = "missing_uv"
+        return result
+    if not total:
+        result["reason"] = "no_triangles"
+        return result
+    linear = ob.matrix_world.to_3x3()
+    densities = []
+    uv_sum = world_sum = 0.0
+    for tri in mesh.loop_triangles:
+        coords = [tuple(map(float, layer.data[i].uv)) for i in tri.loops]
+        if not all(math.isfinite(ch) for uv in coords for ch in uv):
+            invalid["nonfinite_uv"] += 1
+            continue
+        (u0, v0), (u1, v1), (u2, v2) = coords
+        uv_area = abs((u1 - u0) * (v2 - v0) - (v1 - v0) * (u2 - u0)) * 0.5
+        if uv_area <= 0:
+            invalid["degenerate_uv"] += 1
+            continue
+        world_area = _world_triangle_area(mesh, tri, linear, scale_length)
+        if not math.isfinite(world_area):
+            invalid["nonfinite_world"] += 1
+            continue
+        if world_area <= 0:
+            invalid["degenerate_world"] += 1
+            continue
+        density = math.sqrt(uv_area * pixel_area / world_area)
+        if not math.isfinite(density) or density <= 0:
+            invalid["nonfinite_density"] += 1
+            continue
+        densities.append(density)
+        uv_sum += uv_area
+        world_sum += world_area
+    result["valid_triangles"] = len(densities)
+    if not densities:
+        result["reason"] = "no_valid_triangles"
+        return result
+    densities.sort()
+    mean = math.sqrt(uv_sum * pixel_area / world_sum)
+    stretch = densities[-1] / densities[0]
+    if not (math.isfinite(mean) and mean > 0 and math.isfinite(stretch)):
+        result["reason"] = "nonfinite_density_summary"
+        return result
+    result.update(mean_px_per_m=mean, p10_px_per_m=_percentile(densities, 0.10),
+                  p90_px_per_m=_percentile(densities, 0.90), stretch_ratio=stretch)
+    if len(densities) != total:
+        result["reason"] = "partial_triangles"
+    else:
+        result["verdict"] = "fail" if stretch > max_ratio else "pass"
+    return result
+
+
+def _add_texel_density(result, objects, texture_size, max_density_ratio):
+    if not isinstance(texture_size, (tuple, list)) or len(texture_size) != 2:
+        raise ValueError("texture_size 需要 [width_px, height_px]")
+    dims = [_num(v, "texture_size", 1, 65536) for v in texture_size]
+    if not all(v.is_integer() for v in dims):
+        raise ValueError("texture_size 需要正整数像素尺寸")
+    max_ratio = _num(max_density_ratio, "max_density_ratio", 1, default=2)
+    scene_scale = _num(bpy.context.scene.unit_settings.scale_length, "scale_length", 0)
+    if scene_scale <= 0:
+        raise ValueError("scale_length 必须大于 0")
+    width, height = map(int, dims)
+    density_rows = []
+    for ob, row in zip(objects, result["objects"]):
+        density = _texel_density_one(ob, width * height, scene_scale, max_ratio)
+        # A valid triangle estimate is not a substitute for the existing
+        # polygon UV gate (e.g. a degenerate UV polygon with mixed triangles).
+        if not row.get("ok") and density["verdict"] != "degraded":
+            density["verdict"] = "degraded"
+            density["reason"] = "uv_stats_invalid"
+        row["texel_density"] = density
+        density_rows.append((ob.name, density))
+    valid = [(name, row["mean_px_per_m"]) for name, row in density_rows
+             if row["verdict"] != "degraded" and row["mean_px_per_m"] is not None]
+    complete = len(valid) == len(objects)
+    stretched = [name for name, row in density_rows if row["verdict"] == "fail"]
+    ratio = None
+    above_lowest = []
+    if complete and len(valid) >= 2:
+        lo = min(value for _, value in valid)
+        ratio = max(value for _, value in valid) / lo
+        if not math.isfinite(ratio):
+            ratio, complete = None, False
+        else:
+            above_lowest = [name for name, value in valid if value / lo > max_ratio]
+    verdict = "fail" if stretched or above_lowest else ("pass" if complete else "degraded")
+    result["texel_density"] = {
+        "texture_size": [width, height], "unit": "px/m",
+        "scale_length": scene_scale, "max_density_ratio": max_ratio,
+        "valid_objects": len(valid), "cross_object_ratio": ratio,
+        "stretched_objects": stretched, "above_lowest_objects": above_lowest,
+        "verdict": verdict,
+    }
+    result["ok"] = bool(result["ok"] and verdict == "pass")
+
+
+def uv_stats(objects=None, scope="ACTIVE", texture_size=None, max_density_ratio=None):
     obs = _objs(objects, scope)
     rows = [_uv_stats_one(ob) for ob in obs]
-    return _j({"ok": all(r.get("ok") for r in rows), "objects": rows,
-               "note": "judge 口径：有 UV 层 且 零面积 UV 面为 0 才算 ok"})
+    result = {"ok": all(r.get("ok") for r in rows), "objects": rows,
+              "note": "judge 口径：有 UV 层 且 零面积 UV 面为 0 才算 ok"}
+    if texture_size is not None:
+        _add_texel_density(result, obs, texture_size, max_density_ratio)
+    elif max_density_ratio is not None:
+        raise ValueError("max_density_ratio 需要同时指定 texture_size")
+    return _j(result)
 
 
 def uv_smart_project(objects=None, scope="ACTIVE", angle_limit=66.0, island_margin=0.02,
@@ -357,7 +491,8 @@ def uv_help():
     return _j({
         "module": "uv_tools.py", "version": UV_VERSION,
         "ops": {
-            "uv_stats": "只读：UV 层名 / UV bbox / 零面积 UV 面 / 出 0-1 的 loop 数（judge：有层且零面积=0）",
+            "uv_stats": "只读：UV 层名 / UV bbox / 零面积 UV 面 / 出 0-1 的 loop 数（judge：有层且零面积=0）；"
+                        "指定 texture_size=[width_px,height_px] 另验纹素密度，max_density_ratio=2；不改默认回执",
             "uv_smart_project": "angle_limit（度，默认 66）/ island_margin / area_weight / correct_aspect / scale_to_bounds",
             "uv_unwrap": "method 自动挑 SLIM→MINIMUM_STRETCH→ANGLE_BASED→CONFORMAL（可用值从 RNA 读，传错报 allowed）",
             "uv_project": "type=CUBE|SPHERE|CYLINDER（+ cube_size）",
@@ -368,6 +503,11 @@ def uv_help():
         "workflow": ["uv_stats 看现状", "uv_smart_project 一把过（机械件/硬表面）",
                      "或 uv_unwrap（有机/角色，SLIM 最省拉伸）", "uv_pack 排布",
                      "uv_stats 复检零面积=0", "deliver_export 出带贴图的 OBJ/MTL"],
+        "texel_density": "按原网格当前 world 矩阵与场景 scale_length，以三角形 UV 面积/世界面积 × 贴图像素数求平方根（px/m）；"
+                         "mean 为总面积比的开根结果，p10/p90 为按三角形等权的密度分位数，stretch_ratio 为最大/最小。"
+                         "缺失/部分无效样本 degraded，单对象或不完整组的 cross_object_ratio 为 null。"
+                         "不计算已求值修改器、贴图实际尺寸、重叠岛或方向性各向异性；面积相同的方向扭曲仍可能通过。"
+                         "不把高于最低值者视作必然有错。",
         "side_effects": "UV 算子要进 EDIT 模式并全选面；本模块在 finally 里恢复原对象/模式/选择",
     })
 
