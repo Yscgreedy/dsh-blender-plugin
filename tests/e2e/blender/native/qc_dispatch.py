@@ -301,3 +301,52 @@ def test_img_diff_makes_one_native_sheet_only_for_a_failed_gate(ctx):
     ungated = call("diff", {**args, "min_iou": None, "max_hotspots": None, "hotspot_sheet": str(new_file)})
     ctx.check("the sheet requires a measured failure gate",
               ungated.get("ok") is False and "min_iou" in ungated["error"] and not new_file.exists(), ungated)
+
+
+def test_known_silhouette_defects_calibrate_gate_scope(ctx):
+    """Separate positional registration, missing detail and captured shape error (#21).
+
+    Integer rectangles give area/intersection truth without invoking the production
+    masks. The 0.95 floor is only this fixture's control, not a product recommendation.
+    """
+    img = ctx.api("img")
+
+    reference = np.full((128, 128, 3), 255, dtype=np.uint8)
+    reference[40:80, 30:70] = 0  # Body: 1600 px.
+    reference[56:64, 26:30] = 0  # Small detail: 32 px.
+    reference[48:72, 70:80] = 0  # Large detail: 240 px.
+    shifted = np.full_like(reference, 255)
+    shifted[:, 9:] = reference[:, :-9]  # 9 px translation, no clipping.
+    small_missing = reference.copy()
+    small_missing[56:64, 26:30] = 255
+    large_missing = reference.copy()
+    large_missing[48:72, 70:80] = 255
+    pa = _write_rgb_png(ctx.test_dir / "calibration-reference.png", reference)
+    total = 1872
+
+    def compare(name, pixels, *, align, inter, union, a_only, b_only, verdict):
+        pb = _write_rgb_png(ctx.test_dir / (name + ".png"), pixels)
+        args = {"a": pa, "b": pb, "align": align, "min_iou": 0.95,
+                "out": str(ctx.test_dir / (name + "-diff.png"))}
+        result = ctx.parse(img["dispatch"]("diff", json.dumps(args)))
+        ctx.check(name + ": exact pixel ledger",
+                  result.get("intersection_px") == inter and result.get("union_px") == union
+                  and result.get("a_only_px") == a_only and result.get("b_only_px") == b_only, result)
+        ctx.check(name + ": analytical IoU and calibrated outcome",
+                  result.get("aligned_bbox") is align and result.get("measured_iou") is not None
+                  and abs(result["measured_iou"] - inter / union) < 1e-8
+                  and result.get("verdict") == verdict,
+                  {"expected_iou": inter / union, "expected_verdict": verdict, "measured": result})
+
+    compare("healthy", reference, align=False, inter=total, union=total,
+            a_only=0, b_only=0, verdict="pass")
+    # Each horizontal foreground interval shifts by 9: 40 occupied rows lose 360 px.
+    compare("fixed-camera-translation", shifted, align=False, inter=total - 360, union=total + 360,
+            a_only=360, b_only=360, verdict="fail")
+    compare("bbox-translation-neutral", shifted, align=True, inter=total, union=total,
+            a_only=0, b_only=0, verdict="pass")
+    # The small deletion really happened even though the chosen global gate misses it.
+    compare("small-detail-miss", small_missing, align=False, inter=total - 32, union=total,
+            a_only=32, b_only=0, verdict="pass")
+    compare("large-detail-captured", large_missing, align=False, inter=total - 240, union=total,
+            a_only=240, b_only=0, verdict="fail")
