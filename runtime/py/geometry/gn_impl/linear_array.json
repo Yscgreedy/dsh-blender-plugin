@@ -1,0 +1,18 @@
+{
+  "template": "linear_array",
+  "nodes": {
+    "input": "NodeGroupInput",
+    "line": "GeometryNodeMeshLine",
+    "instances": "GeometryNodeInstanceOnPoints",
+    "realize": "GeometryNodeRealizeInstances",
+    "output": "NodeGroupOutput"
+  },
+  "links": [
+    ["input", "Count", "line", "Count", "INT"],
+    ["input", "Offset", "line", "Offset", "VECTOR"],
+    ["input", "Geometry", "instances", "Instance", "GEOMETRY"],
+    ["line", "Mesh", "instances", "Points", "GEOMETRY"],
+    ["instances", "Instances", "realize", "Geometry", "GEOMETRY"],
+    ["realize", "Geometry", "output", "Geometry", "GEOMETRY"]
+  ]
+}
