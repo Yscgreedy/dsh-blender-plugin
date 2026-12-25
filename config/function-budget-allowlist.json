@@ -778,15 +778,6 @@
       "reviewBy": "2027-06-30"
     },
     {
-      "file": "runtime/py/render/material.py",
-      "name": "material_bake",
-      "lines": 116,
-      "classification": "linear-pipeline",
-      "reason": "Cycles bake pipeline: scene/material setup, bake, save and restore.",
-      "owner": "runtime",
-      "reviewBy": "2027-06-30"
-    },
-    {
       "file": "runtime/py/render/qc_impl/metrics.py",
       "name": "qc_compare_auto",
       "lines": 117,
