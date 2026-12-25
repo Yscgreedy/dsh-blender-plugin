@@ -101,7 +101,7 @@ def _bake_plane(name, *, uv=True, material=True, hide_render=False):
 
 def _set_bake_sentinels():
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    scene.render.engine = "BLENDER_EEVEE" if bpy.app.version >= (5, 0, 0) else "BLENDER_EEVEE_NEXT"
     scene.cycles.bake_type = "ROUGHNESS"
     scene.cycles.samples = 37
     scene.cycles.use_denoising = False
@@ -208,7 +208,8 @@ def test_material_bake_setup_failure_restores_render_state_and_keeps_error(ctx):
         result = _call_bake(ctx, ob, "NORMAL")
         ctx.check("setup control actually reached changed Blender scene settings",
                   bool(observed) and observed[-1]["engine"] == "CYCLES"
-                  and observed[-1]["samples"] == 2 and observed[-1] != before, observed)
+                  and observed[-1]["samples"] == 2
+                  and all(value != before[name] for name, value in observed[-1].items()), observed)
         ctx.check("setup failure keeps original error and restores actual settings",
                   result.get("ok") is False and "synthetic setup failure" in result["error"]
                   and _bake_sentinels() == before and "restore_errors" not in result, result)
