@@ -28,6 +28,15 @@ def _load_capture(ctx):
     return module
 
 
+def _load_attribution(ctx):
+    path = ctx.repo_root / "tools" / "object_index_roi.py"
+    spec = importlib.util.spec_from_file_location("dsh_native_object_index_roi", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _build_scene(outdir):
     from mathutils import Vector
 
@@ -423,6 +432,41 @@ def test_object_index_raster_coordinates(ctx):
     ctx.require("uncropped border keeps the same coordinates, with background outside the border",
                 np.array_equal(full_border[8:27, 29:43], expected_pixels)
                 and np.count_nonzero(full_border) == np.count_nonzero(expected_pixels), full_border_manifest)
+
+    attribution = _load_attribution(ctx)
+    crop_sidecar = Path(crop_manifest["path"]).with_suffix(".json")
+    report = attribution.analyze(crop_sidecar)
+    subject = next(item for item in report["objects"] if item["name"] == "Cube")
+    ys, xs = np.nonzero(cropped == subject["id"])
+    box = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+    ctx.require("real sampled object attribution matches independent NumPy counts and box",
+                report["verdict"] == "pass" and subject["count"] == len(xs) and subject["bbox_local"] == box
+                and report["pixels"]["unassigned"] == int(np.count_nonzero(cropped == 0)), report)
+    if verified_version:
+        full_report = attribution.analyze(crop_sidecar, [29, 8, 43, 27], "full")
+        ctx.require("real crop-local pixels and full-frame coordinates identify the same object",
+                    full_report == report and report["roi_full"] == [29, 8, 43, 27]
+                    and subject["bbox_full"] == [box[0] + 29, box[1] + 8, box[2] + 29, box[3] + 8], report)
+    else:
+        ctx.require("unverified Blender version keeps actual ROI crop-local", report["roi_full"] is None, report)
+
+    render.border_min_x, render.border_max_x = .18, .46
+    shifted_manifest, shifted = render_index("shifted", True, True)
+    render.border_min_x, render.border_max_x = .58, .86
+    ctx.require("same-sized independent Blender crop differs", shifted.shape == cropped.shape
+                and shifted_manifest["array_sha256"] != crop_manifest["array_sha256"], shifted_manifest)
+    wrong_dir = ctx.test_dir / "swapped"
+    wrong_dir.mkdir()
+    wrong_sidecar = wrong_dir / crop_sidecar.name
+    wrong_sidecar.write_bytes(crop_sidecar.read_bytes())
+    wrong_sidecar.with_suffix(".npy").write_bytes(Path(shifted_manifest["path"]).read_bytes())
+    mismatch = None
+    try:
+        attribution.analyze(wrong_sidecar)
+    except ValueError as exc:
+        mismatch = str(exc)
+    ctx.require("wrong same-sized native pixels never produce an attribution", mismatch == "array_sha256_mismatch",
+                mismatch)
 
     for callback_name in ("render_pre", "render_stats"):
         calls = 0
