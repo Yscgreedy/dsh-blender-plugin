@@ -17,7 +17,7 @@ ops：
     blender_op(op="material_selftest")
 
 **硬规则**：preset 名写错 ⇒ 回允许列表；参数名写错 ⇒ 回"不认识的参数"；bake 前没有 UV ⇒ ok=false
-并指路 uv_smart_project；bake 走 Cycles（会临时切引擎，结束还原）。
+并指路 uv_smart_project；bake 走 Cycles（会临时切引擎与烘焙设置，结束或失败均还原）。
 """
 import json
 import math
@@ -445,12 +445,128 @@ def material_apply(material, objects=None, scope="ACTIVE", slot=0, replace=True)
     return _j({"ok": all(r.get("ok") for r in out), "material": m.name, "objects": out})
 
 
+def _configure_bake_settings(scene, bt, smp, mg, use_clear, changed):
+    desired = [(scene.render, "engine", "CYCLES")]
+    cycles = getattr(scene, "cycles", None)
+    if cycles is not None:
+        desired.extend(((cycles, "bake_type", bt), (cycles, "samples", smp)))
+        if hasattr(cycles, "use_denoising"):
+            desired.append((cycles, "use_denoising", True))
+    bake = getattr(scene.render, "bake", None)
+    if bake is not None:
+        desired.extend(((bake, "margin", mg), (bake, "use_clear", bool(use_clear))))
+        for attr, val in (("use_pass_direct", bt == "COMBINED"), ("use_pass_indirect", False),
+                          ("use_pass_color", True)):
+            if hasattr(bake, attr):
+                desired.append((bake, attr, val))
+    # Capture all values before the first setter (including the engine change).
+    originals = [(owner, attr, getattr(owner, attr), val) for owner, attr, val in desired]
+    for owner, attr, previous, val in originals:
+        changed.append((owner, attr, previous))
+        setattr(owner, attr, val)
+
+
+def _restore_bake_settings(changed):
+    errors = []
+    # Restore individual properties even if another restore fails. Engine is last.
+    for owner, attr, previous in reversed(changed):
+        try:
+            setattr(owner, attr, previous)
+            if getattr(owner, attr) != previous:
+                errors.append({"setting": attr, "error": "还原值与原值不一致"})
+        except Exception as e:
+            errors.append({"setting": attr, "error": "%s: %s" % (type(e).__name__, str(e)[:140])})
+    return errors
+
+
+def _bake_target(ob, bt, res, mg, outdir, prefix, save, use_clear):
+    rec = {"name": ob.name, "bake_type": bt, "resolution": [res, res]}
+    if not ob.data.uv_layers:
+        rec.update({"ok": False, "error": "没有 UV",
+                    "hint": "先 blender_op(op=\"uv_smart_project\", args={objects:[\"%s\"]})" % ob.name})
+        return rec
+    if not ob.data.materials:
+        rec.update({"ok": False, "error": "没有材质",
+                    "hint": "先 material_build + material_apply"})
+        return rec
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    t0 = time.time()
+    imgs = []
+    for slot in ob.material_slots:
+        m = slot.material
+        if m is None or not m.use_nodes:
+            continue
+        nt = m.node_tree
+        iname = "%s_%s_%s" % (prefix or ob.name, m.name, bt)
+        img = bpy.data.images.get(iname)
+        if img is None or tuple(img.size) != (res, res):
+            if img is not None:
+                bpy.data.images.remove(img)
+            img = bpy.data.images.new(iname, res, res, alpha=False, float_buffer=False)
+        node = None
+        for nd in nt.nodes:
+            if nd.bl_idname == "ShaderNodeTexImage" and getattr(nd, "image", None) is img:
+                node = nd
+                break
+        if node is None:
+            node = nt.nodes.new("ShaderNodeTexImage")
+            node.image = img
+            node.location = (bsdf_x(nt), -520)
+        for nd in nt.nodes:
+            nd.select = False
+        node.select = True
+        nt.nodes.active = node
+        try:
+            baked = bpy.ops.object.bake(type=bt, use_clear=bool(use_clear), margin=mg)
+            if "FINISHED" not in baked:
+                imgs.append({"material": m.name, "ok": False,
+                             "error": "烘焙算子未完成：%s" % sorted(baked)})
+                continue
+        except Exception as e:
+            imgs.append({"material": m.name, "ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:140])})
+            continue
+        path = None
+        if save:
+            d = str(outdir).rstrip("/\\") if outdir else os.path.join(os.path.expanduser("~"), "dsh_bake")
+            try:
+                os.makedirs(d, exist_ok=True)
+            except Exception:
+                pass
+            path = os.path.join(d, iname + ".png")
+            try:
+                img.filepath_raw = path
+                img.file_format = "PNG"
+                img.save()
+            except Exception as e:
+                path = None
+                imgs.append({"material": m.name, "ok": False, "error": "存盘失败：%s" % str(e)[:120]})
+                continue
+        imgs.append({"material": m.name, "image": img.name, "ok": True, "path": path,
+                     "bytes": (os.path.getsize(path) if path and os.path.exists(path) else None)})
+    rec.update({"ok": all(i.get("ok") for i in imgs) and bool(imgs), "images": imgs,
+                "ms": int((time.time() - t0) * 1000)})
+    return rec
+
+
+class _BakeRestoreError(RuntimeError):
+    """Carry a primary bake exception along with failed restoration diagnostics."""
+
+    def __init__(self, primary, restore_errors):
+        self.primary = primary
+        self.restore_errors = restore_errors
+        super().__init__("%s: %s; bake restore errors: %s" %
+                         (type(primary).__name__, str(primary), restore_errors))
+
+
 def material_bake(objects=None, scope="ACTIVE", bake_type="DIFFUSE", resolution=1024, samples=16,
                   margin=8, outdir=None, prefix=None, save=True, use_clear=True, set_active=True):
     """把材质烘成贴图（Cycles）。**这是"程序化材质 → 可交付纹理"的桥**：烘完接 deliver_export。
 
     硬规则：没有 UV ⇒ ok=false 并指路 uv_smart_project；bake_type 不在允许列表 ⇒ 回列表；
-    结束把渲染引擎还原成原来的（不偷改用户设置）。
+    结束还原本次临时修改的渲染引擎和 bake 设置，失败也还原。
     """
     bt = str(bake_type or "DIFFUSE").upper()
     if bt not in BAKE_TYPES:
@@ -462,105 +578,29 @@ def material_bake(objects=None, scope="ACTIVE", bake_type="DIFFUSE", resolution=
     obs = [o for o in obs if o.type == "MESH"]
     if not obs:
         raise ValueError("没有 mesh 对象可烘")
-    sc = bpy.context.scene
-    prev_engine = sc.render.engine
-    prev_bake = getattr(sc.cycles, "bake_type", None) if hasattr(sc, "cycles") else None
+    changed = []
+    primary = None
     try:
-        sc.render.engine = "CYCLES"
-        if hasattr(sc, "cycles"):
-            sc.cycles.bake_type = bt
-            sc.cycles.samples = smp
-            if hasattr(sc.cycles, "use_denoising"):
-                sc.cycles.use_denoising = True
-        if hasattr(sc.render, "bake"):
-            sc.render.bake.margin = mg
-            sc.render.bake.use_clear = bool(use_clear)
-            for attr, val in (("use_pass_direct", bt == "COMBINED"), ("use_pass_indirect", False),
-                              ("use_pass_color", True)):
-                if hasattr(sc.render.bake, attr):
-                    setattr(sc.render.bake, attr, val)
-    except Exception as e:
-        return _j({"ok": False, "error": "切 Cycles 失败：%s" % str(e)[:160]})
-    out = []
-    try:
-        for ob in obs:
-            rec = {"name": ob.name, "bake_type": bt, "resolution": [res, res]}
-            if not ob.data.uv_layers:
-                rec.update({"ok": False, "error": "没有 UV",
-                            "hint": "先 blender_op(op=\"uv_smart_project\", args={objects:[\"%s\"]})" % ob.name})
-                out.append(rec)
-                continue
-            if not ob.data.materials:
-                rec.update({"ok": False, "error": "没有材质",
-                            "hint": "先 material_build + material_apply"})
-                out.append(rec)
-                continue
-            for o in bpy.context.selected_objects:
-                o.select_set(False)
-            ob.select_set(True)
-            bpy.context.view_layer.objects.active = ob
-            t0 = time.time()
-            imgs = []
-            for slot in ob.material_slots:
-                m = slot.material
-                if m is None or not m.use_nodes:
-                    continue
-                nt = m.node_tree
-                iname = "%s_%s_%s" % (prefix or ob.name, m.name, bt)
-                img = bpy.data.images.get(iname)
-                if img is None or tuple(img.size) != (res, res):
-                    if img is not None:
-                        bpy.data.images.remove(img)
-                    img = bpy.data.images.new(iname, res, res, alpha=False, float_buffer=False)
-                node = None
-                for nd in nt.nodes:
-                    if nd.bl_idname == "ShaderNodeTexImage" and getattr(nd, "image", None) is img:
-                        node = nd
-                        break
-                if node is None:
-                    node = nt.nodes.new("ShaderNodeTexImage")
-                    node.image = img
-                    node.location = (bsdf_x(nt), -520)
-                for nd in nt.nodes:
-                    nd.select = False
-                node.select = True
-                nt.nodes.active = node
-                try:
-                    bpy.ops.object.bake(type=bt, use_clear=bool(use_clear), margin=mg)
-                except Exception as e:
-                    imgs.append({"material": m.name, "ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:140])})
-                    continue
-                path = None
-                if save:
-                    d = str(outdir).rstrip("/\\") if outdir else os.path.join(os.path.expanduser("~"), "dsh_bake")
-                    try:
-                        os.makedirs(d, exist_ok=True)
-                    except Exception:
-                        pass
-                    path = os.path.join(d, iname + ".png")
-                    try:
-                        img.filepath_raw = path
-                        img.file_format = "PNG"
-                        img.save()
-                    except Exception as e:
-                        path = None
-                        imgs.append({"material": m.name, "ok": False, "error": "存盘失败：%s" % str(e)[:120]})
-                        continue
-                imgs.append({"material": m.name, "image": img.name, "ok": True, "path": path,
-                             "bytes": (os.path.getsize(path) if path and os.path.exists(path) else None)})
-            rec.update({"ok": all(i.get("ok") for i in imgs) and bool(imgs), "images": imgs,
-                        "ms": int((time.time() - t0) * 1000)})
-            out.append(rec)
-    finally:
         try:
-            sc.render.engine = prev_engine
-            if prev_bake is not None and hasattr(sc, "cycles"):
-                sc.cycles.bake_type = prev_bake
-        except Exception:
-            pass
-    return _j({"ok": all(r.get("ok") for r in out), "objects": out,
-               "note": "烘出的 PNG 是 UV 展开后的贴图：交付时用 deliver_export（OBJ+MTL+贴图一起走）；"
-                       "程序化节点仍留在 .blend 里，两者并存"})
+            _configure_bake_settings(bpy.context.scene, bt, smp, mg, use_clear, changed)
+        except Exception as e:
+            result = {"ok": False, "error": "切 Cycles 失败：%s" % str(e)[:160]}
+        else:
+            out = [_bake_target(ob, bt, res, mg, outdir, prefix, save, use_clear) for ob in obs]
+            result = {"ok": all(r.get("ok") for r in out), "objects": out,
+                      "note": "烘出的 PNG 是 UV 展开后的贴图：交付时用 deliver_export（OBJ+MTL+贴图一起走）；"
+                              "程序化节点仍留在 .blend 里，两者并存"}
+    except Exception as e:
+        primary = e
+        raise
+    finally:
+        restore_errors = _restore_bake_settings(changed)
+        if primary is not None and restore_errors:
+            raise _BakeRestoreError(primary, restore_errors) from primary
+    if restore_errors:
+        result["ok"] = False
+        result["restore_errors"] = restore_errors
+    return _j(result)
 
 
 def bsdf_x(nt):
@@ -638,7 +678,7 @@ def material_help():
             "material_scan": "只读：节点数/类型分布/贴图依赖/是否程序化/是否需要 UV/被谁用",
             "material_build": "name + preset + params{base_color, metallic, roughness, scale, bump, strength, color, mix, alpha, variation, ior, transmission}（已存在则重建节点树）",
             "material_apply": "material + objects/scope；slot/replace（true=清空槽后套，false=追加）",
-            "material_bake": "objects + bake_type=DIFFUSE|ROUGHNESS|NORMAL|AO|EMIT|COMBINED + resolution + samples + outdir + prefix（Cycles；结束还原引擎）",
+            "material_bake": "objects + bake_type=DIFFUSE|ROUGHNESS|NORMAL|AO|EMIT|COMBINED + resolution + samples + outdir + prefix（Cycles；结束或失败还原临时渲染设置）",
             "material_selftest": "自检：建→套→scan→烘 128px AO→断言 PNG 落盘→删净",
             "material_help": "本表",
         },
@@ -648,9 +688,23 @@ def material_help():
                      "material_scan 复核（procedural / needs_uv）",
                      "uv_smart_project 展 UV（bake 前置）", "material_bake 烘 AO/DIFFUSE 等贴图",
                      "deliver_export 连贴图一起交付"],
-        "limits": ["bake 需要 UV（没有会明确报错并指路）", "bake 走 Cycles：会临时切引擎，结束还原",
+        "limits": ["bake 需要 UV（没有会明确报错并指路）", "bake 走 Cycles：临时修改的引擎与烘焙设置在结束或失败时还原；还原失败时报告 restore_errors",
+                   "逐对象烘焙不提供独立高/低模选择；贴图落盘不代表覆盖率或射线未命中已验证",
                    "玻璃/透射类 preset 在 EEVEE 里表现与 Cycles 不同，验收以渲染 harness 的出图为准"],
     })
+
+
+def _material_error_reply(op, error):
+    primary = error.primary if isinstance(error, _BakeRestoreError) else error
+    if isinstance(primary, TypeError):
+        result = {"ok": False, "error": "参数不匹配: %s" % str(primary)[:200],
+                  "op": op, "help": material_help()}
+    else:
+        result = {"ok": False, "error": "%s: %s" % (type(primary).__name__, str(primary)[:220]),
+                  "op": op}
+    if isinstance(error, _BakeRestoreError):
+        result["restore_errors"] = error.restore_errors
+    return _j(result)
 
 
 def material_dispatch(op, args_json):
@@ -683,10 +737,8 @@ def material_dispatch(op, args_json):
         pass
     try:
         return fn(**kw)
-    except TypeError as e:
-        return _j({"ok": False, "error": "参数不匹配: %s" % str(e)[:200], "op": op, "help": material_help()})
     except Exception as e:
-        return _j({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:220]), "op": op})
+        return _material_error_reply(op, e)
 
 
 _DshApi = _KIT.Api  # 共享内核（尾部注册行无需改）
