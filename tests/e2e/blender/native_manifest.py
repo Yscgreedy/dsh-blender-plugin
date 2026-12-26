@@ -165,6 +165,12 @@ HEADLESS_MODULES = (
         "timeout": 600,
     },
     {
+        "id": "anim_weights",
+        "path": "tests/e2e/blender/native/anim_weights.py",
+        "preloads": ("anim",),
+        "timeout": 120,
+    },
+    {
         "id": "motion",
         "path": "tests/e2e/blender/native/motion.py",
         "preloads": ("motion",),

@@ -603,7 +603,7 @@ export const PLAN_CATALOG: PlanFamily[] = [
     not: '不做绑定与权重绘制（不建骨骼、不刷权重、不做 IK 解算收敛判定）；不是渲染验收（出图对比走 qc_render_views / visualreport_report）；**别直接改 pose bone 的 matrix** —— 走 anim_pose_apply 的通道口径（location / rotation_euler / rotation_quaternion / scale）',
     sk: 'op="anim_rig_report", args={objects:["Armature"]} → op="anim_pose_apply", args={armature:"Armature", pose:{Hips:{rotation_euler:[0,0,0.3]}}} → op="anim_deform_audit", args={objects:["Body"]}',
     ops: ['rig_report', 'pose_apply', 'deform_audit'],
-    key: '三态 pass/fail/degraded（degraded 不是通过，ok 只在 pass 时 true）。权重覆盖是「组名 ∈ 变形骨 且 weight > 0」的上界估计，不判权重质量；deform_audit 只比同拓扑，改拓扑的修改器（Subsurf/阵列/布尔）直接 degraded；IK 只记录不解算。写作用域 exclusive：pose_apply 前先 blender_session(op="txn", action="snapshot")。失败回执带 repro。',
+    key: '三态 pass/fail/degraded（degraded 不是通过，ok 只在 pass 时 true）。默认只查变形骨权重覆盖；weight_profile:"normalized4" 另查权重和与最多 4 个影响，不判串权或变形效果；deform_audit 只比同拓扑，改拓扑的修改器（Subsurf/阵列/布尔）直接 degraded；IK 只记录不解算。写作用域 exclusive：pose_apply 前先 blender_session(op="txn", action="snapshot")。失败回执带 repro。',
   },
   {
     f: 'toon',

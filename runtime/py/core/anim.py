@@ -2,7 +2,7 @@
 """角色动画体检 / pose 施加 / 变形审计（anim_* 前缀 op，core 领域）。
 
 ops（走 blender_op；模块尾部注册 K.dsh_anim_api）：
-    anim_rig_report(objects|armature, actions_limit, min_coverage)
+    anim_rig_report(objects|armature, actions_limit, min_coverage, weight_profile)
         骨架体检：骨骼/变形骨/约束/IK/权重覆盖（顶点的非零权重组数）/动作/帧范围，逐项三态。
     anim_pose_apply(pose, armature, reset, dry_run)
         按 {bone: {location|rotation_euler|rotation_quaternion|scale}} 施 pose（写作用域 exclusive），
@@ -15,7 +15,7 @@ ops（走 blender_op；模块尾部注册 K.dsh_anim_api）：
 **degraded 不是通过**（顶层 ok 只在 pass 时为 true）。
 
 诚实边界：
-  · 权重覆盖只数「组名 ∈ 变形骨名 且 weight > 0」的顶点 —— 不判权重质量（归一化/滑动/超 4 影响）；
+  · 默认覆盖只数正的变形骨顶点组；normalized4 另查和为 1、最多 4 个影响及有效范围；
     顶点组可被别的东西复用，所以 coverage 是上界估计，不是绑定质量结论。
   · deform_audit 只比**同拓扑**（顶点数/面数一致）：Subsurf、阵列、布尔这类改拓扑的修改器直接判 degraded，
     不假装"量过了"；也不做自交/体积判定（那是 audit 族的活）。
@@ -177,25 +177,50 @@ def pose_delta(before, after):
 
 
 # ────────────────────────────── 权重覆盖 ──────────────────────────────
-def weight_coverage(per_vertex_groups, deform_bones=(), sample=10):
-    """每顶点的非零权重组名 → 覆盖率 / 未绑定顶点样本（纯函数，不碰 bpy）。"""
-    bones = set(str(bone) for bone in (deform_bones or ()))
-    total = weighted = 0
-    max_groups = 0
+WEIGHT_SUM_TOLERANCE = 1e-3
+WEIGHT_PROFILES = ("coverage", "normalized4")
+
+
+def _weight_quality():
+    return {"profile": "normalized4", "sum_tolerance": WEIGHT_SUM_TOLERANCE, "max_influences": 4,
+            "invalid_vertices": 0, "outside_sum": 0, "over_limit": 0, "sample": []}
+
+
+def _mesh_weight_stats(rows, check_quality=False, sample=10):
+    total = weighted = max_groups = 0
     unbound = []
-    for index, groups in enumerate(per_vertex_groups or ()):
-        names = [str(g) for g in (groups or ()) if g]
-        if bones:
-            names = [name for name in names if name in bones]
+    quality = _weight_quality() if check_quality else None
+    for index, weights in enumerate(rows):
         total += 1
-        if names:
+        count = sum(math.isfinite(w) and w > 0 for w in weights)
+        max_groups = max(max_groups, count)
+        if count:
             weighted += 1
-            max_groups = max(max_groups, len(names))
         elif len(unbound) < sample:
             unbound.append(index)
-    coverage = round(weighted / total, 4) if total else 0.0
-    return {"vertices": total, "weighted": weighted, "unweighted": total - weighted,
-            "coverage": coverage, "max_groups": max_groups, "unbound_sample": unbound}
+        if quality is not None:
+            invalid = any(not math.isfinite(w) or not 0 <= w <= 1 for w in weights)
+            weight_sum = sum(weights)
+            outside_sum = math.isfinite(weight_sum) and abs(weight_sum - 1) > WEIGHT_SUM_TOLERANCE
+            quality["invalid_vertices"] += int(invalid)
+            quality["outside_sum"] += int(outside_sum)
+            quality["over_limit"] += int(count > 4)
+            if (invalid or outside_sum or count > 4) and len(quality["sample"]) < sample:
+                quality["sample"].append({"vertex": index, "influences": count,
+                                          "sum": weight_sum if math.isfinite(weight_sum) else None})
+    result = {"vertices": total, "weighted": weighted, "unweighted": total - weighted,
+              "coverage": round(weighted / total, 4) if total else 0.0,
+              "max_groups": max_groups, "unbound_sample": unbound}
+    if quality is not None:
+        result["quality"] = quality
+    return result
+
+
+def weight_coverage(per_vertex_groups, deform_bones=None, sample=10):
+    """An omitted filter counts named groups; an explicitly empty deform set counts none."""
+    bones = None if deform_bones is None else set(deform_bones)
+    return _mesh_weight_stats(([1.0 for name in (groups or ()) if name and (bones is None or name in bones)]
+                               for groups in (per_vertex_groups or ())), sample=sample)
 
 
 def coverage_status(cov, min_coverage=0.6):
@@ -361,20 +386,11 @@ def _evaluated_arrays(ob, depsgraph):
             pass
 
 
-def _vertex_group_names(ob):
-    """对象 → 每顶点的"有权重"顶点组名（weight > 0）。"""
-    names = [str(getattr(vg, "name", "")) for vg in list(getattr(ob, "vertex_groups", []) or [])]
-    per_vertex = []
-    for vert in list(getattr(getattr(ob, "data", None), "vertices", []) or []):
-        groups = []
-        for group in list(getattr(vert, "groups", []) or []):
-            if float(getattr(group, "weight", 0.0) or 0.0) <= 0.0:
-                continue
-            index = int(getattr(group, "group", -1))
-            if 0 <= index < len(names) and names[index]:
-                groups.append(names[index])
-        per_vertex.append(groups)
-    return per_vertex
+def _deform_weight_rows(ob, deform_names):
+    indices = {getattr(vg, "index", i) for i, vg in enumerate(ob.vertex_groups)
+               if vg.name in deform_names}
+    for vert in ob.data.vertices:
+        yield [float(g.weight) for g in vert.groups if g.group in indices]
 
 
 def _driven_by(ob, armature_name):
@@ -386,13 +402,21 @@ def _driven_by(ob, armature_name):
     return False
 
 
-def _merged_coverage(armature, deform_names, meshes):
+def _merged_coverage(armature, deform_names, meshes, weight_profile):
     total = {"vertices": 0, "weighted": 0, "unweighted": 0, "max_groups": 0,
              "coverage": 0.0, "unbound_sample": [], "meshes": []}
+    quality = _weight_quality() if weight_profile == "normalized4" else None
+    deform_names = set(deform_names)
     for ob in meshes:
         if not _driven_by(ob, str(getattr(armature, "name", ""))):
             continue
-        cov = weight_coverage(_vertex_group_names(ob), deform_names)
+        cov = _mesh_weight_stats(_deform_weight_rows(ob, deform_names), quality is not None)
+        if quality is not None:
+            local = cov["quality"]
+            for key in ("invalid_vertices", "outside_sum", "over_limit"):
+                quality[key] += local[key]
+            quality["sample"].extend(dict(row, mesh=ob.name)
+                                     for row in local["sample"][:10 - len(quality["sample"])])
         total["meshes"].append(str(getattr(ob, "name", "?")))
         for key in ("vertices", "weighted", "unweighted"):
             total[key] += int(cov[key])
@@ -400,10 +424,12 @@ def _merged_coverage(armature, deform_names, meshes):
         total["unbound_sample"].extend(cov["unbound_sample"][:3])
     if total["vertices"]:
         total["coverage"] = round(total["weighted"] / total["vertices"], 4)
+    if quality is not None:
+        total["quality"] = quality
     return total
 
 
-def rig_record(arm, meshes=()):
+def rig_record(arm, meshes=(), weight_profile="coverage"):
     """一根骨架的记录：骨骼/变形骨/约束/IK/权重覆盖（假对象也能喂）。"""
     bones = list(getattr(getattr(arm, "data", None), "bones", []) or [])
     deform_names = [str(bone.name) for bone in bones if bool(getattr(bone, "use_deform", True))]
@@ -420,7 +446,7 @@ def rig_record(arm, meshes=()):
             "deform_bones": len(deform_names), "deform_names": deform_names[:40],
             "constraints": constraints,
             "constraint_count": sum(len(types) for types in constraints.values()),
-            "ik_bones": ik_bones, "weights": _merged_coverage(arm, deform_names, meshes)}
+            "ik_bones": ik_bones, "weights": _merged_coverage(arm, deform_names, meshes, weight_profile)}
 
 
 def _fcurve_count(action):
@@ -491,6 +517,11 @@ def rig_items(record, actions, frame_range, min_coverage=0.6, actions_limit=20):
          else "degraded", "range": list(frame_range or []),
          "detail": "场景帧范围 %s" % (list(frame_range or []) or "空")},
     ]
+    if "quality" in cov:
+        quality = cov["quality"]
+        invalid = any(quality[key] for key in ("invalid_vertices", "outside_sum", "over_limit"))
+        items.append({"id": "weight_quality", "status": "fail" if invalid else
+                      ("pass" if cov["vertices"] else "degraded"), **quality})
     return items
 
 
@@ -508,10 +539,13 @@ def _rig_warnings(records, agg):
     return warnings
 
 
-def anim_rig_report(objects=None, armature=None, actions_limit=20, min_coverage=0.6):
+def anim_rig_report(objects=None, armature=None, actions_limit=20, min_coverage=0.6, weight_profile="coverage"):
     """骨架/骨骼/约束/IK/权重覆盖/动作/帧范围 → 逐项三态。"""
     args = _prune(objects=objects, armature=armature,
-                  actions_limit=_nd(actions_limit, 20), min_coverage=_nd(min_coverage, 0.6))
+                  actions_limit=_nd(actions_limit, 20), min_coverage=_nd(min_coverage, 0.6),
+                  weight_profile=_nd(weight_profile, "coverage"))
+    if weight_profile not in WEIGHT_PROFILES:
+        return _fail("rig_report", "weight_profile 必须是 coverage 或 normalized4", args)
     try:
         bpy = _bpy()
     except Exception as e:
@@ -529,7 +563,7 @@ def anim_rig_report(objects=None, armature=None, actions_limit=20, min_coverage=
     frame_range = _scene_frame_range(bpy)
     items, records = [], []
     for arm in targets:
-        record = rig_record(arm, meshes)
+        record = rig_record(arm, meshes, weight_profile)
         records.append(record)
         for item in rig_items(record, actions, frame_range, min_coverage, actions_limit):
             items.append(dict(item, armature=record["armature"]))
@@ -695,14 +729,14 @@ def anim_deform_audit(objects=None, edge_tol=0.05, area_tol=0.1, flip_tol=0, max
 def anim_help():
     return {"op": "anim_help", "version": ANIM_VERSION, "ops": sorted(ANIM_OPS),
             "schemas": {
-                "rig_report": "objects|armature, actions_limit=20, min_coverage=0.6",
+                "rig_report": "objects|armature, actions_limit=20, min_coverage=0.6, weight_profile=coverage|normalized4",
                 "pose_apply": "pose={骨名: {location|rotation_euler|rotation_quaternion|scale: 数值或列表}}, "
                               "armature, reset=false, dry_run=false",
                 "deform_audit": "objects, edge_tol=0.05, area_tol=0.1, flip_tol=0, max_objects=40",
             },
             "verdicts": "pass / fail / degraded（degraded 不是通过；ok 只在 pass 时为 true）",
             "limits": [
-                "权重覆盖是上界估计（顶点组可能被别的东西复用），不判权重质量",
+                "默认只查覆盖；normalized4 检查变形骨权重和（±0.001）与最多 4 个影响，不判断姿态或串权",
                 "deform_audit 只比同拓扑；改拓扑的修改器直接 degraded",
                 "IK 只记录约束，不做解算收敛判定",
                 "写作用域 exclusive：pose_apply 改场景前先 blender_session(op=\"txn\", action=\"snapshot\")",
